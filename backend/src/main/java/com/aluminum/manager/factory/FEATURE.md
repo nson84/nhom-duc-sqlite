@@ -4,6 +4,8 @@
 
 ## Chức năng hiện có
 
+SQLite chia đơn giá phiếu nhập ở 8 chữ số lẻ như MySQL với cấu hình mặc định. Khi phân bổ giá trị kiểm kê theo lớp, nhân khối lượng trước khi làm tròn thành tiền ở 4 chữ số lẻ.
+
 Mã kỳ dùng để tra cứu kiểm kê Xưởng, kể cả khi nhiều kỳ bắt đầu trong cùng một năm dương lịch.
 
 Tồn đầu kỳ tổng và theo loại ưu tiên bản chốt chính thức kết thúc ngay trước ngày đầu kỳ, kể cả khi kỳ cũ chỉ có bản chốt số dư mà thiếu hồ sơ kiểm kê Xưởng. Số cân đã lưu vẫn là số người dùng kiểm kê.

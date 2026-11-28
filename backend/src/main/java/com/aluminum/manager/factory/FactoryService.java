@@ -315,7 +315,7 @@ public class FactoryService {
 		shops.requireManufacturing();
 		return jdbc.query(sqlite ? """
 				SELECT i.id, i.category_id, c.name, d.document_code, d.document_date,
-				       i.quantity_base, decimal_divide(i.line_total, i.quantity_base, 6)
+				       i.quantity_base, decimal_divide(i.line_total, i.quantity_base, 8)
 				FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
 				JOIN product_categories c ON c.id = i.category_id
 				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
@@ -391,7 +391,7 @@ public class FactoryService {
 		LocalDateTime saleDate = saleDates.get(0);
 		ensureOpen(saleDate);
 		List<BigDecimal> costs = jdbc.query(sqlite ? """
-				SELECT decimal_divide(i.line_total, i.quantity_base, 6) FROM stock_document_items i
+				SELECT decimal_divide(i.line_total, i.quantity_base, 8) FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				JOIN stock_document_items sale ON sale.id = ? AND sale.category_id = i.category_id
 				WHERE i.id = ? AND d.shop_id = ? AND d.document_type = 'PURCHASE'
@@ -431,7 +431,7 @@ public class FactoryService {
 			String name = flow.categoryName();
 			List<RawLayerDto> purchases = jdbc.query(sqlite ? """
 					SELECT i.id, d.document_code, d.document_date, i.quantity_base,
-					       decimal_divide(i.line_total, i.quantity_base, 6) AS unit_cost, i.line_total
+					       decimal_divide(i.line_total, i.quantity_base, 8) AS unit_cost, i.line_total
 					FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
 					WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 					  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)

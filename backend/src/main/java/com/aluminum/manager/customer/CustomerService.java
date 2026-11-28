@@ -330,9 +330,11 @@ public class CustomerService {
 		if (name == null || name.isBlank()) {
 			return null;
 		}
-		return jdbc.query("""
-				SELECT id FROM customers WHERE shop_id = ? AND name = ? LIMIT 1
-				""", (rs, i) -> rs.getLong("id"), shops.currentId(), name.trim()).stream().findFirst().orElse(null);
+		String sql = sqlite
+				? "SELECT id FROM customers WHERE shop_id = ? AND name COLLATE customer_name = ? LIMIT 1"
+				: "SELECT id FROM customers WHERE shop_id = ? AND name = ? LIMIT 1";
+		return jdbc.query(sql, (rs, i) -> rs.getLong("id"), shops.currentId(), name.trim())
+				.stream().findFirst().orElse(null);
 	}
 
 	public void requireOwnedByCurrentShop(long customerId) {

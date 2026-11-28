@@ -20,6 +20,7 @@ import com.aluminum.manager.dashboard.MonthlyBookController;
 import com.aluminum.manager.dashboard.YearEndBalanceService;
 import com.aluminum.manager.factory.FactoryDtos.*;
 import com.aluminum.manager.factory.FactoryService;
+import com.aluminum.manager.factory.FactoryLayerAllocator;
 import com.aluminum.manager.finance.AnnualBookService;
 import com.aluminum.manager.finance.FinanceDtos.*;
 import com.aluminum.manager.finance.FinanceService;
@@ -170,6 +171,10 @@ class SqliteBusinessLifecycleTest {
 		// Verify SQLite UNIQUE constraint translates to DuplicateKeyException -> BusinessException
 		assertThrows(BusinessException.class, () -> customers.create(
 				new CustomerRequest("Công ty An Khang", "0999999999", "Trùng tên", true)));
+		assertEquals(cust.id(), customers.findIdByNameInCurrentShop("CÔNG TY AN KHANG"));
+		assertEquals(cust.id(), customers.findIdByNameInCurrentShop("CONG TY AN KHANG"));
+		assertThrows(BusinessException.class, () -> customers.create(
+				new CustomerRequest("CÔNG TY AN KHANG", "0999999999", "Trùng tên", true)));
 
 		// Purchase 1 tấn = 1,000 kg @ 60,000,000/tấn = 60,000,000
 		var purchaseDraft = stockDocs.createDraft(new DocumentRequest(
@@ -198,6 +203,19 @@ class SqliteBusinessLifecycleTest {
 
 		// Factory purchase/sale reference cost tracking
 		assertFalse(factory.purchaseCosts().isEmpty());
+		jdbc.update("UPDATE stock_document_items SET quantity_base = ?, line_total = ? WHERE id = ?",
+				"300.000000", "100000.0000", purchaseItemId);
+		try {
+			var layer = factory.purchaseCosts().stream().filter(row -> row.purchaseItemId() == purchaseItemId)
+					.findFirst().orElseThrow();
+			var allocated = FactoryLayerAllocator.allocate(new BigDecimal("200"), List.of(new RawLayerDto(
+					layer.purchaseItemId(), layer.documentCode(), layer.documentDate(), layer.quantityKg(),
+					layer.costPerKg(), new BigDecimal("100000.0000"))));
+			assertBd("66666.6667", allocated.get(0).valueAmount());
+		} finally {
+			jdbc.update("UPDATE stock_document_items SET quantity_base = ?, line_total = ? WHERE id = ?",
+					"1000.000000", "60000000.0000", purchaseItemId);
+		}
 		var saleCostBefore = factory.saleCosts(y1, cat.id(), null);
 		assertEquals(1, saleCostBefore.rows().size());
 		var saleCostAttached = factory.attachSaleCost(sale.items().get(0).id(), purchaseItemId);

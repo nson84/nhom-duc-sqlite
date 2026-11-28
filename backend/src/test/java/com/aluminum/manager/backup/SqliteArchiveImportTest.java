@@ -16,6 +16,27 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class SqliteArchiveImportTest {
     @Test
+    void rejectsTheCustomerIndexUpgradeWithoutChangingConflictingRows(@TempDir Path directory) throws Exception {
+        var source = SqliteDatabase.at(directory.resolve("customer-conflicts.sqlite"));
+        Flyway.configure().dataSource(source).locations("classpath:db/sqlite").target("48").load().migrate();
+        try (var connection = source.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("INSERT INTO customers (id, shop_id, name) VALUES (101, 1, 'Nhôm Đức'), (102, 1, 'nhôm đức')");
+        }
+        var migration = Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load();
+        assertThrows(org.flywaydb.core.api.FlywayException.class, migration::migrate);
+        try (var connection = source.getConnection(); var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT id, name FROM customers ORDER BY id")) {
+            assertTrue(rows.next());
+            assertEquals(101, rows.getInt(1));
+            assertEquals("Nhôm Đức", rows.getString(2));
+            assertTrue(rows.next());
+            assertEquals(102, rows.getInt(1));
+            assertEquals("nhôm đức", rows.getString(2));
+            assertFalse(rows.next());
+        }
+    }
+
+    @Test
     void restoresLegacyProductOrderOnMigratedSchema(@TempDir Path directory) throws Exception {
         var source = SqliteDatabase.at(directory.resolve("restore.sqlite"));
         Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();

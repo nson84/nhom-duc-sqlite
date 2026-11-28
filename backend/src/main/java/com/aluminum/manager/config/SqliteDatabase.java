@@ -7,6 +7,9 @@ import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.text.Normalizer;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -30,6 +33,8 @@ import org.sqlite.SQLiteException;
 @Configuration(proxyBeanMethods = false)
 @Profile("sqlite")
 public class SqliteDatabase {
+    private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
+
     @Bean
     SQLiteDataSource dataSource(@Value("${aluminum.sqlite.path}") Path path) throws IOException {
         return at(path);
@@ -89,6 +94,12 @@ public class SqliteDatabase {
             public SQLiteConnection getConnection(String username, String password) throws SQLException {
                 SQLiteConnection connection = super.getConnection(username, password);
                 try {
+                    Collation.create(connection, "customer_name", new Collation() {
+                        @Override
+                        protected int xCompare(String first, String second) {
+                            return customerNameKey(first).compareTo(customerNameKey(second));
+                        }
+                    });
                     registerDecimalFunctions(connection);
                     return connection;
                 } catch (SQLException | RuntimeException ex) {
@@ -103,6 +114,11 @@ public class SqliteDatabase {
         };
         source.setUrl("jdbc:sqlite:" + file);
         return source;
+    }
+
+    private static String customerNameKey(String value) {
+        String decomposed = Normalizer.normalize(value.toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
+        return COMBINING_MARKS.matcher(decomposed).replaceAll("").replace('đ', 'd');
     }
 
     private static void registerDecimalFunctions(SQLiteConnection connection) throws SQLException {

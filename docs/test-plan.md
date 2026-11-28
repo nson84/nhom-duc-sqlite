@@ -2,7 +2,11 @@
 
 ## Tiêu chí nghiệm thu chuyển từ MySQL V48 sang SQLite
 
-Ứng dụng hiện chạy MySQL. Các ca dưới đây dùng để nghiệm thu bản chuyển đổi SQLite trên bản sao dữ liệu riêng.
+Ca hồi quy sau rà soát kiểm tra giá trị phân bổ 200 kg từ phiếu 300 kg trị giá 100.000 đồng phải là `66666.6667`, tra và từ chối khách trùng khi đổi hoa thường, nâng cấp V48 lên V49 giữ nguyên các hồ sơ xung đột, và launcher MySQL khởi động với đúng profile dù cửa sổ gọi đang chọn SQLite.
+
+Bản V49 đạt 133 ca backend, gồm 4 ca tích hợp kiểm thử khôi phục trên MySQL cục bộ tách biệt và nhập bản sao MySQL vào SQLite. Script kiểm tra launcher đạt với Java mô phỏng. Chưa đóng gói hoặc kiểm tra phục hồi R2 trên Windows sạch trong lượt này.
+
+Repo thử dùng SQLite mặc định. Các ca dưới đây dùng để đối chiếu bản chuyển đổi với MySQL trên bản sao dữ liệu riêng.
 
 Mốc đối chiếu ngày 28/11/2026 đạt 110 unit test backend, 56 ca tích hợp trên MySQL thử nghiệm riêng và 11 ca frontend.
 

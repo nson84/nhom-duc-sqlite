@@ -4,6 +4,8 @@
 
 ## Chức năng hiện có
 
+SQLite V49 dùng cùng quy tắc so sánh tên khi tra khách và kiểm tra duy nhất trong từng sổ. Khác hoa thường hoặc dấu thanh không tạo khách mới riêng. Nếu dữ liệu SQLite V48 đã có hai tên xung đột, Flyway dừng nâng cấp và giữ cả hai hồ sơ để đối chiếu công nợ trước khi xử lý.
+
 Danh sách khách trả thêm tiền thực thu và kg đã giao theo khoảng ngày bán, dựa trên phiếu xác nhận chưa đảo và chưa vào thùng rác.
 
 Chi tiết từng khách trả thêm cùng hai số này để hiện đủ khối lượng đã giao, tiền hàng phải thu, tiền đã thu thực tế và nợ. Bấm từng hóa đơn để xem dòng hàng và các lần thanh toán.

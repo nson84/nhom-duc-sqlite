@@ -2,6 +2,8 @@
 
 Khách có thể thanh toán hết số nợ của nhiều hóa đơn trong một đợt. Bộ lọc theo ngày lập phiếu quyết định các hóa đơn được chọn, ngày thực nhận tiền quyết định tháng ghi Thu chi. Nếu có phiếu sai khách, sai quyền hoặc số nợ thay đổi, cả đợt phải hoàn tác. Biên nhận đã thu dùng VietQR tài khoản nhận không điền số tiền nếu cửa hàng đã cấu hình.
 
+Trong cùng một sổ, tra tên khách và kiểm tra trùng tên dùng cùng quy tắc so sánh, bỏ qua khác biệt hoa thường và dấu thanh. SQLite V49 dừng nâng cấp nếu dữ liệu cũ có tên xung đột và giữ nguyên các hồ sơ cùng phiếu liên quan.
+
 Ứng dụng dọn các bản `.ndbak` trên máy vượt quá 50 bản thành công mới nhất của database hiện tại trong thư mục đang cấu hình, sau khi lần sao lưu mới thành công. Bản trên R2 có vòng đời riêng.
 
 Tổng quan có chế độ theo tháng và từ ngày bắt đầu kỳ đến hôm nay hoặc tới ngày chốt với kỳ đã đóng. Bảng lãi gộp hóa đơn ở hai sổ nhóm theo ngày lập phiếu hoặc tháng, tính doanh thu bán ngoài trừ giá vốn vật tư trước các khoản chi hoạt động và tiền công.

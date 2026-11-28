@@ -2,7 +2,9 @@ $ErrorActionPreference = 'Stop'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('aluminum-recovery-test-' + [guid]::NewGuid().ToString('N'))
 $database = 'aluminum_restore_012345abcdef'
 $profileDirectory = Join-Path $fixture $database
+$priorProfile = $env:SPRING_PROFILES_ACTIVE
 try {
+    $env:SPRING_PROFILES_ACTIVE = 'sqlite'
     New-Item -ItemType Directory -Force -Path "$profileDirectory/image" | Out-Null
     $profilePath = Join-Path $profileDirectory 'verified-recovery.json'
     $jar = Join-Path $fixture 'fixture.jar'
@@ -16,7 +18,8 @@ try {
     $priorUrl = $env:SPRING_DATASOURCE_URL
     $global:recoveryTestCalls = 0
     function global:java {
-        if ($env:SPRING_DATASOURCE_URL -notlike '*aluminum_restore_012345abcdef' -or
+        if ($env:SPRING_PROFILES_ACTIVE -ne 'mysql' -or
+            $env:SPRING_DATASOURCE_URL -notlike '*aluminum_restore_012345abcdef' -or
             $env:SPRING_DATASOURCE_PASSWORD -ne 'fixture-password' -or
             $env:ALUMINUM_BACKUP_SCHEDULED_ENABLED -ne 'false' -or
             $env:ALUMINUM_JWT_SECRET_FILE -notlike '*aluminum_restore_012345abcdef*' -or
@@ -30,7 +33,10 @@ try {
     & "$PSScriptRoot/start-recovered-backend.ps1" -ProfilePath $profilePath -JarPath $jar -DatabaseUsername 'test' -DatabasePassword $secret -ApiPort 18083 -Confirm:$false
     $global:expectedRecoveryJar = $packagedJar
     & $packagedLauncher -ProfilePath $profilePath -DatabaseUsername 'test' -DatabasePassword $secret -ApiPort 18083 -Confirm:$false
-    if ($global:recoveryTestCalls -ne 2 -or [string]$env:SPRING_DATASOURCE_URL -ne [string]$priorUrl) { throw 'Recovery must launch only its own profile and restore caller environment' }
+    if ($global:recoveryTestCalls -ne 2 -or $env:SPRING_PROFILES_ACTIVE -ne 'sqlite' -or
+        [string]$env:SPRING_DATASOURCE_URL -ne [string]$priorUrl) {
+        throw 'Recovery must launch only its own profile and restore caller environment'
+    }
     $profile.jdbcUrl = 'jdbc:mysql://127.0.0.1:13307/aluminum_app'
     $profile | ConvertTo-Json | Set-Content $profilePath
     $rejected = $false
@@ -39,6 +45,7 @@ try {
     if (-not $rejected) { throw 'Recovery must reject a production database URL' }
     Write-Host 'PASS: recovery isolates data, images, credentials and scheduled jobs; production URL rejected.'
 } finally {
+    $env:SPRING_PROFILES_ACTIVE = $priorProfile
     Remove-Item Function:/java -ErrorAction SilentlyContinue
     Remove-Variable recoveryTestCalls -Scope Global -ErrorAction SilentlyContinue
     Remove-Variable expectedRecoveryJar -Scope Global -ErrorAction SilentlyContinue

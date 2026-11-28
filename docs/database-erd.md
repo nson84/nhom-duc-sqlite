@@ -1,6 +1,6 @@
 # Sơ đồ dữ liệu
 
-Schema được quản lý bằng Flyway trong `backend/src/main/resources/db/migration`; kiểm tra toàn bộ migration theo thứ tự, hiện có đến V31. Sơ đồ dưới đây là quan hệ nghiệp vụ chính, không thay thế định nghĩa khóa và ràng buộc trong migration.
+Schema MySQL được quản lý bằng Flyway trong `backend/src/main/resources/db/migration` đến V48. Schema SQLite nằm trong `backend/src/main/resources/db/sqlite`; V49 thêm chỉ mục duy nhất theo sổ và tên khách, dùng collation `customer_name`. Sơ đồ dưới đây là quan hệ nghiệp vụ chính. Chi tiết khóa và ràng buộc nằm trong migration.
 
 ```mermaid
 erDiagram
