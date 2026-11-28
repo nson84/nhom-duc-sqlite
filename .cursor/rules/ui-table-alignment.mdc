@@ -1,0 +1,24 @@
+---
+description: Căn giữa tiêu đề cột và dữ liệu trong bảng Ant Design khi làm giao diện
+globs: frontend/**/*.{tsx,ts,css}
+alwaysApply: true
+---
+
+# Quy tắc căn giữa cột bảng (UI)
+
+Khi tạo hoặc sửa bảng (`Table` Ant Design / danh sách dạng cột) trên giao diện:
+
+- **Tiêu đề cột và dữ liệu phải căn giữa**: Mọi cột set `align: "center"` (header và cell cùng căn giữa).
+- **Không dùng `align: "right"` / `"left"`** cho số tiền, số lượng, mã, trạng thái, thao tác — trừ khi người dùng yêu cầu riêng cột đó.
+- Ví dụ đúng: cột Giá bán — tiêu đề `"Giá bán"` và giá trị `100.000.000 đ` đều nằm giữa cột.
+- Khi thêm cột mới, mặc định luôn `align: "center"`.
+- Áp dụng cho bảng sản phẩm, kho, chứng từ, nhân sự, tài chính, báo cáo và mọi bảng mới trong `frontend/`.
+- **Bảng in PDF / HTML** (phiếu kho, danh sách nợ, mọi `document.write` / `srcDoc`) cũng căn giữa: mọi `th` và `td` dùng `text-align: center`. Không căn phải số tiền, số lượng, thành tiền.
+
+```tsx
+// Đúng
+{ title: "Giá bán", align: "center", render: (_, p) => formatMoney(p.defaultSellingPrice) }
+
+// Sai — lệch phải, không khớp tiêu đề căn giữa
+{ title: "Giá bán", align: "right", render: (_, p) => formatMoney(p.defaultSellingPrice) }
+```

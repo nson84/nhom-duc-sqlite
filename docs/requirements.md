@@ -1,0 +1,125 @@
+# Phạm vi MVP
+
+Khách có thể thanh toán hết số nợ của nhiều hóa đơn trong một đợt. Bộ lọc theo ngày lập phiếu quyết định các hóa đơn được chọn, ngày thực nhận tiền quyết định tháng ghi Thu chi. Nếu có phiếu sai khách, sai quyền hoặc số nợ thay đổi, cả đợt phải hoàn tác. Biên nhận đã thu dùng VietQR tài khoản nhận không điền số tiền nếu cửa hàng đã cấu hình.
+
+Ứng dụng dọn các bản `.ndbak` trên máy vượt quá 50 bản thành công mới nhất của database hiện tại trong thư mục đang cấu hình, sau khi lần sao lưu mới thành công. Bản trên R2 có vòng đời riêng.
+
+Tổng quan có chế độ theo tháng và từ ngày bắt đầu kỳ đến hôm nay hoặc tới ngày chốt với kỳ đã đóng. Bảng lãi gộp hóa đơn ở hai sổ nhóm theo ngày lập phiếu hoặc tháng, tính doanh thu bán ngoài trừ giá vốn vật tư trước các khoản chi hoạt động và tiền công.
+
+Thu chi và Báo cáo cho phép xem toàn bộ khoảng ngày của kỳ đang mở, kể cả khi kỳ kéo dài quá 400 ngày.
+
+Một máy Windows, hai sổ Xưởng và Phân phối; các vai trò Admin, Xưởng và Phân phối. Phần mềm quản lý sản phẩm, phiếu nhập/bán, khách mua, nhân sự xưởng, thu chi, báo cáo và sao lưu. Admin chỉ quản lý Sao lưu và Cài đặt; phân phối do chủ quản lý, không có nhân viên hay tiền công.
+
+Màn xác nhận mật khẩu sau lần đầu hoặc reset cho phép dùng lại mật khẩu hiện tại. Backend chỉ xóa cờ bắt buộc sau khi xác thực mật khẩu hiện tại thành công; nếu dùng cùng mật khẩu thì hash không đổi.
+
+Khi chạy dev bằng `scripts/dev-backend.ps1`, ba tài khoản vận hành mới dùng mật khẩu thử `123456` và có thể đăng nhập ngay. Khi phục hồi bản sao lưu có đủ tài khoản, giữ mật khẩu và cờ đổi mật khẩu theo bản sao lưu.
+
+Mỗi lần mở desktop, sau khoảng 30 giây tạo một bản backup kể cả khi backend đã chạy sẵn. Khi desktop đóng bình thường, tạo một bản cuối và đợi thử đồng bộ R2; backend dùng chung được giữ chạy. Ngoài ra backend tự sao lưu theo tần suất đã cấu hình. Lỗi mạng giữ bản local và được thử lại khi backend còn chạy hoặc lần chạy sau.
+
+Reset thủ công dữ liệu nghiệp vụ qua `scripts/reset-business-data.sql` xóa phiếu, khách hàng, nhân sự, kiểm kê, bản chốt và kỳ tháng/năm làm việc; giữ tài khoản, cấu hình ứng dụng/cửa hàng/ngân hàng, danh mục và sản phẩm. Chỉ chạy sau khi tạo và xác minh bản sao lưu đầy đủ.
+
+Danh mục sản phẩm ở hai sổ dùng tên, ảnh và trạng thái với mã nội bộ tự cấp. Trên phiếu nhập hoặc bán, chọn sản phẩm và loại nhôm độc lập cho mỗi dòng. Loại nhôm trên dòng quyết định giá gợi ý, số liệu tồn và cách nhóm báo cáo theo loại.
+
+## Đã khóa
+
+- Đơn vị tồn cơ sở là duy nhất. Mỗi dòng phiếu lưu số lượng bán, đơn vị, hệ số và số lượng cơ sở tại thời điểm giao dịch.
+- Hệ số bằng 0 bị từ chối. Không suy đoán hệ số khi chưa có số đã kiểm.
+- Phân phối quản lý tồn liên tục và không cho tồn âm. Xưởng quyết toán nhôm theo kiểm kê cuối năm; phiếu bán thành phẩm không trừ tồn từng ngày.
+- Phiếu nháp không đổi tồn. Phiếu nhập/bán thường đã xác nhận được sửa trong 24 giờ từ lúc xác nhận, không đổi hạn gốc và không giảm tổng dưới số đã thanh toán. Phiếu nội bộ phải đảo cả cặp trước khi lập lại; mỗi phiếu chỉ đảo một lần. Tháng/năm đã khóa từ chối sửa hoặc đảo.
+- Phiếu nháp chỉ lưu trên thiết bị, chưa đủ điều kiện ghi vào database, không có trong backup/R2. Giao diện phải cho xem và xóa nháp kể cả khi đang chọn kỳ khác; cần hoàn thành và lưu vào database trước khi chuyển/mất máy.
+- Thùng rác chỉ nhận phiếu **đã hủy** hoặc phiếu **đã xác nhận và đã đảo**. Phiếu nháp phải **hủy nháp** trước; không chuyển thẳng từ nháp vào thùng rác. Phiếu đã hủy trong thùng rác giữ tối đa 90 ngày rồi xóa cứng (nếu không ràng buộc kho/thu); phiếu đã đảo chỉ ẩn danh sách, không xóa cứng.
+- Phân phối theo dõi tồn tổng theo số lượng, không tự tính giá vốn khi xuất từng phiếu. Xưởng tính chi phí nhôm năm bằng giá trị đầu năm + nhập trong năm - giá trị kiểm kê cuối năm.
+- Phân phối giữ lịch sử giá nhập chuẩn theo ngày và snapshot trên dòng phiếu để tra cứu giá nhập. Giá tham khảo không thay đổi giá thực tế của phiếu nhập. Phiếu bán xưởng có thể gắn dòng phiếu nhập làm giá nhôm tham chiếu; không dùng giá đó làm giá vốn hằng ngày.
+- Trong danh mục, nhập hoặc sửa giá nhập chuẩn theo tấn và giá bán kg, tạ, tấn ở form loại nhôm. Lịch sử lưu cả bốn mức khi tạo loại hoặc đổi giá. Có thể áp dụng lại bộ giá đã lưu đầy đủ kể từ hôm nay.
+- Nếu đơn giá thực tế trên phiếu nhập mới khác giá nhập chuẩn của loại, người dùng được chọn trước khi lưu phiếu có ghi giá chuẩn mới theo ngày phiếu hay chỉ lưu phiếu. Popup nêu giá cũ và ngày bắt đầu, giá mới và ngày hiệu lực. Lịch sử giữ cả mốc cũ khi đổi giá cùng ngày; mốc mới nhất trong ngày được dùng để tính theo ngày. Chấp nhận cập nhật tạo nhắc kiểm tra giá bán từng đơn vị ở chuông header; nhắc lưu tại trình duyệt của shop hiện tại.
+- Mỗi phiếu nhập là một đợt; phiếu bán xưởng ghi khối lượng thành phẩm thực giao và khách mua. Báo cáo năm cộng kg theo khách và toàn xưởng; phiếu bán xưởng mới không trừ tồn kho theo ngày.
+- Cuối năm cân nguyên liệu theo loại nhôm. Giá trị nguyên liệu được phân bổ vào các dòng nhập đã xác nhận, chưa đảo, theo thứ tự mới nhất trước; thiếu thì lấy tiếp dòng cũ. Nếu lịch sử nhập không đủ kg, hiện hệ thống báo lỗi và chưa có màn nhập lớp tồn đầu kỳ theo loại. Các nhóm phế liệu chưa bán, hàng đang làm, thành phẩm chưa bán lưu kg và giá trị riêng.
+- Hao hụt ước tính = kg đầu năm + kg nhập − kg thành phẩm bán − kg phế liệu bán − kg cuối năm. Vụn chưa được ghi bán hoặc kiểm kê có thể nằm trong phần chênh lệch này.
+- Lãi quản trị xưởng ước tính = doanh thu thành phẩm + doanh thu phế liệu − (giá trị đầu năm + tiền nhập − giá trị cuối năm) − lương xưởng − chi phí khác. Doanh thu và tiền thực thu được hiển thị riêng; chuyển nội bộ không cộng vào doanh thu ngoài trong báo cáo gộp.
+- Phân phối ghi nước, bánh cho đội giao hàng, bảo trì và chi phí nhỏ vào chi phí hoạt động trong Thu chi; không tạo nhân viên hay phiếu chi lương cho phân phối.
+- Form phiếu chi thủ công của cả Xưởng và Phân phối dùng năm lựa chọn: điện, ăn mỗi ngày, nước và bánh kẹo giữa giờ, vật tư máy móc, sửa chữa/thay thế/bảo dưỡng. Bốn khoản đầu thuộc chi phí hoạt động, khoản sửa chữa thuộc bảo trì; chi trả phiếu nhập vẫn ghi trên phiếu nhập để tránh trùng.
+- Doanh thu, tiền thực thu và chi phí hoạt động là ba số khác nhau. Tiền nhập hàng chưa bán không phải chi phí kỳ.
+- Kỳ quyết toán là khoảng ngày do từng cửa hàng chọn, có thể ngắn hơn năm hoặc đi qua 31/12. Tổng quan là nơi đổi kỳ làm việc. Các màn nghiệp vụ và bản in lấy kỳ đó theo ngày thực tế. Kỳ sau bắt đầu ngay sau ngày chốt kỳ trước. Tồn và công nợ chuyển tiếp theo chứng từ gốc. Thu hoặc trả nợ cũ sau ngày chốt không tính lãi lần hai. Tiền công tháng thuộc kỳ chứa ngày cuối tháng.
+- Tháng là kỳ làm việc chính nằm trong kỳ năm: chọn tháng và bấm Mở tháng trước khi ghi phiếu. Mọi màn nghiệp vụ theo ngày dùng phần giao của tháng và kỳ năm; ví dụ năm bắt đầu 18/02 thì tháng đầu tính từ 18/02. Khóa tháng khóa ghi/sửa chứng từ của tháng đó và chỉ sau đó mới mở tháng tiếp; Xưởng phải chốt kỳ công trước. Phiếu thanh toán nợ cũ ghi vào tháng nhận/trả thực tế đang mở. Có thể chốt năm khi tháng cuối vẫn mở. Cần xử lý phiếu kho nháp trong khoảng chốt.
+- Có thể mở lại tháng đã khóa trong kỳ chưa chốt để chỉnh chứng từ, kể cả khi tháng sau đang mở. Từ chối mở lại nếu có bản chốt sổ từ tháng đó trở đi. Sau khi chỉnh xong có thể khóa lại tháng đó.
+- Tháng cuối còn mở trong kỳ năm đã chốt không chặn mở tháng đầu kỳ mới. Tháng đang mở trong kỳ chưa chốt vẫn phải khóa trước khi mở tháng khác.
+- Có thể mở lại bản chốt năm Xưởng hoặc Phân phối để sửa kiểm kê và chốt lại. Ghi nhật ký số dư cũ. Từ chối khi đã có bản chốt phụ thuộc hoặc Phân phối có biến động kho sau ngày chốt.
+- Với nợ chuyển kỳ, ngày thực thu hoặc thực trả quyết định tháng ghi sổ. Chọn ngày ngay trên form, độc lập với tháng đang xem ở Tổng quan. Nếu tháng đã khóa trong kỳ năm còn mở, xác nhận một lần để ghi khoản thanh toán. Thao tác giữ trạng thái khóa và bản chốt kiểm kê, cập nhật Thu chi và công nợ, đồng thời ghi nhật ký.
+- Sổ Thu chi lọc và cộng tiền theo ngày nhận/trả thực tế. Khoản trả cho hóa đơn cũ không xuất hiện trong Sổ Thu chi của tháng lập hóa đơn; báo cáo công nợ vẫn gắn khoản trả với hóa đơn gốc.
+- Ngày thu hoặc trả trên phiếu bán và phiếu nhập phải từ ngày lập phiếu trở đi. Khoản cũ lệch ngày được đánh dấu để người dùng đối chiếu trước khi sửa.
+- Ngày thanh toán gợi ý là ngày lập phiếu hoặc ngày đầu khoảng làm việc đang mở nếu phiếu lập trước khoảng đó. Có thể đổi sang ngày thực thu hoặc trả.
+- Phiếu bán mới ưu tiên ngày hôm nay trong kỳ đang mở. Khi nhập kỳ cũ, ngày gợi ý lấy từ phiếu bán vừa tạo trong cùng kỳ hoặc phiếu bán đã xác nhận trong danh sách, nếu có.
+- Ngày bắt đầu và kết thúc kỳ chưa chốt được lưu bằng hai thao tác riêng cho từng sổ, từng tên năm. Sau khi lưu ngày bắt đầu, số liệu kỳ được tính từ ngày đó đến hiện tại. Ngày kết thúc dự kiến có thể đổi trước khi chốt và không giới hạn dữ liệu đang làm việc; chốt là bước xác nhận riêng sau kiểm kê. Tổng quan, Thu chi, Báo cáo, kiểm kê Xưởng và Sổ cuối năm dùng cùng khoảng kỳ; kỳ đã chốt không đổi ngày. Tên kỳ là chuỗi tùy ý, chẳng hạn “Kỳ 02/2026–02/2027”. Mã kỳ cũ được dùng để tra cứu nội bộ.
+- Tăng ca chỉ tính khi đã duyệt. Kỳ công đã chốt không đổi theo hồ sơ mới.
+- Đơn giá tăng ca theo từng bản ghi là tùy chọn; nếu bỏ trống, dùng mức cấu hình hiệu lực vào ngày công. Thành tiền bằng số giờ nhân đơn giá đã chọn và được lưu cùng bản ghi.
+- Tăng ca có hai cách tính: theo giờ (số giờ nhân đơn giá giờ) hoặc theo buổi (mỗi bản ghi đúng một buổi nhân đơn giá buổi). Mức giờ và mức buổi được cấu hình riêng theo lịch sử mức công của từng nhân viên. Kỳ lương cộng tiền tăng ca đã duyệt; tổng giờ chỉ gồm phần tính theo giờ.
+- Sổ cuối năm in hai đầu chuyển nội bộ để đối chiếu. Xưởng còn hiển thị phiếu nhập nội bộ trước kỳ với nhãn “Trước kỳ”, nhưng không cộng vào tổng chuyển của kỳ; Phân phối in phiếu xuất nội bộ trong kỳ. Giá chuyển nội bộ không thành doanh thu, tiền thu, nợ khách hoặc nợ nhà cung cấp.
+- Tồn kho Xưởng hiện tại cộng kg nhập đã xác nhận từ cả phiếu nội bộ và phiếu nhập ngoài, kể cả phiếu trước ngày đầu kỳ đang xem. Mỗi biến động từ phiếu chuyển có nhãn “Nội bộ”. Chỉ số nhập trong kỳ vẫn lọc theo ngày phiếu của kỳ; không cộng lại phiếu trước kỳ.
+- Thưởng lễ theo từng nhân viên được tính vào chi phí Xưởng. Khoản đã nhận trực tiếp không cộng lại vào tiền công cuối tháng.
+- Giờ qua đêm và làm tròn là cấu hình, không hard-code một công thức cho mọi cửa hàng.
+
+## Chưa làm trong MVP
+
+Nhiều tài khoản đám mây, đồng bộ Internet, công nợ chuyên sâu (sổ cái kế toán), máy chấm công, kết nối API ngân hàng / đối soát sao kê, hóa đơn điện tử, nhiều chi nhánh.
+
+**Đã có trong MVP (nhẹ):** sổ khách mua theo shop, trả nợ một phần trên phiếu bán, in danh sách nợ + mã VietQR từ TK nhận khai báo local ở Cài đặt (không gọi API ngân hàng).
+
+Phân phối không có lương. Lãi kỳ chỉ hiện sau khi chốt. Tồn đầu và cuối kỳ được định giá từ phiếu nhập mới nhất trở về trước.
+
+## Bổ sung 19/11/2026
+
+Tiền công, phụ cấp và khấu trừ giữ theo từng tháng theo xác nhận người dùng. Ứng lương mới cần ngày thực chi. Không dùng FIFO. Thiếu giá vốn phải hiển thị thiếu dữ liệu, không coi là 0.
+
+## Ràng buộc audit bổ sung 19/11
+
+Lãi chốt Phân phối không coi giá chuyển nội bộ là doanh thu và loại giá chuyển ra khỏi chi phí hàng của Phân phối. Giá tham khảo0/thiếu không tạo lãi giả. Sửa phiếu nhập kiểm tra tồn cuối trong transaction. Staging phải kiểm tra FK sau import và không thay DB thật. Không có migration bổ sung. Giới hạn nghiệm thu ghi tại audit-followup-20261119.md.
+
+## Giữ tồn giữa tháng/năm
+
+Tồn nguyên liệu cuối kỳ được giữ nguyên kg từng loại khi xem kỳ kế tiếp. Ví dụ 200kg loại1 và400kg loại2 thì đầu kỳ sau là đúng hai dòng tổng600kg, không nhập mới, không tự chia đều và không cộng trùng khi chốt cả tháng/năm. Chỉ nhận nguồn chốt kết thúc ngay trước ngày đầu kỳ; nếu tháng trước chưa chốt thì báo chưa có số chốt, giữ dữ liệu kho liên tục.
+
+Chốt tháng không yêu cầu nhập tiền. Chỉ nhập kg nguyên liệu; vụn tùy chọn. Bỏ trống vụn tháng không chốt giá trị vụn năm hoặc ngăn kiểm kê năm. Số tiền chưa đủ căn cứ không được tự coi là0 để báo lãi.
+
+## Audit tại b290e3c
+
+Không đổi các định nghĩa nghiệp vụ. Ghi chứng từ và khóa tháng phải đồng bộ bằng transaction để không ghi sau bước khóa. Backup phải giữ thời điểm lịch sử, từ chối sản phẩm thiếu ảnh staging và FK không hợp lệ. Recovery end-to-end vẫn NOT_VERIFIED; restore trực tiếp database hoạt động tiếp tục khóa.
+
+V43 chỉ sửa CHECK tiền công để khớp công thức Java đã trừ tiền ứng; không sửa công thức tính công hoặc số tiền lịch sử. Không áp dụng migration này vào database thật trong audit. Nếu dữ liệu cũ không thỏa ràng buộc mới, dừng nâng cấp và đối chiếu; không tự sửa số liệu. Bằng chứng/giới hạn xem audit-b290-20261119.md.
+
+Audit tiếp theo b361221 giữ nguyên nghiệp vụ và công thức: ghi/chốt đồng bộ khóa shop và guard dùng bản đọc hiện hành của kỳ đã chốt, tránh transaction có snapshot cũ ghi vào năm vừa chốt. V43 chỉ kiểm thử nâng cấp trên bản sao và xuất báo cáo SELECT; không tự sửa dữ liệu lịch sử. Xem audit-next-main.md cho bằng chứng tại thời điểm audit đó.
+
+## Hoàn thiện 20/11/2026
+
+V44 thêm historical_username vào admin_users. Backup mới giữ ba tài khoản vận hành `admin`, `phanphoi`, `xuong` cùng hash mật khẩu, quyền và trạng thái trong archive mã hóa để phục hồi vẫn dùng mật khẩu cũ; không mang phiên. Các tác giả khác đang được nghiệp vụ/nhật ký tham chiếu được giữ dưới dạng danh tính lịch sử: ID và tên gốc được giữ, username đăng nhập riêng __historical_ID, is_active=false, password_hash cố định !HISTORICAL_ACTOR. CHECK không cho kích hoạt danh tính này. DB đang dùng không bị thay thế. Nhật ký thao tác được giữ. Backup cũ thiếu tài khoản vận hành sẽ tạo mật khẩu lần đầu khi khởi động DB phục hồi.
+
+Đảo phiếu là sửa sai trong tháng gốc đang mở: ngày phiếu đảo và biến động dùng ngày nghiệp vụ gốc; confirmed_at/cancelled_at và nhật ký giữ thời điểm thao tác thực tế. Cặp nội bộ được khóa theo thứ tự cố định. Không dùng đảo phiếu để điều chỉnh một kỳ đã khóa.
+
+Phục hồi tách biệt sinh verified-recovery.json sau khi kiểm tra số dòng, FK và ảnh. Desktop mới cho chọn **Dùng dữ liệu này**, tự chuyển sang DB aluminum_restore_* trên loopback và thử quay lại DB trước nếu lỗi; không ghi đè DB cũ. Mật khẩu MySQL và khóa đã dùng giải mã bản sao lưu trong Windows Credential Manager để mở lại ứng dụng. Backend đã chuyển có runtime riêng, sao lưu local tự động và bản sao cấu hình R2 đã nhập; người dùng phải kiểm tra kết nối R2 và cất khóa phục hồi ngoài máy. Restore trực tiếp ghi đè DB vẫn khóa. Xem docs/recovery-runbook.md.
+
+
+## Nhập sổ giấy trong kỳ đang làm việc
+
+Phiếu mua/bán ghi ngày đầy đủ, có nguồn và mã do app tạo. Thanh toán sửa ngày được với cùng khoản tiền và có nhật ký, không nhập lý do. Chỉ sửa trong kỳ năm chưa chốt, kể cả tháng trước đã khóa. Chi phí giấy có thể ghi tổng tháng. Công thợ giấy đã trả đủ có thể nhập tổng từng người, ghi ứng và phần trả cuối tháng mà chỉ ghi một khoản chi. Báo cáo tháng trừ chi hoạt động và tiền công, lãi tạm tính giữ riêng với lãi chốt năm.
+
+Chốt sổ tháng là tùy chọn. Bỏ qua nếu chưa cân, không ghi số 0 thay chỗ trống. Chốt tháng Phân phối có số cân thật điều chỉnh tồn kho theo từng sản phẩm và loại nhôm, trừ cả chênh lệch và phân loại phần vụn thuộc số thiếu. Nếu đã điều chỉnh và số cân vẫn khớp thì không trừ lần nữa. Chốt năm dùng ngày kết thúc kỳ do người dùng chọn và kiểm kê tại mốc đó, không cần bản chốt tháng. Khóa tháng chỉ chặn lập/sửa/hủy/đảo chứng từ thường; kiểm kê tồn kho Phân phối (kể cả khi chốt sổ tháng hoặc chuẩn bị chốt năm) vẫn thực hiện được trong tháng đã khóa miễn kỳ năm chưa chốt và chưa có biến động kho sau ngày kiểm kê.
+
+Chốt sổ tháng Xưởng hiển thị riêng tồn đầu tháng, nhập và giao theo loại. Phiếu ngoài tháng hoặc ngoài kỳ đã chọn không được tính vào nhập/giao của tháng.
+
+
+Màn Chốt năm quản lý ngày kết thúc và xác nhận chốt kỳ. Tổng quan giữ Khóa tháng để sang tháng mới.
+
+
+Cho phép xóa thiết lập kỳ tạo nhầm nếu chưa mở tháng, chưa có dữ liệu và chưa chốt. Hộp thoại xác nhận ghi rõ kỳ và ngày bắt đầu.
+
+
+Xưởng và Phân phối phải xác nhận khi sửa mốc ngày đã lưu. Khi đổi ngày bắt đầu thành công, app tự chọn tháng đầu tương ứng. Ngày kết thúc không được bỏ lại tháng đã mở hoặc giao dịch đã ghi.
+
+
+Bản desktop hỗ trợ bàn giao backend local do dev-backend.ps1 bật với cấu hình database mặc định. Tiến trình bên ngoài không bật bàn giao không bị dừng.
+
+
+Phiếu chi tự lập ngoài công thợ được sửa trong tháng mở chưa chốt sổ. Giữ mã phiếu. Khoản thanh toán gắn phiếu nguồn và khoản công thợ tiếp tục chỉnh ở luồng gốc.
+
+Xưởng được tạo ngày lễ tương lai trong kỳ đang làm việc trước khi mở tháng. Ghi nhận thưởng vẫn cần mở tháng và kỳ công.
+
+Số liệu Phân phối theo tháng lấy giao của tháng và kỳ. Tồn kiểm kê tháng và giá trị tồn báo cáo đều theo ngày cuối khoảng xem. Báo cáo cả kỳ đang mở đến hiện tại, còn quyết toán có thể dùng mốc kiểm kê được ghi riêng.
