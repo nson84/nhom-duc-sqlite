@@ -81,8 +81,8 @@ export async function getMonthClosed(month: string): Promise<boolean> {
 
 export type MonthStatus = "NOT_OPEN" | "OPEN" | "CLOSED";
 
-export async function getMonthStatus(month: string): Promise<MonthStatus> {
-  return (await api.get<Envelope<MonthStatus>>("/api/v1/dashboard/month-status", { params: { month } })).data.data;
+export async function getMonthStatus(month: string, date?: string): Promise<MonthStatus> {
+  return (await api.get<Envelope<MonthStatus>>("/api/v1/dashboard/month-status", { params: { month, date } })).data.data;
 }
 
 export async function openMonth(year: number, month: string): Promise<MonthStatus> {

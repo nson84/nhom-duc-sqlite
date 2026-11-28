@@ -177,7 +177,8 @@ public class StockController {
 	}
 
 	@GetMapping("/stock-movements")
-	public ApiResponse<List<MovementDto>> movements(@RequestParam long productId) {
-		return ApiResponse.ok(service.movements(productId), null);
+	public ApiResponse<List<MovementDto>> movements(@RequestParam long productId,
+			@RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+		return ApiResponse.ok(service.movements(productId, from, to), null);
 	}
 }

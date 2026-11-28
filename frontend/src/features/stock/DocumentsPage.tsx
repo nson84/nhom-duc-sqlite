@@ -190,7 +190,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
     getMonthStatus(workingYear.month).then((value) => { if (active) setMonthStatus(value); })
       .catch(() => { if (active) setMonthStatus("NOT_OPEN"); });
     return () => { active = false; };
-  }, [shop, workingYear.month]);
+  }, [shop, workingYear.year, workingYear.month]);
 
   const load = useCallback(async () => {
     if (!workingPeriod?.started) { setRows([]); setSupplierDebt(null); return; }
@@ -2238,7 +2238,7 @@ export function PaymentModal({
             checkingPaymentRef.current = true;
             setCheckingPayment(true);
             try {
-              const status = await getMonthStatus(month);
+              const status = await getMonthStatus(month, values.paymentDate.format("YYYY-MM-DD"));
               if (status === "NOT_OPEN") {
                 form.setFields([{ name: "paymentDate", errors: [`Tháng ${values.paymentDate.format("MM/YYYY")} chưa mở. Chỉ mở tháng ở Tổng quan nếu đây là tháng thực tế.`] }]);
                 return;

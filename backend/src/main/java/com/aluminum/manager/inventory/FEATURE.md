@@ -4,6 +4,8 @@
 
 ## Chức năng hiện có
 
+Lịch sử biến động lọc theo khoảng ngày được gửi từ màn Tồn kho. Yêu cầu không có khoảng ngày vẫn trả tối đa 500 dòng gần nhất.
+
 Khi xác nhận thanh toán nợ cũ trong tháng đã khóa mà yêu cầu không gửi năm làm việc, xác định kỳ theo ngày thanh toán và kiểm tra phiếu gốc lập trước kỳ đó.
 
 `POST /stock-documents/payments/batch` thu hết số còn nợ của các phiếu bán ngoài đã chọn của một khách trong shop đăng nhập. Kiểm tra số dư sau khi khóa phiếu, lưu cả đợt trong một transaction, và dùng khóa đợt trên từng phiếu để gửi lại an toàn. Ngày nhận tiền phải thuộc tháng mở của kỳ đang làm việc.

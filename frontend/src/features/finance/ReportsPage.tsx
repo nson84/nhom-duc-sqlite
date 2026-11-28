@@ -330,9 +330,9 @@ export function ReportsPage() {
             : period && <span>{monthView ? `Tháng ${dayjs(`${workingYear.month}-01`).format("MM/YYYY")}` : periodInfo.name}: {period.started ? `${dayjs(period.periodFrom).format("DD/MM/YYYY")} – ${dayjs(period.periodTo).format("DD/MM/YYYY")}${period.closed ? " (đã chốt)" : ""}` : "chưa bắt đầu"}</span>}
           <Button
             type="primary"
-            disabled={activeTab === "carryover-debt" || activeTab === "shrinkage" || activeTab === "invoice-margins" || ((shop === "MANUFACTURING" || book === "all") && activeTab === "profit")}
+            disabled={!period?.started || activeTab === "carryover-debt" || activeTab === "shrinkage" || activeTab === "invoice-margins" || ((shop === "MANUFACTURING" || book === "all") && activeTab === "profit")}
             onClick={() => {
-              if (activeTab === "carryover-debt" || activeTab === "shrinkage" || activeTab === "invoice-margins") return;
+              if (!period?.started || activeTab === "carryover-debt" || activeTab === "shrinkage" || activeTab === "invoice-margins") return;
               void downloadReportCsv({
                 type: activeTab,
                 scope,

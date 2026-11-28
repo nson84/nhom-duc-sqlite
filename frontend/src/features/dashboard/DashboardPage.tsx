@@ -122,7 +122,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
     getMonthStatus(workingYear.month).then((value) => { if (active) setMonthStatus(value); })
       .catch(() => { if (active) setMonthStatus("NOT_OPEN"); });
     return () => { active = false; };
-  }, [workingYear.month, shop, yearEndRefresh, annualOnly]);
+  }, [workingYear.year, workingYear.month, shop, yearEndRefresh, annualOnly]);
 
   const monthFrom = range?.[0].format("YYYY-MM-DD");
   const monthTo = range?.[1].format("YYYY-MM-DD");

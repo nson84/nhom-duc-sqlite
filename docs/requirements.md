@@ -1,5 +1,7 @@
 # Phạm vi MVP
 
+Hai kỳ liên tiếp cùng tháng dương lịch có trạng thái khóa tháng và bản chốt riêng. Cùng một sổ chỉ có một kỳ đang làm việc và kỳ kế tiếp bắt đầu đúng ngày sau bản chốt gần nhất. Ngày thu hoặc trả nợ được kiểm tra theo kỳ chứa ngày thanh toán.
+
 Khách có thể thanh toán hết số nợ của nhiều hóa đơn trong một đợt. Bộ lọc theo ngày lập phiếu quyết định các hóa đơn được chọn, ngày thực nhận tiền quyết định tháng ghi Thu chi. Nếu có phiếu sai khách, sai quyền hoặc số nợ thay đổi, cả đợt phải hoàn tác. Biên nhận đã thu dùng VietQR tài khoản nhận không điền số tiền nếu cửa hàng đã cấu hình.
 
 Trong cùng một sổ, tra tên khách và kiểm tra trùng tên dùng cùng quy tắc so sánh, bỏ qua khác biệt hoa thường và dấu thanh. SQLite V49 dừng nâng cấp nếu dữ liệu cũ có tên xung đột và giữ nguyên các hồ sơ cùng phiếu liên quan.

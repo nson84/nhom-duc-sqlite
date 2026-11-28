@@ -1,5 +1,7 @@
 # Chức năng dashboard
 
+Trạng thái mở hoặc khóa tháng cập nhật khi chọn kỳ khác trong cùng tháng.
+
 Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cập nhật cùng thay đổi. Xem [mục lục](../../../../docs/feature.md) và [quy tắc chung](../../../../docs/requirements.md).
 
 ### `/` — Tổng quan (Dashboard)

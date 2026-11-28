@@ -1194,7 +1194,7 @@ public class AttendanceService {
 		validateYearMonth(request.year(), request.month());
 		List<Long> existing = jdbc.queryForList("SELECT id FROM payroll_periods WHERE period_year = ? AND period_month = ?",
 				Long.class, request.year(), request.month());
-		if (!"OPEN".equals(yearEndBalances.monthStatus(YearMonth.of(request.year(), request.month())))) {
+		if (!"OPEN".equals(payrollMonthStatus(YearMonth.of(request.year(), request.month())))) {
 			if (!existing.isEmpty()) return getPayrollPeriod(existing.get(0));
 			throw new BusinessException(ErrorCode.PAYROLL_PERIOD_LOCKED, "Hãy mở tháng ở Tổng quan trước khi lập kỳ công", null);
 		}
@@ -1478,10 +1478,6 @@ public class AttendanceService {
 	public PayrollPeriodDto reopenPeriod(long periodId, String reason) {
 		PeriodHeader header = lockPeriod(periodId);
 		requirePayrollMonthOpen(header.year(), header.month());
-		Integer monthClosed = jdbc.queryForObject("SELECT COUNT(*) FROM shop_month_periods WHERE shop_id = ? AND month_start = ? AND closed_at IS NOT NULL",
-				Integer.class, shops.currentId(), sqlite ? bindDate(LocalDate.of(header.year(), header.month(), 1)) : LocalDate.of(header.year(), header.month(), 1));
-		if (monthClosed != null && monthClosed > 0)
-			throw new BusinessException(ErrorCode.PAYROLL_PERIOD_LOCKED, "Tháng đã chốt; không thể mở lại kỳ công", null);
 		if (!"CLOSED".equals(header.status())) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ mở lại được kỳ công đang khóa", null);
 		}
@@ -1648,9 +1644,15 @@ public class AttendanceService {
 	}
 
 	private void requirePayrollMonthOpen(int year, int month) {
-		if (!"OPEN".equals(yearEndBalances.monthStatus(YearMonth.of(year, month))))
+		if (!"OPEN".equals(payrollMonthStatus(YearMonth.of(year, month))))
 			throw new BusinessException(ErrorCode.PAYROLL_PERIOD_LOCKED,
 					"Tháng " + month + "/" + year + " chưa mở hoặc đã khóa", null);
+	}
+
+	private String payrollMonthStatus(YearMonth month) {
+		var period = yearEndBalances.periodAt(month.atEndOfMonth());
+		if (period == null) return yearEndBalances.monthStatus(month);
+		return period.closed() ? "CLOSED" : yearEndBalances.monthStatus(month, period.year());
 	}
 
 	private void requireNotLocked(LocalDate date) {

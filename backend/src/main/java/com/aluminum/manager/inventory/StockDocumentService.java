@@ -1236,21 +1236,27 @@ public class StockDocumentService {
 	}
 
 	@Transactional(readOnly = true)
-	public List<MovementDto> movements(long productId) {
+	public List<MovementDto> movements(long productId, LocalDate from, LocalDate to) {
+		if ((from == null) != (to == null) || (from != null && to.isBefore(from)))
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Khoảng ngày biến động không hợp lệ", null);
 		Integer owned = jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE id = ? AND shop_id = ?",
 				Integer.class, productId, shops.currentId());
 		if (owned == null || owned == 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy sản phẩm", null);
+		String dateFilter = from == null ? "" : " AND m.movement_at >= ? AND m.movement_at < ?";
+		Object[] arguments = from == null ? new Object[]{productId} : new Object[]{productId,
+				SqlDialect.bindDateTime(sqlite, from.atStartOfDay()), SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay())};
 		return jdbc.query("""
 				SELECT m.id, m.movement_at, d.document_code, d.is_internal, m.movement_type, m.quantity_delta_base, m.unit_cost
 				FROM stock_movements m
 				JOIN stock_documents d ON d.id = m.document_id
 				WHERE m.product_id = ?
+				""" + dateFilter + """
+
 				ORDER BY m.movement_at DESC, m.id DESC
-				LIMIT 500
-				""", (rs, i) -> new MovementDto(
+				""" + (from == null ? " LIMIT 500" : ""), (rs, i) -> new MovementDto(
 				rs.getLong("id"), SqlDialect.readDateTime(sqlite, rs, "movement_at"), rs.getString("document_code"), rs.getBoolean("is_internal"),
 				rs.getString("movement_type"), rs.getBigDecimal("quantity_delta_base"), rs.getBigDecimal("unit_cost")),
-				productId);
+				arguments);
 	}
 
 	// ---------- Internals ----------

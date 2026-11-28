@@ -1,5 +1,9 @@
 # Kiểm thử đã khóa và phần còn lại
 
+## Kỳ làm việc giao nhau trong một tháng
+
+Ca hồi quy SQLite V50 chặn hai kỳ mở chồng ngày dù mã kỳ không liên tiếp, cho mở và khóa riêng hai phần của cùng tháng, đối chiếu phiếu ngay hai phía nửa đêm, nợ đầu kỳ 90 / thu trong kỳ 20 / còn cuối kỳ 70, và tồn đầu kỳ 10.123456 kg. Lịch sử có 501 dòng mới hơn vẫn phải tìm được dòng thuộc tháng cũ. Diễn tập nâng cấp V49 lên V50 giữ nguyên thời gian mở, khóa và nội dung bản chốt tháng cũ.
+
 ## Tiêu chí nghiệm thu chuyển từ MySQL V48 sang SQLite
 
 Ca hồi quy sau rà soát kiểm tra giá trị phân bổ 200 kg từ phiếu 300 kg trị giá 100.000 đồng phải là `66666.6667`, tra và từ chối khách trùng khi đổi hoa thường, nâng cấp V48 lên V49 giữ nguyên các hồ sơ xung đột, và launcher MySQL khởi động với đúng profile dù cửa sổ gọi đang chọn SQLite.

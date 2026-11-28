@@ -1,5 +1,7 @@
 # Chức năng finance
 
+Chỉ xuất CSV khi tháng hoặc kỳ đã chọn có khoảng ngày hợp lệ. Thu chi tải lại trạng thái tháng khi đổi kỳ trong cùng tháng.
+
 Hai nhóm Công nợ hiển thị mỗi phiếu trong một thẻ tự xuống dòng theo chiều rộng khung. Lịch sử hiển thị một dòng tổng tiền cho mỗi ngày thu hoặc trả, bỏ phần giờ. Các giao dịch gốc vẫn được lưu riêng.
 
 Mỗi nhóm có ba ô có viền riêng cho nợ đầu kỳ, số đã thu hoặc trả trong kỳ và nợ cũ cuối kỳ. Các ô xếp dọc trên màn hình hẹp.

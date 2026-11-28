@@ -4,6 +4,8 @@
 
 ## Chức năng hiện có
 
+Kỳ công dùng trạng thái tháng của kỳ làm việc chứa ngày cuối tháng, kể cả khi hai kỳ cùng nằm trong một tháng.
+
 `AttendanceController`, `AttendanceService`, `AttendanceCalculator`; API employees/attendance/overtime/payroll. Mỗi buổi sáng hoặc chiều tính 0,5 công. Điểm danh mở từ 00:01 đến hết 23:59 theo giờ cửa hàng. Tăng ca nhập trên phiếu được ghi riêng theo giờ và được duyệt khi lưu. Không dùng nhân sự cho phân phối.
 
 Mở trang Tiền công có thể gọi tạo/lấy cùng kỳ nhiều lần. Lệnh tạo kỳ dùng khóa duy nhất `(period_year, period_month)` theo kiểu chèn hoặc lấy bản ghi đã có, nên các yêu cầu đồng thời không báo lỗi ràng buộc trùng kỳ.

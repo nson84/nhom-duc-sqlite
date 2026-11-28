@@ -258,6 +258,6 @@ export async function saveInventoryCount(items: { productId: number; categoryId:
   return (await api.post<Envelope<InventoryCountResult>>("/api/v1/stock-balances/count", { items, countDate })).data.data;
 }
 
-export async function listMovements(productId: number) {
-  return (await api.get<Envelope<Movement[]>>("/api/v1/stock-movements", { params: { productId } })).data.data;
+export async function listMovements(productId: number, from: string, to: string) {
+  return (await api.get<Envelope<Movement[]>>("/api/v1/stock-movements", { params: { productId, from, to } })).data.data;
 }

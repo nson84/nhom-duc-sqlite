@@ -62,8 +62,9 @@ public class DashboardController {
 	}
 
 	@GetMapping("/month-status")
-	public ApiResponse<String> monthStatus(@RequestParam String month) {
-		return ApiResponse.ok(yearEndBalances.monthStatus(YearMonth.parse(month)), null);
+	public ApiResponse<String> monthStatus(@RequestParam String month, @RequestParam(required = false) LocalDate date) {
+		return ApiResponse.ok(date == null ? yearEndBalances.monthStatus(YearMonth.parse(month))
+				: yearEndBalances.monthStatusAt(date), null);
 	}
 
 	@PostMapping("/month-open")

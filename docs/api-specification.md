@@ -28,7 +28,7 @@ Hai API tăng ca nhận thêm `payUnit: HOUR | SESSION` (thiếu thì mặc đ�
 | GET | `/dashboard/year-periods` | Danh sách kỳ đã lưu của sổ hiện tại theo thứ tự ngày bắt đầu. Trả cùng cấu trúc với `/dashboard/year-period`. `year` là mã tra cứu nội bộ. |
 | POST | `/dashboard/year-reopen?year` | Mở lại bản chốt năm của sổ đang đăng nhập để sửa kiểm kê. Từ chối nếu có bản chốt phụ thuộc hoặc kho Phân phối đã biến động sau ngày chốt. |
 | GET | `/reports/annual-book?year&shopCode` | Dữ liệu sổ cuối năm: khách, phiếu bán/nhập, thanh toán, thu chi, công thợ, tồn kho. `transfersOut`/`transferItems` chứa phiếu xuất nội bộ Phân phối trong kỳ; `purchases` của Xưởng gồm phiếu nhập nội bộ trước kỳ để đối chiếu. Xưởng/Phân phối chỉ xem sổ của mình; Admin bị từ chối. |
-| GET | `/stock-movements?productId` | Biến động tồn của sản phẩm trong sổ hiện tại; mỗi dòng trả `internal` để nhận biết phiếu chuyển nội bộ. |
+| GET | `/stock-movements?productId` | Nhận thêm cặp `from`, `to` theo ngày. Trả toàn bộ biến động trong khoảng đã chọn hoặc tối đa 500 dòng gần nhất nếu bỏ cả hai. |
 | GET | `/dashboard/charts?from&to` | Theo ngày, múi giờ Việt Nam, `to` tính đến hết ngày |
 
 ## Landing page công khai (khách xem, để lại thông tin)
@@ -74,7 +74,7 @@ Giá nhập tham khảo được quản lý theo loại nhôm (`category_purchas
 | GET | `/customers/due-reminders` | Nhắc đến hạn chưa xong |
 | PUT | `/stock-documents/{id}/customer` | Gắn / gỡ `customerId` trên phiếu bán |
 | GET | `/stock-documents/delivered-by-category` | Kg đã giao theo loại từ phiếu bán đã xác nhận; lọc `from`, `to`, `categoryId`, `customerIds` (danh sách ID phân cách dấu phẩy), `scope=all` cho Admin |
-| GET | `/dashboard/month-status` | Nhận `month=YYYY-MM`, trả `NOT_OPEN` / `OPEN` / `CLOSED` cho cửa hàng đang chọn |
+| GET | `/dashboard/month-status` | Nhận `month=YYYY-MM` và kỳ đang chọn qua `workingYear`. Nếu gửi `date` thì lấy kỳ chứa ngày thực tế. Trả `NOT_OPEN`, `OPEN` hoặc `CLOSED`. |
 | POST | `/dashboard/month-open` | Nhận `year`, `month`; mở tháng đầu hoặc tháng kế tiếp sau khi tháng trước đã khóa. Tháng còn mở thuộc kỳ đã chốt không chặn kỳ mới. |
 | POST | `/dashboard/month-close` | Nhận `year`, `month`; khóa tháng đã mở sau khi hết tháng (Xưởng cần chốt kỳ công trước) |
 | POST | `/dashboard/month-reopen` | Nhận `year`, `month=YYYY-MM`; mở lại tháng đã khóa của sổ đăng nhập nếu không có bản chốt liên quan |

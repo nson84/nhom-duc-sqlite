@@ -69,7 +69,7 @@ export function FinancePage() {
     getMonthStatus(workingYear.month).then((value) => { if (active) setMonthStatus(value); })
       .catch(() => { if (active) setMonthStatus("NOT_OPEN"); });
     return () => { active = false; };
-  }, [shop, workingYear.month]);
+  }, [shop, workingYear.year, workingYear.month]);
   const [typeFilter, setTypeFilter] = useState<string | undefined>();
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>();
   const [query, setQuery] = useState("");

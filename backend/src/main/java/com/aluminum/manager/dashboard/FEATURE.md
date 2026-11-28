@@ -4,6 +4,8 @@
 
 ## Chức năng hiện có
 
+Tháng và bản chốt tháng có khóa theo sổ, mã kỳ và tháng dương lịch. Hai kỳ nối nhau giữa tháng có trạng thái riêng. Kỳ mới phải bắt đầu ngày sau bản chốt gần nhất của sổ; chỉ được có một kỳ đang mở. Một kỳ mở cũ có kỳ sau được lọc chậm nhất đến ngày trước mốc kỳ sau.
+
 `GET /api/v1/dashboard/year-periods` trả các kỳ đã lưu của sổ đăng nhập theo ngày bắt đầu, gồm kỳ cũ đã chốt. Khóa `year` giữ nguyên để tra cứu dữ liệu cũ và không cần khớp năm dương lịch của ngày đầu kỳ.
 
 Thanh toán nợ cũ trên màn Công nợ có thể xác định kỳ từ ngày thực tế nếu yêu cầu không gửi năm làm việc. Các kiểm tra tháng và kỳ đã chốt vẫn áp dụng.
@@ -26,7 +28,7 @@ Tổng quan và biểu đồ theo kỳ gom tiền đã thu về **ngày lập ph
 
 `POST /api/v1/dashboard/year-period/start?year=...&from=...&name=...` lưu ngày bắt đầu và tên kỳ tùy ý trong `year_period_starts`. Trước bước này kỳ chưa bắt đầu, không lấy số liệu theo năm. Kỳ đang làm việc dùng ngày hiện tại làm mốc cuối tạm thời để tính doanh thu/chi phí từ ngày bắt đầu. `POST /api/v1/dashboard/year-period?year=...&from=...&to=...` lưu riêng ngày kết thúc dự kiến trong `year_period_drafts`. Chỉ chốt sau khi cả hai mốc đã lưu; khi chốt, khoảng ngày phải khớp hai mốc. Kỳ đã chốt không đổi được; kỳ sau phải bắt đầu ngay sau kỳ trước. Tên kỳ được phép ghi “Kỳ 02/2026–02/2027” thay vì buộc vào một năm dương lịch.
 
-`GET /api/v1/dashboard/month-status` trả `NOT_OPEN`, `OPEN` hoặc `CLOSED`; `POST /month-open` mở tháng và `POST /month-close` khóa tháng. Bảng `shop_month_periods` lưu theo cửa hàng và tháng dương lịch. Tháng đầu phải chứa ngày bắt đầu kỳ năm; mỗi tháng sau chỉ mở sau khi tháng trước đã khóa. Xưởng phải chốt kỳ công trước khi khóa tháng. Có thể đổi ngày kết thúc dự kiến sau khi mở hoặc khóa tháng. `requireWorkingDate` chỉ cho ghi vào tháng đang mở và, nếu request có `workingMonth`, chặn ngày ngoài tháng đang chọn. Khóa tháng không chốt năm hoặc xóa công nợ.
+`GET /api/v1/dashboard/month-status` trả `NOT_OPEN`, `OPEN` hoặc `CLOSED`; `POST /month-open` mở tháng và `POST /month-close` khóa tháng. Bảng `shop_month_periods` lưu theo cửa hàng, kỳ làm việc và tháng dương lịch. Tháng đầu phải chứa ngày bắt đầu kỳ năm; mỗi tháng sau chỉ mở sau khi tháng trước đã khóa. Xưởng phải chốt kỳ công trước khi khóa tháng. Có thể đổi ngày kết thúc dự kiến sau khi mở hoặc khóa tháng. `requireWorkingDate` chỉ cho ghi vào tháng đang mở và, nếu request có `workingMonth`, chặn ngày ngoài tháng đang chọn. Khóa tháng không chốt năm hoặc xóa công nợ.
 
 Lưu ngày bắt đầu không đòi người dùng đoán ngày kết thúc; nếu có mốc kỳ sau do dữ liệu cũ, chỉ kiểm tra hai ngày bắt đầu không chồng nhau. Quy tắc kết thúc sát kỳ sau được kiểm tra khi lưu ngày kết thúc.
 

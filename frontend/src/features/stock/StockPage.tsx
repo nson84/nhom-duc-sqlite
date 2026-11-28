@@ -103,11 +103,14 @@ export function StockPage() {
   }, [asTon, factoryYear]);
 
   useEffect(() => {
-    if (!selected) return;
-    listMovements(selected.productId)
-      .then(setMovements)
-      .catch((error) => message.error(toApiError(error).message));
-  }, [selected]);
+    setMovements([]);
+    if (!selected || !monthRange) return;
+    let active = true;
+    listMovements(selected.productId, monthRange[0], monthRange[1])
+      .then(rows => { if (active) setMovements(rows); })
+      .catch(error => { if (active) message.error(toApiError(error).message); });
+    return () => { active = false; };
+  }, [selected, monthRange]);
 
 
   const countRows = useMemo(() => countBalances.map((row) => {
@@ -387,10 +390,7 @@ export function StockPage() {
         <PagedTable<Movement>
           rowKey="id"
           size="small"
-          dataSource={monthRange ? movements.filter(row => {
-            const day = dayjs(row.movementAt).format("YYYY-MM-DD");
-            return day >= monthRange[0] && day <= monthRange[1];
-          }) : []}
+          dataSource={monthRange ? movements : []}
           columns={[
             { title: "Thời gian", dataIndex: "movementAt", align: "center", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm") },
             { title: "Phiếu", align: "center", render: (_, movement) => <Space>{movement.documentCode}{movement.internal && <Tag color="blue">Nội bộ</Tag>}</Space> },

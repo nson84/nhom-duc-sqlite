@@ -1,5 +1,7 @@
 # Chức năng stock
 
+Lịch sử biến động tải theo giao của tháng và kỳ. Form thu hoặc trả nợ cũ kiểm tra trạng thái tháng theo ngày thanh toán thực tế.
+
 VietQR trên hóa đơn bán ngoài chỉ điền số còn phải trả. Hóa đơn đã trả đủ hiện QR tài khoản nhận với số tiền trống và nhãn đã thanh toán.
 
 Màn Công nợ đọc chi tiết phiếu kỳ trước qua `getCarryoverDocument`. Form cho chọn ngày thực thu hoặc thực trả độc lập với kỳ báo cáo; yêu cầu thanh toán gửi tháng tương ứng với ngày đó và cờ xác nhận nếu tháng đã khóa. Backend xác định kỳ theo ngày thanh toán. Tên người thu, trả hoặc nhận có thể bổ sung nếu cần in. Với phiếu bán, khi để trống người thu, backend dùng tên tài khoản theo quy tắc hiện có. Form từ màn phiếu vẫn theo tháng làm việc.

@@ -1,5 +1,7 @@
 # Sơ đồ dữ liệu
 
+Khóa chính của `shop_month_periods` và `monthly_books` gồm `shop_id`, `month_start`, `period_year` từ SQLite V50 và MySQL V49. Migration giữ lại mã kỳ và dữ liệu của từng dòng cũ.
+
 Schema MySQL được quản lý bằng Flyway trong `backend/src/main/resources/db/migration` đến V48. Schema SQLite nằm trong `backend/src/main/resources/db/sqlite`; V49 thêm chỉ mục duy nhất theo sổ và tên khách, dùng collation `customer_name`. Sơ đồ dưới đây là quan hệ nghiệp vụ chính. Chi tiết khóa và ràng buộc nằm trong migration.
 
 ```mermaid

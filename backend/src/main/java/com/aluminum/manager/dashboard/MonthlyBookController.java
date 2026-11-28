@@ -131,7 +131,7 @@ public class MonthlyBookController {
             throw invalid("Tháng nằm ngoài kỳ đang chọn");
         if (!period.closed() && selected.atDay(1).isAfter(period.periodTo()))
             throw invalid("Tháng nằm ngoài phạm vi làm việc của kỳ đang chọn");
-        LocalDate to = period.closed() && period.periodTo().isBefore(selected.atEndOfMonth())
+        LocalDate to = period.periodTo().isBefore(selected.atEndOfMonth())
                 ? period.periodTo() : selected.atEndOfMonth();
         var saved = jdbc.query("SELECT snapshot_json FROM monthly_books WHERE shop_id = ? AND month_start = ? AND period_year = ?",
                 (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(sqlite, selected.atDay(1)), year);
@@ -156,7 +156,9 @@ public class MonthlyBookController {
                       AND transaction_date >= ? AND transaction_date < ?
                     """, BigDecimal.class, shops.currentId(),
                         SqlDialect.bindDateTime(sqlite, from.atStartOfDay()),
-                        SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay())).add(payroll(from)), false, openingValue(year, from), null, internalOut(from, to), null,
+                        SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()))
+                        .add(YearMonth.from(from).atEndOfMonth().isAfter(to) ? BigDecimal.ZERO : payroll(from)),
+                false, openingValue(from), null, internalOut(from, to), null,
                 distribution ? List.of() : categoryFlows(year, month, period.periodFrom(), from, to, counts),
                 distribution ? stockAtClose(to, block == null) : List.of(), block), null);
     }
@@ -187,8 +189,9 @@ public class MonthlyBookController {
     private String reconciliationBlock(YearEndBalanceService.Period period, YearMonth month, LocalDate to) {
         if (period.closed()) return "Kỳ đã chốt. Chỉ xem số liệu tháng.";
         if (hasLaterMovements(to)) return laterMovementsMessage();
-        if (to.isAfter(LocalDate.now())) return "Chỉ chốt sổ khi tháng đã kết thúc.";
-        if ("NOT_OPEN".equals(periods.monthStatus(month))) return "Tháng chưa mở. Chỉ xem số liệu tháng.";
+        if (month.atEndOfMonth().isAfter(LocalDate.now()) && !to.equals(period.plannedEnd()))
+            return "Chỉ chốt sổ khi tháng đã kết thúc.";
+        if ("NOT_OPEN".equals(periods.monthStatus(month, period.year()))) return "Tháng chưa mở. Chỉ xem số liệu tháng.";
         return null;
     }
 
@@ -346,14 +349,15 @@ public class MonthlyBookController {
                 """, BigDecimal.class, shops.currentId(), from.getYear(), from.getMonthValue());
     }
 
-    private BigDecimal openingValue(int year, LocalDate from) {
+    private BigDecimal openingValue(LocalDate from) {
+        LocalDate cutoff = from.minusDays(1);
         var annual = jdbc.query("SELECT inventory_value FROM year_end_balances WHERE shop_id = ? AND period_to = ?",
-                (rs, i) -> rs.getBigDecimal(1), shops.currentId(), SqlDialect.bindDate(sqlite, from.minusDays(1)));
+                (rs, i) -> rs.getBigDecimal(1), shops.currentId(), SqlDialect.bindDate(sqlite, cutoff));
         if (!annual.isEmpty()) return annual.get(0);
-        var previous = jdbc.query("SELECT snapshot_json FROM monthly_books WHERE shop_id = ? AND month_start < ? ORDER BY month_start DESC LIMIT 1",
-                (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(sqlite, from.withDayOfMonth(1)));
-        if (!previous.isEmpty() && previous.get(0).to().plusDays(1).equals(from)) return previous.get(0).endingValue();
-        return null;
+        var previous = jdbc.query("SELECT snapshot_json FROM monthly_books WHERE shop_id = ? AND month_start = ?",
+                (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(sqlite, cutoff.withDayOfMonth(1)));
+        return previous.stream().filter(book -> book.closed() && cutoff.equals(book.to()))
+                .map(Snapshot::endingValue).filter(java.util.Objects::nonNull).findFirst().orElse(null);
     }
 
     private BigDecimal internalOut(LocalDate from, LocalDate to) {
