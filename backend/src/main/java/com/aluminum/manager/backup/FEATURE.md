@@ -71,3 +71,5 @@ SQLite-only: `BackupService` xuất `.ndbak` V2 từ SQLite giữ đúng số th
 - Loại bỏ hoàn toàn nhánh sao lưu/dựng thử MySQL và yêu cầu tài khoản MySQL ở `BackupService`, `StagedRestoreService`, `BackupController` (`POST /{id}/prepare` không cần body, `POST /cloud/prepare` chỉ nhận `key` + `recoveryKey`).
 - Giữ nguyên định dạng `.ndbak` V2 (`-- ALUMINUM_MANAGER_BACKUP_V2`, `SET FOREIGN_KEY_CHECKS`, `BackupSqlPolicy`, `SqliteArchiveImport`, escape chuỗi V2) để các bản sao lưu lịch sử trước đây vẫn giải mã và khôi phục an toàn vào SQLite.
 - Toàn bộ kịch bản từ `BackupBusinessMysqlIT`, `BackupCapacityMysqlIT`, `StagedRestoreMysqlIT` đã chuyển sang `BackupBusinessSqliteTest`, `BackupCapacitySqliteTest` và `StagedRestoreServiceTest` chạy mặc định cùng `mvnw test`; `R2LiveRecoveryIT` dựng thử sang SQLite `@TempDir`.
+
+- Kiểm tra bản trên R2 (`CloudBackupService.verify`) giải mã và xác nhận marker đầu/cuối V2 bằng bộ đệm cố định, không giữ toàn bộ SQL/ảnh giải nén. Luồng dựng SQLite staging vẫn có giới hạn RAM riêng; không thay đổi định dạng archive hoặc thuật toán mã hóa.
