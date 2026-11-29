@@ -1,6 +1,5 @@
 package com.aluminum.manager.backup;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -145,12 +144,48 @@ public class CloudBackupService {
 	public void verify(Path archive, String suppliedKey) throws IOException {
 		byte[] key = suppliedKey == null || suppliedKey.isBlank()
 				? recoveryKey.key() : RecoveryKeyService.parse(suppliedKey);
-		ByteArrayOutputStream plain = new ByteArrayOutputStream();
-		codec.decrypt(archive, key, plain);
-		String sql = plain.toString(java.nio.charset.StandardCharsets.UTF_8);
-		if (!sql.startsWith("-- ALUMINUM_MANAGER_BACKUP_V2")
-				|| !sql.trim().endsWith("-- ALUMINUM_MANAGER_BACKUP_END"))
-			throw new IOException("Nội dung backup thiếu đầu hoặc cuối");
+		var markers = new ArchiveMarkerCheck();
+		codec.decrypt(archive, key, markers);
+		markers.requireComplete();
+	}
+
+	/** Verify the existing V2 envelope without retaining the decompressed SQL or images. */
+	private static final class ArchiveMarkerCheck extends OutputStream {
+		private static final byte[] HEADER = "-- ALUMINUM_MANAGER_BACKUP_V2".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+		private static final byte[] FOOTER = "-- ALUMINUM_MANAGER_BACKUP_END".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+		private final byte[] tail = new byte[FOOTER.length];
+		private int headerRead;
+		private int next;
+		private int tailSize;
+		private boolean validFooter;
+
+		@Override public void write(int value) throws IOException {
+			int b = value & 0xff;
+			if (headerRead < HEADER.length) {
+				if (b != (HEADER[headerRead++] & 0xff))
+					throw new IOException("Nội dung backup thiếu đầu hoặc cuối");
+			}
+			tail[next] = (byte) b;
+			next = (next + 1) % tail.length;
+			if (tailSize < tail.length) tailSize++;
+			// Match String.trim() from the previous implementation: ignore only
+			// trailing characters <= U+0020, not arbitrary Unicode whitespace.
+			if (b <= 0x20) return;
+			validFooter = tailSize == tail.length && b == FOOTER[FOOTER.length - 1];
+			if (validFooter) {
+				for (int i = 0; i < FOOTER.length; i++) {
+					if (tail[(next + i) % tail.length] != FOOTER[i]) {
+						validFooter = false;
+						break;
+					}
+				}
+			}
+		}
+
+		void requireComplete() throws IOException {
+			if (headerRead != HEADER.length || !validFooter)
+				throw new IOException("Nội dung backup thiếu đầu hoặc cuối");
+		}
 	}
 
 	@Scheduled(fixedDelay = 300_000, initialDelay = 60_000)

@@ -27,6 +27,36 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 class CloudBackupServiceTest {
 	@TempDir Path directory;
 
+	@Test void verifiesV2MarkersWithoutRetainingPlaintextAndRejectsInvalidArchives() throws Exception {
+		byte[] key = new byte[32];
+		java.util.Arrays.fill(key, (byte) 7);
+		EncryptedBackupCodec codec = new EncryptedBackupCodec();
+		RecoveryKeyService recovery = mock(RecoveryKeyService.class);
+		when(recovery.key()).thenReturn(key);
+		CloudBackupService service = new CloudBackupService(mock(JdbcTemplate.class),
+				mock(R2CloudService.class), codec, recovery);
+		Path archive = directory.resolve("markers.ndbak");
+		String header = "-- ALUMINUM_MANAGER_BACKUP_V2\n";
+		String footer = "-- ALUMINUM_MANAGER_BACKUP_END";
+		var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+		String valid = header + "Nhôm".repeat(4000) + "\n" + footer + " \r\n\t";
+		codec.encrypt(valid.getBytes(utf8), key, archive);
+		assertDoesNotThrow(() -> service.verify(archive, null));
+		assertDoesNotThrow(() -> service.verify(archive,
+				java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)));
+		for (String invalid : List.of("", "bad header\n" + footer, header,
+				header + footer + "\nextra", header + footer + "\u00a0",
+				header + footer.substring(0, footer.length() - 1))) {
+			codec.encrypt(invalid.getBytes(utf8), key, archive);
+			assertThrows(java.io.IOException.class, () -> service.verify(archive, null));
+		}
+		codec.encrypt(valid.getBytes(utf8), key, archive);
+		byte[] damaged = Files.readAllBytes(archive);
+		damaged[damaged.length - 1] ^= 1;
+		Files.write(archive, damaged);
+		assertThrows(java.io.IOException.class, () -> service.verify(archive, null));
+	}
+
 	@Test void networkFailureRemainsRetryableAndNeverReportsAnUpload() throws Exception {
 		byte[] key = new byte[32]; java.util.Arrays.fill(key, (byte) 3);
 		Path archive = directory.resolve("aluminum-manual-20261115-120000-002.ndbak");

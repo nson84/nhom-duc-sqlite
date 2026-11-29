@@ -53,4 +53,5 @@ try {
     if ([IO.Path]::GetFullPath($fixture).StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) -and
         (Split-Path $fixture -Leaf).StartsWith('aluminum-recovery-test-')) { Remove-Item -LiteralPath $fixture -Recurse -Force }
 }
+& (Join-Path $PSScriptRoot 'test-restore-script.ps1')
 exit 0

@@ -20,7 +20,7 @@ Khi chạy dev bằng `scripts/dev-backend.ps1`, ba tài khoản vận hành m�
 
 Mỗi lần mở desktop, sau khoảng 30 giây tạo một bản backup kể cả khi backend đã chạy sẵn. Khi desktop đóng bình thường, tạo một bản cuối và đợi thử đồng bộ R2; backend dùng chung được giữ chạy. Ngoài ra backend tự sao lưu theo tần suất đã cấu hình. Lỗi mạng giữ bản local và được thử lại khi backend còn chạy hoặc lần chạy sau.
 
-Reset thủ công dữ liệu nghiệp vụ qua `scripts/reset-business-data.sql` xóa phiếu, khách hàng, nhân sự, kiểm kê, bản chốt và kỳ tháng/năm làm việc; giữ tài khoản, cấu hình ứng dụng/cửa hàng/ngân hàng, danh mục và sản phẩm. Chỉ chạy sau khi tạo và xác minh bản sao lưu đầy đủ.
+Bản SQLite-only không cung cấp script reset dữ liệu nghiệp vụ cũ. Không chạy các lệnh reset trên cơ sở dữ liệu đang sử dụng; kiểm thử với database riêng.
 
 Danh mục sản phẩm ở hai sổ dùng tên, ảnh và trạng thái với mã nội bộ tự cấp. Trên phiếu nhập hoặc bán, chọn sản phẩm và loại nhôm độc lập cho mỗi dòng. Loại nhôm trên dòng quyết định giá gợi ý, số liệu tồn và cách nhóm báo cáo theo loại.
 
