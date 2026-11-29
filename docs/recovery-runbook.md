@@ -26,3 +26,7 @@ Restore trực tiếp DB đang chạy tiếp tục khóa. Diễn tập cùng má
 
 
 Bản desktop có thể bàn giao backend dev mặc định khi dùng bản build mới của cả backend và desktop. [Quy trình chuyển dữ liệu](recovery-runbook.md).
+
+### Dựng thử bản local bằng script
+
+Chạy `scripts/restore.ps1` với `-BackupId` và mật khẩu Admin. Script gọi API `/backups/{id}/prepare` không cần body, trả `profilePath` và tên SQLite staging; không chuyển database đang hoạt động. Đối chiếu dữ liệu trước khi chuyển bằng luồng desktop hoặc kiểm tra kỹ thuật với launcher ở trên. Không đưa mật khẩu thật vào tài liệu hoặc lịch sử lệnh dùng chung.

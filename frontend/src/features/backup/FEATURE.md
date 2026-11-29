@@ -19,17 +19,17 @@ Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cậ
 - Hai nút dựng thử được ghi rõ nguồn: **Dựng DB từ R2** cho trường hợp mất máy và **Dựng DB từ máy này** cho tệp local còn trên máy.
 - Khi mới mở màn Sao lưu, trạng thái R2 hiển thị đang kiểm tra cho đến khi API trả cấu hình; không báo nhầm là chưa cấu hình trong lúc tải.
 - Trạng thái lịch (tần suất, lần kế tiếp, thư mục), cảnh báo lỗi lần gần nhất
-- Sao lưu ngay; danh sách bản sao lưu. Nút khôi phục tạm khóa vì backend chưa có quy trình xác minh trên database riêng; API trả 503, không ghi đè dữ liệu làm việc.
+- Sao lưu ngay; danh sách bản sao lưu. API khôi phục trực tiếp trả 503; dùng luồng dựng SQLite riêng và chuyển qua desktop sau khi đối chiếu.
 - Cấu hình tần suất 1/2/4/8/24 giờ và thư mục. Sau lần sao lưu thành công, ứng dụng giữ 50 bản mới nhất trên máy trong thư mục đang cấu hình. Bản đã dọn có nhãn riêng trong nhật ký.
 - Cấu hình bucket/endpoint/khóa R2, kiểm tra kết nối, đồng bộ ngay, xem/tải/kiểm tra bản trên R2. Secret Access Key không được hiển thị lại.
 - Xuất khóa phục hồi để cất ngoài máy, nhập khóa trên máy mới; kiểm tra local/cloud và dựng database khôi phục thử. Database làm việc không bị thay thế; nút restore trực tiếp vẫn khóa.
-- Khi dựng DB thử, nhập tài khoản MySQL có quyền CREATE DATABASE. Mật khẩu và khóa giải mã đã dùng được giữ trong bộ nhớ giao diện tới khi chọn chuyển DB; khi chuyển, Tauri lưu trong Windows Credential Manager để lần mở ứng dụng sau dùng lại. Hồ sơ JSON không chứa các mã này.
+- Khi dựng SQLite thử, không cần tài khoản database server. Khóa giải mã đã dùng được giữ trong bộ nhớ giao diện tới khi chuyển DB; Tauri lưu khóa phục hồi trong Windows Credential Manager. Hồ sơ JSON không chứa khóa.
 
 ## Bổ sung theo code hiện tại
 
 Thao tác sao lưu và phục hồi dành cho Admin.
 
-## Cập nhật rà soát 19/11/2026
+## Lịch sử rà soát 19/11/2026 (không phải hướng dẫn cấu hình hiện tại)
 
 Xem `docs/audit-progress-20261119.md` để biết thay đổi và giới hạn kiểm thử. Sổ tháng định giá tồn theo lớp nhập mới nhất, không FIFO; tiền công/phụ cấp/khấu trừ theo tháng. Ứng lương mới có lịch sử ngày, tiền và ghi chú, ghi chi thực tế và trừ thực lĩnh; số ứng tổng cũ không được tự gán ngày. Báo cáo thiếu giá vốn không hiển thị lợi nhuận giả bằng cách coi giá vốn là 0. Các bài MySQL phải dùng cấu hình thử riêng, không thay đổi database thật.
 

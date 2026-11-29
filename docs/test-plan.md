@@ -304,3 +304,5 @@ Hồi quy giữ backup trên máy: tạo 52 bản đã ghi nhận, kiểm tra 50
 Thêm một ngày lễ tương lai trong tháng chưa mở. Kiểm tra dòng mới xuất hiện ngay sau khi lưu và phần Chi tiết vẫn yêu cầu mở tháng để ghi thưởng.
 
 Tại tháng giao hai kỳ, đối chiếu danh sách nhập/bán và hao hụt với khoảng lọc. Mở tháng cũ có biến động kho sau đó để kiểm tra tồn lịch sử và lý do chặn điều chỉnh. Đối chiếu giá trị tồn cuối khoảng xem với lớp nhập tại mốc, gồm trường hợp thiếu lớp.
+
+- Hồi quy script phục hồi local: `scripts/test-restore-script.ps1` (được gọi bởi `scripts/test-recovered-backend.ps1`) giả lập HTTP để xác nhận chỉ gọi login và `/backups/{id}/prepare`, không gọi restore trực tiếp; từ chối lỗi đăng nhập và phản hồi không có hồ sơ staging. Kiểm thử này không thay thế diễn tập với backend và tệp SQLite thật.
