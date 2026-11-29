@@ -38,6 +38,8 @@ Bản desktop hỗ trợ Dùng dữ liệu này khi backend dev mặc định đ
 
 Khi đang dùng DB phục hồi, lần dựng tiếp theo vẫn ghi hồ sơ vào `restore-staging` chính để desktop xác minh và chuyển DB.
 
-## Cập nhật audit SQLite 29/11/2026
+## Cập nhật audit & SQLite-only 29/11/2026
 
-- Hiển thị rõ engine và tên cơ sở dữ liệu đang chạy (`SQLite cục bộ` hoặc `MySQL cục bộ`), nhận diện đúng `aluminum_app_sqlite` là cơ sở dữ liệu mặc định khi quay lại sau phục hồi, hiển thị thông báo rõ ràng khi bản sao đã lưu trên máy nhưng đang chờ đồng bộ đám mây, khóa nút chống bấm trùng khi kiểm tra/tải/dựng thử và không hiện ô tài khoản MySQL trong chế độ SQLite.
+- Ứng dụng chỉ dùng SQLite cục bộ (`aluminum_app_sqlite`): loại bỏ hoàn toàn ô nhập tài khoản/mật khẩu MySQL, thành phần `MysqlRestoreFields` và hướng dẫn cài MySQL 8 khỏi `BackupsPage.tsx`.
+- `prepareLocal(id)` và `prepareCloud(key, recoveryKey)` gọi API dựng tệp SQLite riêng; Tauri `activate_recovery(profilePath, recoveryKey)` chỉ lưu khóa phục hồi trong Windows Credential Manager và tự chuyển/quay lại tệp SQLite mà không ghi đè dữ liệu cũ.
+- Hiển thị rõ trạng thái `SQLite cục bộ`, thông báo khi bản sao đã lưu trên máy nhưng đang chờ đồng bộ đám mây và khóa nút chống bấm trùng khi kiểm tra/tải/dựng thử.

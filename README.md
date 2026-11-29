@@ -1,6 +1,6 @@
 # Quản lý hàng hóa nhôm
 
-Ứng dụng desktop một máy cho cửa hàng nhôm: React + Vite + Tauri, Spring Boot và SQLite mặc định (giữ tương thích MySQL 8 qua profile `mysql`).
+Ứng dụng desktop một máy cho cửa hàng nhôm: React + Vite + Tauri, Spring Boot và SQLite nhúng duy nhất.
 
 Ứng dụng có hai sổ Xưởng sản xuất và Phân phối nhôm khối; các vai trò Admin, Xưởng và Phân phối có quyền khác nhau. Các màn hình sản phẩm, phiếu nhập/bán, khách mua, thu chi, báo cáo, quyết toán xưởng và nhân sự xưởng đã được nối với backend. Tra cứu chức năng theo màn hình và module tại [docs/feature.md](docs/feature.md); quy tắc đọc/cập nhật tài liệu nằm trong [AGENTS.md](AGENTS.md).
 
@@ -8,23 +8,14 @@
 
 - JDK 17
 - Node.js 20
-- SQLite được nhúng sẵn trong backend (`spring.profiles.default: sqlite`), không cần cài đặt database riêng cho bản desktop mặc định
-- MySQL 8 (tùy chọn, chỉ cần khi chạy chế độ tương thích `SPRING_PROFILES_ACTIVE=mysql` / `ALUMINUM_DESKTOP_SQLITE=0`, chỉ lắng nghe máy local)
+- SQLite được nhúng sẵn trong backend (`sqlite-jdbc` + Flyway `db/sqlite`), không cần cài đặt hay khởi tạo database server ngoài
 - Rust và Cargo khi đóng gói cửa sổ Tauri
 
-## Tạo database
+## Cơ sở dữ liệu SQLite & nâng cấp
 
-Đăng nhập MySQL bằng tài khoản quản trị, rồi chạy:
-
-```powershell
-mysql -u root -p < scripts\init-mysql.sql
-```
-
-Script tạo database `aluminum_app` và tài khoản ứng dụng `aluminum_app`. Mật khẩu trong script chỉ dùng lúc phát triển. Tài khoản này không phải `root`.
-
-### Ghi đè tài khoản DB khi phát triển local
-
-Nếu máy dev chỉ có tài khoản `root`, copy `scripts\dev-env.local.example.ps1` thành `scripts\dev-env.local.ps1` rồi điền user và mật khẩu. `dev-backend.ps1` tự nạp file này. File đã nằm trong `.gitignore` và không bao giờ được commit. `root` chỉ được chấp nhận như một ghi đè local của lập trình viên. Bản cài đặt đóng gói phải dùng tài khoản MySQL riêng, không phải `root`.
+- **Bản desktop đóng gói (Tauri)**: lưu tệp SQLite duy nhất tại `%APPDATA%\AluminumManagerSqlite\AluminumManager\aluminum_app_sqlite.sqlite` (nhận diện ứng dụng `com.aluminum.manager`). Đường dẫn này được giữ cố định giữa các lần nâng cấp để bảo toàn toàn bộ dữ liệu và tài khoản hiện có.
+- **Khởi động lần đầu**: backend tự tạo thư mục dữ liệu, tệp SQLite và chạy Flyway migration (`backend/src/main/resources/db/sqlite/V48..V50`) tự động.
+- **Khi phát triển local**: mặc định lưu tại `${user.home}\.aluminum-manager\aluminum_app_sqlite.sqlite`. Có thể copy `scripts\dev-env.local.example.ps1` thành `scripts\dev-env.local.ps1` (đã có trong `.gitignore`) để ghi đè `ALUMINUM_SQLITE_PATH`, `ALUMINUM_IMAGE_DIR` hoặc `ALUMINUM_API_PORT`.
 
 ## Chạy backend và giao diện
 
@@ -39,41 +30,26 @@ Mở `http://127.0.0.1:5173`.
 
 Khi sửa Java, Spring Boot DevTools tự khởi động lại backend sau khi class được biên dịch. Giữ cửa sổ backend đang chạy, rồi ở cửa sổ PowerShell khác chạy `cd backend; .\mvnw.cmd -q -DskipTests compile`. Không cần đóng/mở lại backend hay chạy toàn bộ test. Lần đầu thêm DevTools cần khởi động backend lại một lần; từ đó thay đổi mã Java chỉ cần biên dịch. Giao diện Vite tự cập nhật khi lưu file frontend.
 
-Ảnh sản phẩm lưu trong thư mục `image` ở gốc dự án khi chạy bằng `dev-backend.ps1`. Sao lưu thư mục này cùng database để giữ ảnh khi chuyển máy. Có thể đặt `ALUMINUM_IMAGE_DIR` để dùng thư mục khác.
+Ảnh sản phẩm lưu trong thư mục `image` ở gốc dự án khi chạy bằng `dev-backend.ps1` (trên bản đóng gói desktop lưu tại `%APPDATA%\AluminumManagerSqlite\AluminumManager\image`). Sao lưu thư mục này cùng cơ sở dữ liệu (hoặc dùng bản `.ndbak` đã gộp ảnh) để giữ ảnh khi chuyển máy. Có thể đặt `ALUMINUM_IMAGE_DIR` để dùng thư mục khác.
 
-Backend mặc định lắng nghe `127.0.0.1:8080`. Flyway tự chạy migration lúc khởi động. Khi chạy bằng script dev, tài khoản mới `admin`, `phanphoi`, `xuong` dùng mật khẩu thử nghiệm `123456` và đăng nhập được ngay. Bản đóng gói tạo mật khẩu ngẫu nhiên riêng cho từng tài khoản mới; đọc tệp `first-run-credentials-*.txt` trong `%APPDATA%\AluminumManager`, đăng nhập, đổi mật khẩu rồi xóa tệp. Nếu đã có tài khoản, backend giữ nguyên mật khẩu và trạng thái. Backup mới giữ hash của ba tài khoản trong archive mã hóa để phục hồi vẫn dùng mật khẩu cũ; backup cũ vẫn cần mật khẩu lần đầu. Form không tự điền mật khẩu khởi tạo. Bản web dùng trình quản lý mật khẩu của trình duyệt để tự điền sau khi mở lại nếu người dùng đã lưu. Các biến cấu hình khác được khai báo trong `application.yml`:
+Backend mặc định lắng nghe `127.0.0.1:8080`. Flyway tự chạy migration lúc khởi động. Khi chạy bằng script dev, tài khoản mới `admin`, `phanphoi`, `xuong` dùng mật khẩu thử nghiệm `123456` và đăng nhập được ngay. Bản đóng gói tạo mật khẩu ngẫu nhiên riêng cho từng tài khoản mới; đọc tệp `first-run-credentials-*.txt` trong `%APPDATA%\AluminumManagerSqlite\AluminumManager\credentials`, đăng nhập, đổi mật khẩu rồi xóa tệp. Nếu đã có tài khoản, backend giữ nguyên mật khẩu và trạng thái. Backup `.ndbak` giữ hash của ba tài khoản trong archive mã hóa để phục hồi vẫn dùng mật khẩu cũ; backup lịch sử cũ hơn vẫn cần mật khẩu lần đầu. Form không tự điền mật khẩu khởi tạo. Các biến cấu hình chính khai báo trong `application.yml`:
 
-- `ALUMINUM_JWT_SECRET` (ít nhất 32 byte)
-- `ALUMINUM_DB_USERNAME`
-- `ALUMINUM_DB_PASSWORD`
+- `ALUMINUM_SQLITE_PATH` (đường dẫn tệp SQLite)
+- `ALUMINUM_JWT_SECRET` (ít nhất 32 byte) hoặc `ALUMINUM_JWT_SECRET_FILE`
+- `ALUMINUM_IMAGE_DIR`
 
-Mật khẩu database và khóa ký phiên không nằm trong mã React.
+Khóa ký phiên và khóa phục hồi không nằm trong mã React.
 
-## Kiểm thử đã chạy được không cần MySQL
+## Kiểm thử tự động (SQLite tách biệt)
 
 ```powershell
 cd backend
 .\mvnw.cmd test
 ```
 
-Các phép thử kiểm tra quy đổi khối lượng, phép tính kho, từ chối tồn âm, mã phiếu, tháng 2 nhuận và tăng ca chưa duyệt. Các phép thử toán học về bình quân không xác định công thức lãi quyết toán Phân phối.
+Toàn bộ unit test và integration test nghiệp vụ, khóa kỳ, độ chính xác thập phân, sao lưu/phục hồi `.ndbak` và nâng cấp Flyway `V48 → V50` đều chạy trên tệp SQLite tạm trong `@TempDir`, không cần cài dịch vụ cơ sở dữ liệu ngoài và không chạm dữ liệu người dùng.
 
 ## Quyết toán nhôm xưởng theo năm
-
-### Nạp dữ liệu mẫu để thử kỳ 2025
-
-Để thử trên một database riêng, dùng schema trống đã chạy Flyway, chuẩn bị ba loại nhôm và ba sản phẩm đơn vị kg có tên loại khớp ở mỗi sổ, rồi trỏ cấu hình MySQL của seeder vào schema đó. Trong bộ mẫu, Xưởng chi 30.000 đồng tiền nước và bánh mỗi ngày. Năm thợ có lịch đi làm khác nhau và bốn ca tăng mỗi người mỗi tháng, rải theo lịch mẫu với thời lượng 1, 1,5 hoặc 2 giờ. Tiền công mẫu cộng theo số giờ đã ghi.
-
-Để xóa dữ liệu nghiệp vụ và tự nhập lại phiếu từ năm 2025, sao lưu MySQL trước rồi chạy `scripts/reset-business-data.sql`. Lệnh này xóa phiếu kho, thu chi, khách hàng, nhân viên, chấm công, kiểm kê, bản chốt và các kỳ tháng/năm đang làm việc; giữ danh mục nhôm, sản phẩm, tài khoản, thông tin cửa hàng, ngân hàng và cấu hình ứng dụng. Giá nhập tham chiếu được đặt lại thành một mốc đầu kỳ 01/01/2025 từ giá hiện có của từng loại. Trường **Ngày phiếu** trên phiếu nhập/bán cho chọn ngày giờ quá khứ; phiếu Xưởng chỉ bị khóa nếu ngày đó thuộc kỳ đã chốt.
-
-Khi MySQL đã chạy và mỗi sổ chỉ có ba loại nhôm mẫu, chạy từ thư mục gốc:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\seed-demo-data.ps1 -Year 2025 -DryRun
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\seed-demo-data.ps1 -Year 2025
-```
-
-Lệnh đầu tạo thử rồi hoàn tác; lệnh sau ghi dữ liệu trong một giao dịch. Script tự dừng nếu đã có phiếu, khách hàng, nhân viên, thu chi, kiểm kê hoặc bản chốt năm để tránh trộn hay nhân đôi dữ liệu. Nó giữ các loại nhôm và giá đã có. Dữ liệu mẫu gồm 30 phiếu nhập Phân phối (1.000 tấn), 100 phiếu bán Phân phối, 12 lần chuyển nội bộ (500 tấn) và 80 phiếu bán Xưởng cho 30 khách mỗi bên; có thanh toán đủ, nhiều lần, nợ một phần, chưa trả và thu/trả nợ trong đầu năm 2026. Tồn Phân phối cuối 2025 là 1 tấn; Xưởng có kiểm kê nháp 200 kg nguyên liệu, 100 kg phế liệu đã bán và 100 kg hao hụt ước tính. Mỗi ngày có khoản nước cho thợ, cùng các khoản chi khác, 5 nhân viên, chấm công và tăng ca. Chưa tạo bản chốt để có thể thử luồng chốt năm.
 
 ### In sổ cuối năm
 
@@ -142,33 +118,17 @@ cd frontend
 npm run tauri dev
 ```
 
-Tauri kiểm tra cổng 8080. Nếu backend chưa chạy và có file JAR, Tauri tự khởi động Java rồi dừng tiến trình đó khi đóng cửa sổ. Nhật ký nằm ở `%APPDATA%\AluminumManager\backend.log`.
+Tauri kiểm tra cổng 8080. Nếu backend chưa chạy và có file JAR, Tauri tự khởi động Java với tệp SQLite mặc định rồi dừng tiến trình đó khi đóng cửa sổ. Nhật ký nằm ở `%APPDATA%\AluminumManagerSqlite\AluminumManager\backend.log`.
 Backend tạo một bản sao lưu sau khoảng 30 giây từ lúc khởi động nếu bản gần nhất đã cách ít nhất 5 phút; sau đó theo lịch đã cấu hình (mặc định 4 giờ) khi ứng dụng còn chạy. Khi desktop đóng bình thường, backend tạo thêm một bản cuối và thử đồng bộ R2 trước khi thoát (chờ tối đa 90 giây). Tắt máy cưỡng bức hoặc ứng dụng lỗi có thể bỏ lỡ bản cuối; kiểm tra `backend.log` và bản trên R2 sau lần mở tiếp theo.
 ### Sao lưu Cloudflare R2
 
-Admin vào **Sao lưu** để cất khóa phục hồi ở nơi riêng, cấu hình R2 và kiểm tra kết nối. Backup mới có đuôi `.ndbak`, được nén và mã hóa trước khi đồng bộ. Nếu mất máy, cài ứng dụng trên máy mới, tạo token R2 mới, chọn bản cloud và dùng **Dựng DB từ R2** với khóa phục hồi cũ. Sau khi đối chiếu, bấm **Dùng dữ liệu này** trong ứng dụng desktop để chuyển sang DB đã kiểm tra, rồi đăng nhập lại. Restore ghi đè database đang dùng vẫn khóa. Bản nháp chỉ lưu trên thiết bị không nằm trong backup. Xem [hướng dẫn khôi phục](docs/backup-recovery-guide.md) và [quy trình vận hành bản phục hồi](docs/recovery-runbook.md).
+Admin vào **Sao lưu** để cất khóa phục hồi ở nơi riêng, cấu hình R2 và kiểm tra kết nối. Backup có đuôi `.ndbak`, được nén và mã hóa AES-256-GCM trước khi đồng bộ (tương thích giải mã và phục hồi cả bản `.ndbak` V2 lịch sử vào SQLite). Nếu mất máy, cài ứng dụng trên máy mới, tạo token R2 mới, chọn bản cloud và dùng **Dựng cơ sở dữ liệu từ R2** với khóa phục hồi cũ. Sau khi đối chiếu, bấm **Dùng dữ liệu này** trong ứng dụng desktop để chuyển sang tệp SQLite đã kiểm tra, rồi đăng nhập lại. Restore ghi đè cơ sở dữ liệu đang dùng vẫn khóa. Bản nháp chỉ lưu trên thiết bị không nằm trong backup. Xem [hướng dẫn khôi phục](docs/backup-recovery-guide.md) và [quy trình vận hành bản phục hồi](docs/recovery-runbook.md).
 
-## Kết quả audit bổ sung 19/11/2026
-
-Xem [báo cáo đối chiếu và giới hạn nghiệm thu](docs/audit-followup-20261119.md). Đã chạy 74 unit test, 14 integration test trên MySQL riêng cổng 13307 và npm ci/build frontend. Chưa nghiệm thu chuyển DB/rollback, Windows sạch và UI/PDF trực quan. Không có migration mới trong lượt audit bổ sung.
-
-Tồn đầu kỳ hiện theo từng loại tại Tồn kho/Chốt sổ tháng/Quyết toán Xưởng: dùng nguyên kg từ bản chốt liền trước, không tạo phiếu nhập và không cộng trùng tháng/năm. V42 lưu chi tiết nguyên liệu chốt năm; kiểm thử bằng MySQL riêng.
-
-### Audit tiếp theo tại b290e3c
-
-[Báo cáo audit mới](docs/audit-b290-20261119.md) ghi lỗi đã tái hiện, sửa trong workspace và giới hạn nghiệm thu. Bổ sung V43 để CHECK tiền công khớp công thức Java đã trừ ứng; không cập nhật tiền lịch sử và chưa áp dụng vào DB nghiệp vụ. Giữ restore production khóa, recovery end-to-end NOT_VERIFIED vì còn liên kết tác giả kỳ công và chưa diễn tập chuyển/rollback máy mới. Sau audit, người dùng yêu cầu đẩy các sửa đã kiểm thử trực tiếp lên main.
-
-### Audit còn tồn tại tại main b361221
-
-Xem [kết quả audit tiếp theo](docs/audit-next-main.md): khóa chốt/ghi đồng thời và guard snapshot cũ; kiểm tra identity/DB khi khởi động web; kiểm thử V42→V43 và backup gần/vượt giới hạn. Báo cáo chỉ đọc trước V43: scripts/v43-preflight.sql, chạy trên bản sao. Không có migration mới, không thay dữ liệu nghiệp vụ; recovery tác giả, PDF thực tế và NSIS chưa nghiệm thu. Lượt này không commit/push.
-
-### Hoàn thiện tiếp ngày 20/11/2026
-
-[Kết quả và giới hạn hiện tại](docs/completion-20261120.md) thay cho trạng thái audit cũ bên trên. V44 giữ tác giả lịch sử inactive trong backup; đảo cặp nội bộ có thứ tự khóa thống nhất, giữ ngày nghiệp vụ; menu avatar hiển thị phiên bản đang chạy. [Quy trình phục hồi/quay lại](docs/recovery-runbook.md) dùng DB riêng đã xác minh, không ghi đè DB cũ. Không tự áp dụng V43/V44 vào MySQL thật trong kiểm thử.
+## Kiểm thử đóng gói & cài đặt Windows
 
 Kiểm thử frontend: `cd frontend; node --test tests/*.test.mjs`. Kiểm thử script: `pwsh -File scripts/test-windows-build.ps1` và `pwsh -File scripts/test-recovered-backend.ps1`. Script đóng gói dừng khi Maven/npm/Tauri lỗi hoặc thiếu Cargo. GitHub Actions → **Build Windows installer candidate** chạy thủ công, đợi toàn bộ workflow Verify đạt rồi mới tạo artifact NSIS; không tự phát hành.
 
-Sau khi có artifact, chạy **Test installed Windows candidate** với run ID đóng gói để cài/mở/đăng nhập đầu tiên/đóng/gỡ trên Windows runner tạm. Kết quả có summary JSON và ảnh cửa sổ đăng nhập thực tế. MySQL ZIP lấy từ CDN Oracle, kiểm tra chữ ký executable, không cài dịch vụ hoặc dùng database thật. Kịch bản này không chạy trên máy vận hành.
+Sau khi có artifact, chạy **Test installed Windows candidate** với run ID đóng gói để cài/mở/đăng nhập đầu tiên/đóng/gỡ ứng dụng SQLite trên Windows runner tạm. Kết quả có summary JSON và ảnh cửa sổ đăng nhập thực tế. Kịch bản này không chạy trên máy vận hành.
 
 
 ## Nhập lại sổ giấy

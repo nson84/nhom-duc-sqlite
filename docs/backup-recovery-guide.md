@@ -1,6 +1,6 @@
 # Sao lưu và khôi phục khi mất máy
 
-Ứng dụng dùng trên một máy. Muốn phục hồi sau khi mất máy cần **cả hai**: tệp `.ndbak` trên Cloudflare R2 và khóa phục hồi đã cất ngoài máy. Mật khẩu đăng nhập, mật khẩu MySQL và khóa R2 không thay thế được khóa phục hồi.
+Ứng dụng dùng trên một máy với cơ sở dữ liệu SQLite nhúng duy nhất. Muốn phục hồi sau khi mất máy cần **cả hai**: tệp `.ndbak` trên Cloudflare R2 và khóa phục hồi đã cất ngoài máy. Mật khẩu đăng nhập và khóa R2 không thay thế được khóa phục hồi.
 
 ## Chuẩn bị khi máy cũ còn hoạt động
 
@@ -13,10 +13,10 @@ Khi mở ứng dụng desktop và backend khởi động, ứng dụng tạo m�
 
 ## Nếu mất máy: lấy bản sao từ R2
 
-1. Trên máy mới, cài Java 17 và **bộ cài ứng dụng phiên bản bằng hoặc mới hơn bản đã sao lưu** (bản mặc định dùng SQLite nhúng nên không cần cài MySQL 8; chỉ cần MySQL 8 và quyền `CREATE DATABASE` nếu chạy chế độ tương thích MySQL). Mở ứng dụng và đăng nhập Admin mới để chuẩn bị phục hồi. Sau khi chuyển sang backup tạo bằng phiên bản mới, dùng mật khẩu đăng nhập cũ; backup cũ có thể cần mật khẩu lần đầu.
+1. Trên máy mới, cài Java 17 và **bộ cài ứng dụng phiên bản bằng hoặc mới hơn bản đã sao lưu** (SQLite được nhúng sẵn, không cần cài cơ sở dữ liệu ngoài). Mở ứng dụng và đăng nhập Admin mới để chuẩn bị phục hồi. Sau khi chuyển sang backup tạo bằng phiên bản mới, dùng mật khẩu đăng nhập cũ; backup cũ có thể cần mật khẩu lần đầu.
 2. Đăng nhập tài khoản Cloudflare của bạn → **R2 object storage** → chọn bucket → thư mục `backups/`. Chọn bản `.ndbak` gần nhất cần khôi phục. Cloudflare cho tải object qua menu **… → Download** để giữ thêm một bản ngoài máy; tệp tải xuống vẫn mã hóa. Ứng dụng hiện chưa nhận trực tiếp tệp `.ndbak` tải thủ công, nên các bước tiếp theo dùng kết nối R2 trong màn Sao lưu.
 3. Nếu mất Access Key ID/Secret Access Key của máy cũ, tạo **R2 API token mới** có quyền đọc bucket đó; lưu secret khi Cloudflare hiển thị vì sau đó không xem lại được. Trong ứng dụng: **Sao lưu → Cấu hình Cloudflare R2**, nhập endpoint dạng `https://<account-id>.r2.cloudflarestorage.com`, tên bucket và cặp khóa mới. Bấm **Kiểm tra kết nối**.
-4. Danh sách **Bản trên R2** phải hiện các object `backups/*.ndbak`. Chọn bản cần dùng → **Dựng cơ sở dữ liệu từ R2**. Nhập khóa phục hồi cũ đã cất riêng (có thể nhập ở **Nhập khóa máy cũ** trước); chỉ nhập tài khoản MySQL nếu đang chạy chế độ MySQL. Ứng dụng tải object về `%APPDATA%\AluminumManager\cloud-downloads`, đối chiếu SHA-256, giải mã, chạy Flyway, nhập dữ liệu và kiểm tra ảnh/khóa ngoại/toàn vẹn trên cơ sở dữ liệu `aluminum_restore_*` riêng. Không thay dữ liệu đang chạy; nếu dựng lỗi giữa chừng, thư mục staging mới tạo sẽ tự được dọn sạch.
+4. Danh sách **Bản trên R2** phải hiện các object `backups/*.ndbak`. Chọn bản cần dùng → **Dựng cơ sở dữ liệu từ R2**. Nhập khóa phục hồi cũ đã cất riêng (có thể nhập ở **Nhập khóa máy cũ** trước). Ứng dụng tải object về `%APPDATA%\AluminumManagerSqlite\AluminumManager\cloud-downloads`, đối chiếu SHA-256, giải mã, chạy Flyway `db/sqlite`, nhập dữ liệu và kiểm tra ảnh/khóa ngoại/`PRAGMA integrity_check` trên tệp SQLite `aluminum_restore_*.sqlite` riêng. Không thay dữ liệu đang chạy; nếu dựng lỗi giữa chừng, thư mục staging mới tạo sẽ tự được dọn sạch.
 5. Ghi lại `verified-recovery.json` được hiển thị. Đối chiếu cả hai sổ: phiếu nhập/bán, từng lần thanh toán, công nợ, tồn từng loại, nhân sự/lương, bản chốt và ảnh. Chỉ khi đối chiếu đạt mới chuyển sang [chạy bản phục hồi](recovery-runbook.md).
 
 Cloudflare xác nhận có thể tải object từ R2 Dashboard hoặc S3 API: [Download objects](https://developers.cloudflare.com/r2/objects/download-objects/). Cách tạo token và endpoint: [R2 CLI guide](https://developers.cloudflare.com/r2/get-started/cli/).

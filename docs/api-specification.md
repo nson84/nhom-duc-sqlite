@@ -149,9 +149,9 @@ POST /dashboard/monthly-book: rawKg phải có; scrapKg có thể null/không g�
 
 ## Bổ sung 20/11/2026
 
-GET /api/v1/system/ready giữ application/status/database/schemaVersion/version/revision và trả thêm databaseName từ `SELECT DATABASE()`. Desktop dùng tên này để xác nhận chuyển DB; API không trả thông tin xác thực.
+GET /api/v1/system/ready giữ application/status/database/schemaVersion/version/revision và trả `databaseEngine="sqlite"` cùng `databaseName` từ `pragma_database_list`. Desktop dùng tên này để xác nhận chuyển cơ sở dữ liệu SQLite; API không trả thông tin xác thực.
 
-POST /api/v1/backups/{id}/prepare và /api/v1/backups/cloud/prepare trả databaseName, sqlStatements, imagesVerified, imageDirectory, profilePath. Hồ sơ sinh sau xác minh staging, không có tài khoản/mật khẩu MySQL. Quyền Admin giữ nguyên; restore trực tiếp vẫn503. Lệnh Tauri `activate_recovery`, `rollback_recovery`, `recovery_status` phục vụ chuyển/quay lại trong desktop, không mở thành HTTP API. Quy trình: recovery-runbook.md.
+POST /api/v1/backups/{id}/prepare (không cần body) và POST /api/v1/backups/cloud/prepare (`{ key, recoveryKey }`) trả `databaseName`, `sqlStatements`, `imagesVerified`, `imageDirectory`, `profilePath` sau khi dựng và xác minh tệp SQLite riêng (`aluminum_restore_*.sqlite`). Quyền Admin giữ nguyên; restore trực tiếp vẫn trả 503. Lệnh Tauri `activate_recovery(profilePath, recoveryKey)`, `rollback_recovery`, `recovery_status` phục vụ chuyển/quay lại trong desktop, không mở thành HTTP API. Quy trình: recovery-runbook.md.
 
 
 ## Chuyển sổ giấy

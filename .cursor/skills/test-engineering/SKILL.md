@@ -33,4 +33,4 @@ Test matrix, added/updated tests, executed commands, pass/fail and remaining gap
 - If verification tooling is unavailable, provide exact manual verification steps and mark them **not run**.
 
 ## Language and platform
-Apply the workflow to Java, C#, Python, JavaScript/TypeScript, Go and Rust, and to web, desktop, mobile, CLI and services **only where the repository actually uses them**. Use this repository's Maven wrapper, frontend scripts, Tauri and isolated MySQL test database as applicable. Do not introduce Docker or another ecosystem's conventions.
+Apply the workflow to Java, C#, Python, JavaScript/TypeScript, Go and Rust, and to web, desktop, mobile, CLI and services **only where the repository actually uses them**. Use this repository's Maven wrapper, frontend scripts, Tauri and isolated `@TempDir` SQLite test databases as applicable. Do not introduce Docker or another ecosystem's conventions.

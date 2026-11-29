@@ -1,0 +1,19 @@
+---
+description: Quy tắc cơ sở dữ liệu SQLite duy nhất và Flyway migration
+alwaysApply: true
+---
+
+# Quy tắc cơ sở dữ liệu (SQLite duy nhất)
+
+- **SQLite là cơ sở dữ liệu duy nhất**: Ứng dụng desktop chỉ sử dụng SQLite nhúng (`sqlite-jdbc` + `Hibernate SQLiteDialect` + Flyway `classpath:db/sqlite`), không dùng MySQL hay chuyển đổi engine.
+  - Đường dẫn dữ liệu desktop: `%APPDATA%\AluminumManagerSqlite\AluminumManager\aluminum_app_sqlite.sqlite` (có thể ghi đè khi phát triển bằng `ALUMINUM_SQLITE_PATH`).
+  - Khi khởi động lần đầu, backend tự tạo thư mục dữ liệu, tệp SQLite và chạy Flyway migration.
+- **Không sửa migration đã triển khai**:
+  - Migration SQLite đặt tại `backend/src/main/resources/db/sqlite/V*__*.sql` (bắt đầu từ `V48__baseline.sql`, hiện tại `V50`).
+  - Giữ độ chính xác tiền/khối lượng bằng `BigDecimal`, cột `DECIMAL_TEXT(p, s) COLLATE decimal_text`, cùng các hàm SQLite `decimal_fits`, `decimal_sum`, `decimal_add`, `decimal_subtract`, `decimal_multiply`, `decimal_divide`, `decimal_compare`, `decimal_max`, `decimal_min`, `decimal_round`.
+  - Không bao giờ chỉnh sửa file migration đã áp dụng; mọi thay đổi schema mới phải tạo file `V<n+1>__*.sql` mới.
+- **Khóa đồng thời & giao dịch**:
+  - `SqliteDatabase` bật `PRAGMA foreign_keys = ON`, `busy_timeout = 5000ms`, `TransactionMode.IMMEDIATE` cho ghi và `BEGIN DEFERRED` cho luồng đọc sao lưu.
+  - Lỗi `SQLITE_BUSY`/`SQLITE_LOCKED` được dịch sang `CannotAcquireLockException` → HTTP `503 DATABASE_BUSY`.
+- **Bảo vệ dữ liệu thật**: Tuyệt đối không chạy test tự động, reset hoặc migrate trực tiếp lên tệp SQLite thật của người dùng (`%APPDATA%\AluminumManager*`); mọi kiểm thử tự động phải chạy trên `@TempDir` tách biệt.
+- **Không xóa cứng danh mục/hồ sơ**: Các danh mục (sản phẩm, loại nhôm, đơn vị quy đổi, nhân viên) dùng cờ trạng thái (`is_active`) trong form Sửa, không tạo nút xóa cứng trên giao diện.

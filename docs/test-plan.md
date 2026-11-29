@@ -1,5 +1,18 @@
 # Kiểm thử đã khóa và phần còn lại
 
+## Refactor dự án sang SQLite duy nhất (29/11/2026 — nhánh `refactor/sqlite-only`)
+
+- **Loại bỏ hoàn toàn MySQL runtime/config/CI**: gỡ `mysql-connector-j` và `flyway-mysql` khỏi `backend/pom.xml`, gộp cấu hình SQLite duy nhất vào `application.yml`, xóa `application-sqlite.yml` và `db/migration/`, đơn giản hóa `SqlDialect` cùng toàn bộ service, `StagedRestoreService`, `BackupController`, Tauri Rust (`backend.rs`, `credentials.rs`), `BackupsPage.tsx`, scripts và `.github/workflows/verify.yml` / `windows-installer-smoke.yml`.
+- **Chuyển đổi toàn bộ `*MysqlIT` sang kiểm thử SQLite chạy mặc định**:
+  - `StockLifecycleMysqlIT` → `StockLifecycleSqliteTest` (45 ca nghiệp vụ kho, thu nợ đợt, kiểm kê, chốt tháng/năm, chuyển nội bộ, công thợ Xưởng, đồng thời & khóa kỳ trên `@TempDir` SQLite).
+  - `BackupBusinessMysqlIT` → `BackupBusinessSqliteTest` (round-trip đầy đủ 2 sổ, ảnh, timestamp lịch sử, tác giả lịch sử inactive, cách ly máy mới).
+  - `BackupCapacityMysqlIT` → `BackupCapacitySqliteTest` (sao lưu sát ngưỡng 32 MiB và vượt ngưỡng giữ nguyên bản hợp lệ trước đó).
+  - `StagedRestoreMysqlIT` → gộp vào `StagedRestoreServiceTest` (từ chối FK hỏng, giải mã chuỗi escape lịch sử V2 + ảnh vào SQLite).
+  - `PayrollMigrationMysqlIT` + `ProductionCopyUpgradeIT` → `SqliteMigrationUpgradeTest` (kiểm tra ràng buộc `chk_payroll_total` và nâng cấp Flyway SQLite `V48 → V50` bảo toàn hash từng dòng + idempotent).
+  - `R2LiveRecoveryIT` chuyển sang dựng thử trên SQLite `@TempDir` (opt-in qua `ALUMINUM_TEST_R2_CONFIG_FILE` trên Windows).
+- **Script & Desktop**: `scripts/test-windows-build.ps1`, `scripts/test-recovered-backend.ps1` (SQLite profile isolation), `cargo check --offline` + `cargo test --offline` (5/5 đạt), `node --test tests/*.test.mjs` (16/16 đạt) và `npm run build` đạt.
+- **Hạng mục `NOT_VERIFIED` tại môi trường sandbox**: `R2CloudServiceTest.configurationFileIsPrivateToOwner` (hạn chế Windows AppContainer ACL trên `%TEMP%`), `R2LiveRecoveryIT` / `R2LatestBackupReadIT` (cần cấu hình R2 thật), cài đặt/nâng cấp/gỡ bỏ NSIS trên Windows sạch.
+
 ## Audit & ổn định hóa SQLite (29/11/2026 — nhánh `audit/sqlite-stabilization`)
 
 - **Phase 1 (Linux CI & Surefire hang)**: `WindowsSecretProtectorTest` (DPAPI thật trên Windows + AES-256-GCM test scope), `TestSecretProtectorConfiguration` dùng trên Linux CI, tắt `DesktopShutdownBackup` stdin reader trong test scope (`aluminum.desktop-backup.stdin-shutdown-enabled=false`) loại bỏ cảnh báo Surefire 30s JVM kill.

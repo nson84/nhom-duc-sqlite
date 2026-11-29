@@ -98,7 +98,7 @@ V44 thêm historical_username vào admin_users. Backup mới giữ ba tài kho�
 
 Đảo phiếu là sửa sai trong tháng gốc đang mở: ngày phiếu đảo và biến động dùng ngày nghiệp vụ gốc; confirmed_at/cancelled_at và nhật ký giữ thời điểm thao tác thực tế. Cặp nội bộ được khóa theo thứ tự cố định. Không dùng đảo phiếu để điều chỉnh một kỳ đã khóa.
 
-Phục hồi tách biệt sinh verified-recovery.json sau khi kiểm tra số dòng, FK và ảnh. Desktop mới cho chọn **Dùng dữ liệu này**, tự chuyển sang DB aluminum_restore_* trên loopback và thử quay lại DB trước nếu lỗi; không ghi đè DB cũ. Mật khẩu MySQL và khóa đã dùng giải mã bản sao lưu trong Windows Credential Manager để mở lại ứng dụng. Backend đã chuyển có runtime riêng, sao lưu local tự động và bản sao cấu hình R2 đã nhập; người dùng phải kiểm tra kết nối R2 và cất khóa phục hồi ngoài máy. Restore trực tiếp ghi đè DB vẫn khóa. Xem docs/recovery-runbook.md.
+Phục hồi tách biệt sinh `verified-recovery.json` sau khi kiểm tra số dòng, khóa ngoại, `PRAGMA integrity_check` và ảnh trên tệp SQLite riêng (`aluminum_restore_*.sqlite`). Desktop cho chọn **Dùng dữ liệu này**, tự chuyển sang tệp SQLite `aluminum_restore_*` trên loopback và thử quay lại tệp SQLite trước nếu lỗi; không ghi đè dữ liệu cũ. Khóa phục hồi đã dùng giải mã bản sao được lưu trong Windows Credential Manager để mở lại ứng dụng. Backend đã chuyển có runtime riêng, sao lưu local tự động và bản sao cấu hình R2 đã nhập; người dùng phải kiểm tra kết nối R2 và cất khóa phục hồi ngoài máy. Restore trực tiếp ghi đè cơ sở dữ liệu vẫn khóa. Xem `docs/recovery-runbook.md`.
 
 
 ## Nhập sổ giấy trong kỳ đang làm việc

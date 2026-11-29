@@ -3,7 +3,7 @@ name: aluminum-manager
 description: >-
   Locked MVP rules for the Nhom-Duc aluminum shop Windows desktop app
   (React, Vite, TypeScript, Ant Design, Tauri 2, Spring Boot 4.1.2, Java 17,
-  MySQL 8, Flyway). Use when changing this repo's frontend, backend, schema,
+  SQLite, Flyway). Use when changing this repo's frontend, backend, schema,
   stock, documents, attendance, payroll, finance, reports, backup, or packaging
   so work follows the existing architecture instead of redesigning it.
 ---
@@ -17,15 +17,15 @@ Repo root is this project. One machine, three local accounts: `admin` (read-only
 - Frontend: `frontend/` (React + Vite + TypeScript + Ant Design). Features live in `frontend/src/features/` (`auth`, `dashboard`, `settings`, `system`, `modules`). HTTP client: `frontend/src/services/api-client.ts`.
 - Tauri 2 owns the Spring Boot process: `frontend/src-tauri/`.
 - Backend: `backend/`, package `com.aluminum.manager`. Existing packages: `auth`, `attendance`, `common`, `config`, `dashboard`, `inventory`, `security`, `system`.
-- Schema is Flyway. `backend/src/main/resources/db/migration/V1__init_schema.sql` already ran. Add a new `V2__...sql` (and later) for schema changes. Do not edit V1.
+- Schema is Flyway SQLite (`backend/src/main/resources/db/sqlite/V48__baseline.sql` .. `V50__*.sql`). Never edit applied migrations; add a new `V51__...sql` (and later) for schema changes.
 - Domain math and codes already exist. Reuse them: `inventory/InventoryMath.java`, `inventory/DocumentSequenceService.java`, `inventory/StockConfirmationPolicy.java`, `attendance/AttendanceCalculator.java`, `config/ClockConfig.java` (`Asia/Ho_Chi_Minh`), `common/ApiResponse.java`.
 
-## Local only & MySQL execution rule
+## Local only & SQLite execution rule
 
 - Tauri starts and stops Spring Boot. The API binds `127.0.0.1` (`backend/src/main/resources/application.yml`).
-- **Always connect to real MySQL (`aluminum_app`)**: Default runtime must connect directly to MySQL (`jdbc:mysql://127.0.0.1:3306/aluminum_app?createDatabaseIfNotExist=true...`). Never use in-memory/local embedded DBs (H2, SQLite, mock DB) for application runtime — only for unit tests (`mvnw test`).
-- **Auto-apply DB files to MySQL**: Whenever creating or updating any DB/SQL/Flyway migration file (`backend/src/main/resources/db/migration/V*__*.sql` or `scripts/*.sql`), immediately run/restart the backend or execute the migration against MySQL so tables and schema changes are materialized in MySQL right away, and verify via MySQL queries.
-- Do not put the DB password or JWT secret in React, Vite env files committed to the app, or the Tauri frontend.
+- **SQLite is the sole database**: Desktop stores data in `%APPDATA%\AluminumManagerSqlite\AluminumManager\aluminum_app_sqlite.sqlite` (dev override: `ALUMINUM_SQLITE_PATH`). Backend creates the parent directory, SQLite file, and runs Flyway `db/sqlite` automatically on startup.
+- **Never touch real user databases in tests**: Automated tests must always use isolated `@TempDir` SQLite files via `SqliteDatabase.at(...)` or `@DynamicPropertySource`. Keep `DECIMAL_TEXT` + `decimal_*` functions and `BigDecimal` for all money/quantity math.
+- Do not put the JWT secret or recovery key in React, Vite env files committed to the app, or the Tauri frontend.
 
 ## Stock and documents
 

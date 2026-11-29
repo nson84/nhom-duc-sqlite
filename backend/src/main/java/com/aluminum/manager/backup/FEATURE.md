@@ -65,3 +65,9 @@ Profile `sqlite`: `BackupService` xuất `.ndbak` V2 từ SQLite giữ đúng s�
 - **Streaming & RAM**: `BackupService` xuất SQL và ảnh Base64 theo luồng trực tiếp qua `EncryptedBackupCodec.encryptStream` (tính SHA-256 trên đường ghi, không tạo bản sao `StringBuilder` + `byte[]` + `Files.readAllBytes`), và dùng giao dịch đọc `BEGIN DEFERRED` trên SQLite thay vì khóa ghi `IMMEDIATE`. `verifiedArchive` và `pruneLocalBackups` tính SHA-256 theo luồng.
 - **Độ an toàn dựng thử & chống trùng tên**: `StagedRestoreService.prepare` tự dọn thư mục staging mới tạo khi dựng thử thất bại giữa chừng (không đụng DB đang chạy hay bản dựng đã xác minh trước đó); `BackupService` tự tăng mốc mili-giây nếu trùng tên tệp `.ndbak` trong các lần sao lưu liên tiếp.
 - **Kiểm thử đa nền tảng**: giữ nguyên Windows DPAPI cho production, bổ sung `TestSecretProtectorConfiguration` (AES-256-GCM trong test scope cho Linux CI), `WindowsSecretProtectorTest` chạy DPAPI thật trên Windows runner, và tắt `DesktopShutdownBackup` stdin listener trong test scope (`aluminum.desktop-backup.stdin-shutdown-enabled=false`) để loại bỏ cảnh báo treo JVM Surefire 30 giây.
+
+## Cập nhật SQLite-only 29/11/2026
+
+- Loại bỏ hoàn toàn nhánh sao lưu/dựng thử MySQL và yêu cầu tài khoản MySQL ở `BackupService`, `StagedRestoreService`, `BackupController` (`POST /{id}/prepare` không cần body, `POST /cloud/prepare` chỉ nhận `key` + `recoveryKey`).
+- Giữ nguyên định dạng `.ndbak` V2 (`-- ALUMINUM_MANAGER_BACKUP_V2`, `SET FOREIGN_KEY_CHECKS`, `BackupSqlPolicy`, `SqliteArchiveImport`, escape chuỗi V2) để các bản sao lưu lịch sử trước đây vẫn giải mã và khôi phục an toàn vào SQLite.
+- Toàn bộ kịch bản từ `BackupBusinessMysqlIT`, `BackupCapacityMysqlIT`, `StagedRestoreMysqlIT` đã chuyển sang `BackupBusinessSqliteTest`, `BackupCapacitySqliteTest` và `StagedRestoreServiceTest` chạy mặc định cùng `mvnw test`; `R2LiveRecoveryIT` dựng thử sang SQLite `@TempDir`.
