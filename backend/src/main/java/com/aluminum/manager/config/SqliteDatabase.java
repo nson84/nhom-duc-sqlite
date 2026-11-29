@@ -1,6 +1,5 @@
 package com.aluminum.manager.config;
 
-import com.aluminum.manager.common.SqlDialect;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -15,7 +14,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
@@ -31,7 +29,6 @@ import org.sqlite.SQLiteErrorCode;
 import org.sqlite.SQLiteException;
 
 @Configuration(proxyBeanMethods = false)
-@Profile("sqlite")
 public class SqliteDatabase {
     private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
 
@@ -45,7 +42,7 @@ public class SqliteDatabase {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessAfterInitialization(Object bean, String beanName) {
-                if (bean instanceof JdbcTemplate jdbc && SqlDialect.isSqlite(jdbc)) {
+                if (bean instanceof JdbcTemplate jdbc && jdbc.getDataSource() != null) {
                     jdbc.setExceptionTranslator(exceptionTranslator(jdbc.getDataSource()));
                 }
                 return bean;

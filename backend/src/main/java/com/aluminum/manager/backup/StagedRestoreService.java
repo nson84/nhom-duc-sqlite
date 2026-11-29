@@ -30,8 +30,8 @@ public class StagedRestoreService {
 
 	StagedRestoreService(EncryptedBackupCodec codec, RecoveryKeyService recoveryKey,
 			@Value("${spring.datasource.url}") String activeUrl,
-			@Value("${spring.datasource.username}") String username,
-			@Value("${spring.datasource.password}") String password) {
+			@Value("${spring.datasource.username:}") String username,
+			@Value("${spring.datasource.password:}") String password) {
 		this.codec = codec;
 		this.recoveryKey = recoveryKey;
 		this.activeUrl = activeUrl;

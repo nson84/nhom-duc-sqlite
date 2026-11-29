@@ -6,28 +6,24 @@ server:
 spring:
   application:
     name: aluminum-manager
-  profiles:
-    default: sqlite
   lifecycle:
     timeout-per-shutdown-phase: 20s
   datasource:
-    url: jdbc:mysql://127.0.0.1:3306/${ALUMINUM_DB_NAME:aluminum_app}?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Ho_Chi_Minh&sslMode=DISABLED&allowPublicKeyRetrieval=true
-    username: ${ALUMINUM_DB_USERNAME:aluminum_app}
-    password: ${ALUMINUM_DB_PASSWORD:aluminum_app_dev}
-    hikari:
-      initialization-fail-timeout: 60000
-      connection-init-sql: SET time_zone = '+07:00'
+    url: jdbc:sqlite:${aluminum.sqlite.path}
   jpa:
     open-in-view: false
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
     hibernate:
       ddl-auto: none
     properties:
       hibernate.jdbc.time_zone: Asia/Ho_Chi_Minh
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    locations: classpath:db/sqlite
 
 aluminum:
+  sqlite:
+    path: ${ALUMINUM_SQLITE_PATH:${APPDATA:.}/AluminumManager/aluminum.sqlite}
   bootstrap:
     dev-password: ${ALUMINUM_DEV_BOOTSTRAP_PASSWORD:}
     credential-directory: ${ALUMINUM_FIRST_RUN_CREDENTIAL_DIR:}

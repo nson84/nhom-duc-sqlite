@@ -18,8 +18,6 @@ public class SystemController {
 
 	private final JdbcTemplate jdbc;
 	private final ApplicationAvailability availability;
-	@org.springframework.beans.factory.annotation.Value("${aluminum.sqlite.path:}")
-	private String sqlitePath;
 	@org.springframework.beans.factory.annotation.Autowired(required = false)
 	private org.springframework.boot.info.BuildProperties build;
 	@org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -37,11 +35,10 @@ public class SystemController {
 		if (recoveryKey != null && System.getenv("ALUMINUM_INITIAL_RECOVERY_KEY") != null)
 			recoveryKey.key();
 		jdbc.queryForObject("SELECT 1", Integer.class);
-		boolean sqlite = sqlitePath != null && !sqlitePath.isBlank();
-		String databaseName = !sqlite
-				? jdbc.queryForObject("SELECT DATABASE()", String.class)
-				: Path.of(jdbc.queryForObject("SELECT file FROM pragma_database_list WHERE name = 'main'", String.class))
-						.getFileName().toString().replaceFirst("\\.sqlite$", "");
+		String dbFile = jdbc.queryForObject("SELECT file FROM pragma_database_list WHERE name = 'main'", String.class);
+		String databaseName = dbFile == null || dbFile.isBlank()
+				? "aluminum"
+				: Path.of(dbFile).getFileName().toString().replaceFirst("\\.sqlite$", "");
 		String version = jdbc.queryForObject("""
 				SELECT version FROM flyway_schema_history
 				WHERE success = 1
@@ -51,6 +48,6 @@ public class SystemController {
 		return ApiResponse.ok(new ReadyStatus("UP", "UP", databaseName, version, "aluminum-manager",
 				build == null ? "development" : build.getVersion(),
 				build == null || build.get("revision") == null ? "unversioned" : build.get("revision"),
-				sqlite ? "sqlite" : "mysql"), null);
+				"sqlite"), null);
 	}
 }
