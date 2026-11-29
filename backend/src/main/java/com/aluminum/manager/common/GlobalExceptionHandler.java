@@ -13,6 +13,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -67,6 +68,15 @@ public class GlobalExceptionHandler {
 						ErrorCode.DUPLICATE_PRODUCT_CODE,
 						"Dữ liệu bị trùng hoặc vi phạm ràng buộc",
 						null));
+	}
+
+	@ExceptionHandler(ResponseStatusException.class)
+	public ResponseEntity<ApiResponse<Void>> responseStatus(ResponseStatusException ex) {
+		ErrorCode code = ex.getStatusCode().value() == 403 ? ErrorCode.FORBIDDEN
+				: ex.getStatusCode().value() == 401 ? ErrorCode.UNAUTHORIZED
+				: ex.getStatusCode().value() >= 500 ? ErrorCode.INTERNAL_ERROR : ErrorCode.VALIDATION_ERROR;
+		return ResponseEntity.status(ex.getStatusCode())
+				.body(ApiResponse.fail(code, ex.getReason() == null ? ex.getStatusCode().toString() : ex.getReason(), null));
 	}
 
 	@ExceptionHandler(Exception.class)
