@@ -25,6 +25,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest
 @ActiveProfiles("sqlite")
+@org.springframework.context.annotation.Import(com.aluminum.manager.backup.TestSecretProtectorConfiguration.class)
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 class SqliteSpringContextTest {
 

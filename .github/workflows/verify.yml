@@ -72,6 +72,16 @@ jobs:
       - name: Check desktop Rust code
         working-directory: frontend/src-tauri
         run: cargo check --locked
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Windows DPAPI secret protector test
+        working-directory: backend
+        shell: pwsh
+        run: .\mvnw.cmd -Dtest=WindowsSecretProtectorTest test
 
   windows-build-script:
     runs-on: windows-latest

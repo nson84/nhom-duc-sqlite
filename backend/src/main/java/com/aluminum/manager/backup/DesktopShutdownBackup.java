@@ -3,6 +3,7 @@ package com.aluminum.manager.backup;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -10,11 +11,17 @@ import org.springframework.stereotype.Component;
 @Component
 class DesktopShutdownBackup {
     private final BackupService backups;
+    private final boolean enabled;
 
-    DesktopShutdownBackup(BackupService backups) { this.backups = backups; }
+    DesktopShutdownBackup(BackupService backups,
+            @Value("${aluminum.desktop-backup.stdin-shutdown-enabled:true}") boolean enabled) {
+        this.backups = backups;
+        this.enabled = enabled;
+    }
 
     @EventListener(ApplicationReadyEvent.class)
     void listen() {
+        if (!enabled) return;
         Thread reader = new Thread(() -> {
             try (var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
                 if ("BACKUP_AND_EXIT".equals(input.readLine())) {

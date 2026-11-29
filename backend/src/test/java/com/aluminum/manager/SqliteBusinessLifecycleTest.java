@@ -7,6 +7,7 @@ import com.aluminum.manager.attendance.AttendanceService;
 import com.aluminum.manager.auth.UserRole;
 import com.aluminum.manager.backup.BackupService;
 import com.aluminum.manager.backup.StagedRestoreService;
+import com.aluminum.manager.backup.TestSecretProtectorConfiguration;
 import com.aluminum.manager.catalog.CatalogDtos.*;
 import com.aluminum.manager.catalog.CatalogService;
 import com.aluminum.manager.catalog.PurchasePriceService;
@@ -60,6 +61,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest
 @ActiveProfiles("sqlite")
+@org.springframework.context.annotation.Import(TestSecretProtectorConfiguration.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SqliteBusinessLifecycleTest {
