@@ -227,7 +227,9 @@ public class StagedRestoreService {
 
 	private static int verifyImages(String sql) throws IOException {
 		int count = 0;
-		for (String line : sql.split("\\r?\\n")) {
+		var it = sql.lines().iterator();
+		while (it.hasNext()) {
+			String line = it.next();
 			if (!line.startsWith("-- IMAGE ")) continue;
 			String[] parts = line.substring(9).split(" ", 2);
 			if (parts.length != 2 || !parts[0].matches("[a-f0-9-]{36}\\.[a-zA-Z0-9.+-]+"))
@@ -241,7 +243,9 @@ public class StagedRestoreService {
 	}
 
 	private static void writeImages(String sql, Path directory) throws IOException {
-		for (String line : sql.split("\\r?\\n")) {
+		var it = sql.lines().iterator();
+		while (it.hasNext()) {
+			String line = it.next();
 			if (!line.startsWith("-- IMAGE ")) continue;
 			String[] parts = line.substring(9).split(" ", 2);
 			Path image = directory.resolve(parts[0]);

@@ -183,7 +183,7 @@ public class BackupService {
 		BackupLogDto backup = rows.get(0);
 		Path file = Paths.get(backup.backupPath());
 		try {
-			if (!Files.isRegularFile(file) || !sha256(Files.readAllBytes(file)).equalsIgnoreCase(backup.checksumSha256()))
+			if (!Files.isRegularFile(file) || !sha256(file).equalsIgnoreCase(backup.checksumSha256()))
 				throw new IOException("Checksum bản sao lưu không khớp");
 			codec.decrypt(file, recoveryKey.key(), java.io.OutputStream.nullOutputStream());
 		} catch (IOException e) {
@@ -293,28 +293,38 @@ public class BackupService {
 		long logId = insertLog(file.toAbsolutePath().toString(), started);
 		try {
 			Files.createDirectories(dir);
-			String sqlDump = buildDatabaseDump(started);
-			byte[] bytes = sqlDump.getBytes(StandardCharsets.UTF_8);
 			Path temp = Files.createTempFile(dir, "backup-", ".tmp");
+			EncryptedBackupCodec.EncryptedResult encrypted;
 			try {
-				codec.encrypt(bytes, recoveryKey.key(), temp);
+				LocalDateTime snapshotStarted = started;
+				encrypted = codec.encryptStream(recoveryKey.key(), temp, out -> {
+					var writer = new BoundedDumpWriter(new java.io.BufferedWriter(
+							new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8), 65536), BoundedSqlDump.MAX_CHARACTERS);
+					try {
+						writeDatabaseDump(snapshotStarted, writer);
+					} catch (IOException io) {
+						throw io;
+					} catch (Exception ex) {
+						throw new IOException(ex.getMessage() == null ? "Không xuất được dữ liệu sao lưu" : ex.getMessage(), ex);
+					}
+					writer.flush();
+				});
 				try { Files.move(temp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE); }
 				catch (java.nio.file.AtomicMoveNotSupportedException e) {
 					Files.move(temp, file);
 				}
 			} finally { Files.deleteIfExists(temp); }
-			if (!Files.isRegularFile(file) || Files.size(file) == 0) {
-				throw new IOException("File sao lưu rỗng sau khi ghi");
+			if (!Files.isRegularFile(file) || encrypted.sizeBytes() == 0 || Files.size(file) != encrypted.sizeBytes()) {
+				throw new IOException("File sao lưu rỗng hoặc không khớp kích thước sau khi ghi");
 			}
-			byte[] archiveBytes = Files.readAllBytes(file);
 			codec.decrypt(file, recoveryKey.key(), java.io.OutputStream.nullOutputStream());
-			String checksum = sha256(archiveBytes);
+			String checksum = encrypted.sha256();
 			LocalDateTime completed = LocalDateTime.now(clock);
 			jdbc.update("""
 					UPDATE backup_logs
 					SET completed_at = ?, status = 'SUCCESS', file_size_bytes = ?, checksum_sha256 = ?
 					WHERE id = ?
-					""", SqlDialect.bindTimestamp(sqlite, completed), (long) archiveBytes.length, checksum, logId);
+					""", SqlDialect.bindTimestamp(sqlite, completed), encrypted.sizeBytes(), checksum, logId);
 			if (adminId != null) {
 				audit.record(adminId, "CREATE_BACKUP", "backup_logs", String.valueOf(logId),
 						"Sao lưu thành công (" + prefix + "): " + file.getFileName());
@@ -340,8 +350,7 @@ public class BackupService {
 		return result;
 	}
 
-	private String buildDatabaseDump(LocalDateTime started) throws Exception {
-		BoundedSqlDump sb = new BoundedSqlDump(BoundedSqlDump.MAX_CHARACTERS);
+	private void writeDatabaseDump(LocalDateTime started, BoundedDumpWriter sb) throws Exception {
 		sb.append(BACKUP_HEADER).append("\n");
 		sb.append("-- Generated at: ").append(started).append("\n");
 		sb.append("SET FOREIGN_KEY_CHECKS = 0;\n");
@@ -349,9 +358,17 @@ public class BackupService {
 		try (Connection conn = dataSource.getConnection();
 				Statement stmt = conn.createStatement()) {
 			boolean sqlite = "SQLite".equals(conn.getMetaData().getDatabaseProductName());
-			if (!sqlite) conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-			conn.setAutoCommit(false);
-			if (!sqlite) stmt.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT");
+			boolean deferredStarted = false;
+			if (sqlite) {
+				// Use DEFERRED read snapshot instead of DataSource's IMMEDIATE write lock during read-only backup.
+				stmt.execute("BEGIN DEFERRED");
+				deferredStarted = true;
+			} else {
+				conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+				conn.setAutoCommit(false);
+				stmt.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT");
+			}
+			try {
 			// Keep the three login identities with the encrypted business backup so recovery retains passwords.
 			try (ResultSet users = stmt.executeQuery("""
 					SELECT id, username, role, shop_code, password_hash, is_active,
@@ -453,17 +470,28 @@ public class BackupService {
 			}
 			for (String image : images) {
 				Path imagePath = safeImagePath(image);
-				if (Files.size(imagePath) > (long) sb.remaining() / 4 * 3)
+				long imageSize = Files.size(imagePath);
+				if (imageSize > (long) sb.remaining() / 4 * 3)
 					throw new IOException("Ảnh vượt dung lượng còn lại của bản sao lưu");
-				sb.append("-- IMAGE ").append(image).append(' ')
-					.append(Base64.getEncoder().encodeToString(Files.readAllBytes(imagePath))).append('\n');
+				sb.append("-- IMAGE ").append(image).append(' ');
+				streamBase64(imagePath, sb);
+				sb.append('\n');
 			}
-			conn.commit();
+			if (sqlite) {
+				stmt.execute("COMMIT");
+				deferredStarted = false;
+			} else {
+				conn.commit();
+			}
+			} finally {
+				if (deferredStarted) {
+					try { stmt.execute("ROLLBACK"); } catch (Exception ignored) {}
+				}
+			}
 		}
 
 		sb.append("SET FOREIGN_KEY_CHECKS = 1;\n");
 		sb.append(BACKUP_FOOTER).append("\n");
-		return sb.toString();
 	}
 
 	private void executeRestoreSql(String content) {
@@ -519,7 +547,7 @@ public class BackupService {
 			if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
 					!seen.add(file) || seen.size() <= LOCAL_BACKUP_LIMIT) continue;
 			try {
-				if (!sha256(Files.readAllBytes(file)).equalsIgnoreCase(backup.checksumSha256())) {
+				if (!sha256(file).equalsIgnoreCase(backup.checksumSha256())) {
 					log.warn("Bỏ qua dọn bản sao có mã kiểm tra không khớp: {}", file);
 					continue;
 				}
@@ -628,6 +656,73 @@ public class BackupService {
 			return HexFormat.of().formatHex(md.digest(bytes));
 		} catch (Exception ex) {
 			throw new IllegalStateException(ex);
+		}
+	}
+
+	private static String sha256(Path file) throws IOException {
+		try {
+			MessageDigest md = MessageDigest.getInstance("SHA-256");
+			byte[] buffer = new byte[8192];
+			try (var in = Files.newInputStream(file)) {
+				int read;
+				while ((read = in.read(buffer)) != -1) {
+					md.update(buffer, 0, read);
+				}
+			}
+			return HexFormat.of().formatHex(md.digest());
+		} catch (IOException ex) {
+			throw ex;
+		} catch (Exception ex) {
+			throw new IllegalStateException(ex);
+		}
+	}
+
+	private static void streamBase64(Path imagePath, BoundedDumpWriter sink) throws IOException {
+		// 48 KB is a multiple of 3 bytes so each chunk encodes independently without padding until the final chunk.
+		byte[] buffer = new byte[48 * 1024];
+		var encoder = Base64.getEncoder();
+		try (var in = Files.newInputStream(imagePath)) {
+			while (true) {
+				int offset = 0;
+				while (offset < buffer.length) {
+					int read = in.read(buffer, offset, buffer.length - offset);
+					if (read == -1) break;
+					offset += read;
+				}
+				if (offset == 0) break;
+				byte[] chunk = offset == buffer.length ? buffer : java.util.Arrays.copyOf(buffer, offset);
+				sink.append(encoder.encodeToString(chunk));
+				if (offset < buffer.length) break;
+			}
+		}
+	}
+
+	private static final class BoundedDumpWriter {
+		private final java.io.Writer delegate;
+		private final int limit;
+		private int written;
+
+		BoundedDumpWriter(java.io.Writer delegate, int limit) {
+			this.delegate = delegate;
+			this.limit = limit;
+		}
+
+		BoundedDumpWriter append(Object value) throws IOException {
+			String text = String.valueOf(value);
+			if (text.length() > remaining()) {
+				throw new IOException("Dữ liệu sao lưu vượt giới hạn bộ nhớ an toàn; cần sao lưu MySQL chuyên dụng cho dữ liệu lớn");
+			}
+			delegate.write(text);
+			written += text.length();
+			return this;
+		}
+
+		int remaining() {
+			return limit - written;
+		}
+
+		void flush() throws IOException {
+			delegate.flush();
 		}
 	}
 }

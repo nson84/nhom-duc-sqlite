@@ -23,18 +23,62 @@ public class EncryptedBackupCodec {
 	private static final int IV_SIZE = 12;
 	private static final long MAX_PLAINTEXT_BYTES = 256L * 1024 * 1024;
 
+	public record EncryptedResult(long sizeBytes, String sha256) {}
+
+	@FunctionalInterface
+	public interface PlaintextWriter {
+		void write(OutputStream out) throws IOException;
+	}
+
 	public void encrypt(byte[] plain, byte[] key, Path target) throws IOException {
 		if (plain.length > MAX_PLAINTEXT_BYTES) throw new IOException("Dữ liệu sao lưu vượt giới hạn 256 MB");
+		encryptStream(key, target, out -> out.write(plain));
+	}
+
+	public EncryptedResult encryptStream(byte[] key, Path target, PlaintextWriter writer) throws IOException {
 		byte[] iv = new byte[IV_SIZE];
 		new SecureRandom().nextBytes(iv);
-		try (OutputStream file = Files.newOutputStream(target)) {
-			file.write(MAGIC);
-			file.write(iv);
-			Cipher cipher = init(Cipher.ENCRYPT_MODE, key, iv);
-			cipher.updateAAD(MAGIC);
-			try (GZIPOutputStream gzip = new GZIPOutputStream(new CipherOutputStream(file, cipher))) {
-				gzip.write(plain);
+		try {
+			java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+			long[] written = { 0L };
+			try (OutputStream rawFile = new java.io.BufferedOutputStream(Files.newOutputStream(target), 65536)) {
+				OutputStream countingDigest = new OutputStream() {
+					@Override public void write(int b) throws IOException {
+						digest.update((byte) b);
+						rawFile.write(b);
+						written[0]++;
+					}
+					@Override public void write(byte[] b, int off, int len) throws IOException {
+						digest.update(b, off, len);
+						rawFile.write(b, off, len);
+						written[0] += len;
+					}
+					@Override public void flush() throws IOException { rawFile.flush(); }
+				};
+				countingDigest.write(MAGIC);
+				countingDigest.write(iv);
+				Cipher cipher = init(Cipher.ENCRYPT_MODE, key, iv);
+				cipher.updateAAD(MAGIC);
+				try (GZIPOutputStream gzip = new GZIPOutputStream(new CipherOutputStream(countingDigest, cipher))) {
+					OutputStream limited = new OutputStream() {
+						private long plainTotal = 0;
+						@Override public void write(int b) throws IOException {
+							if (++plainTotal > MAX_PLAINTEXT_BYTES) throw new IOException("Dữ liệu sao lưu vượt giới hạn 256 MB");
+							gzip.write(b);
+						}
+						@Override public void write(byte[] b, int off, int len) throws IOException {
+							plainTotal += len;
+							if (plainTotal > MAX_PLAINTEXT_BYTES) throw new IOException("Dữ liệu sao lưu vượt giới hạn 256 MB");
+							gzip.write(b, off, len);
+						}
+						@Override public void flush() throws IOException { gzip.flush(); }
+					};
+					writer.write(limited);
+					limited.flush();
+				}
+				countingDigest.flush();
 			}
+			return new EncryptedResult(written[0], java.util.HexFormat.of().formatHex(digest.digest()));
 		} catch (GeneralSecurityException e) {
 			throw new IOException("Không mã hóa được bản sao lưu", e);
 		}
