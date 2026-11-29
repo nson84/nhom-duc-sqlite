@@ -239,6 +239,9 @@ public class FinanceService {
 					"Khoản thu phế liệu phải được đối soát trên phiếu bán phế liệu", null);
 		}
 		if (ShopContext.MANUFACTURING.equals(tx.shopCode())) assertFactoryYearOpen(tx.transactionDate());
+		if (isDateInClosedMonthlyBook(shopId, tx.transactionDate().toLocalDate())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không hủy phiếu thuộc tháng đã chốt sổ", null);
+		}
 		String updatedDesc = (tx.description() == null ? "" : tx.description() + " ")
 				+ "[Đã hủy: " + reason.trim() + "]";
 		jdbc.update("""
