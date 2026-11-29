@@ -23,8 +23,6 @@ struct RecoveryProfile {
 #[serde(rename_all = "camelCase")]
 struct ActiveRecovery {
     profile_path: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    database_username: String,
 }
 
 #[derive(Serialize)]
@@ -38,15 +36,6 @@ static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static SWITCHING: AtomicBool = AtomicBool::new(false);
 const SQLITE_DEFAULT_NAME: &str = "aluminum_app_sqlite";
-
-fn sqlite_enabled() -> bool {
-    !matches!(std::env::var("ALUMINUM_DESKTOP_SQLITE").as_deref(), Ok("0" | "false" | "FALSE"))
-}
-
-fn default_database_name() -> String {
-    if sqlite_enabled() { return SQLITE_DEFAULT_NAME.to_string(); }
-    std::env::var("ALUMINUM_DB_NAME").unwrap_or_else(|_| "aluminum_app".to_string())
-}
 
 // Windows canonicalize() may produce verbatim paths (\\\\?\\C:\\...). The Windows
 // JVM rejects those strings when an application passes them to Path.of(), even
@@ -121,17 +110,17 @@ fn write_selection(path: &PathBuf, selection: &Option<ActiveRecovery>) -> Result
 }
 
 fn validate_profile(value: &str) -> Result<(PathBuf, RecoveryProfile), String> {
-    validate_profile_in(value, &app_data_dir().join("restore-staging"), sqlite_enabled())
+    validate_profile_in(value, &app_data_dir().join("restore-staging"))
 }
 
-fn validate_profile_in(value: &str, root: &Path, sqlite: bool) -> Result<(PathBuf, RecoveryProfile), String> {
+fn validate_profile_in(value: &str, root: &Path) -> Result<(PathBuf, RecoveryProfile), String> {
     let path = fs::canonicalize(value).map_err(|err| format!("Không đọc được hồ sơ phục hồi: {err}"))?;
     let root = fs::canonicalize(root)
-        .map_err(|err| format!("Không tìm thấy thư mục dựng DB: {err}"))?;
+        .map_err(|err| format!("Không tìm thấy thư mục dựng cơ sở dữ liệu: {err}"))?;
     let folder = path.parent().ok_or("Đường dẫn hồ sơ không hợp lệ")?;
     if !folder.starts_with(&root) || folder.parent() != Some(root.as_path())
         || path.file_name().and_then(|v| v.to_str()) != Some("verified-recovery.json") {
-        return Err("Hồ sơ phải nằm trong thư mục dựng DB của ứng dụng".to_string());
+        return Err("Hồ sơ phải nằm trong thư mục dựng cơ sở dữ liệu của ứng dụng".to_string());
     }
     let mut profile: RecoveryProfile = serde_json::from_slice(&fs::read(&path).map_err(|err| err.to_string())?)
         .map_err(|err| format!("Hồ sơ phục hồi không hợp lệ: {err}"))?;
@@ -141,24 +130,15 @@ fn validate_profile_in(value: &str, root: &Path, sqlite: bool) -> Result<(PathBu
         || folder.file_name().and_then(|v| v.to_str()) != Some(name) {
         return Err("Hồ sơ chưa được xác minh".to_string());
     }
-    if sqlite {
-        let target = Path::new(profile.jdbc_url.strip_prefix("jdbc:sqlite:").ok_or("Hồ sơ phải dùng SQLite")?);
-        if !target.is_absolute() {
-            return Err("Đường dẫn SQLite phục hồi phải là đường dẫn tuyệt đối".to_string());
-        }
-        let target = fs::canonicalize(target).map_err(|err| format!("Không đọc được SQLite phục hồi: {err}"))?;
-        if target != folder.join(format!("{name}.sqlite")) || !target.is_file() {
-            return Err("Tệp SQLite không khớp hồ sơ".to_string());
-        }
-        profile.sqlite_path = Some(target);
-    } else {
-        let tail = profile.jdbc_url.strip_prefix("jdbc:mysql://127.0.0.1:").ok_or("MySQL phục hồi phải ở máy này")?;
-        let (port, database_part) = tail.split_once('/').ok_or("URL MySQL không hợp lệ")?;
-        if port.parse::<u16>().ok().filter(|port| *port > 0).is_none()
-            || database_part.split('?').next() != Some(name) {
-            return Err("Hồ sơ trỏ tới database không khớp".to_string());
-        }
+    let target = Path::new(profile.jdbc_url.strip_prefix("jdbc:sqlite:").ok_or("Hồ sơ phải dùng SQLite")?);
+    if !target.is_absolute() {
+        return Err("Đường dẫn SQLite phục hồi phải là đường dẫn tuyệt đối".to_string());
     }
+    let target = fs::canonicalize(target).map_err(|err| format!("Không đọc được tệp SQLite phục hồi: {err}"))?;
+    if target != folder.join(format!("{name}.sqlite")) || !target.is_file() {
+        return Err("Tệp SQLite không khớp hồ sơ".to_string());
+    }
+    profile.sqlite_path = Some(target);
     let image = fs::canonicalize(&profile.image_directory).map_err(|err| err.to_string())?;
     if image != folder.join("image") || !image.is_dir() { return Err("Thư mục ảnh không khớp hồ sơ".to_string()); }
     profile.image_directory = image.to_string_lossy().into_owned();
@@ -188,17 +168,14 @@ mod recovery_profile_tests {
 
         write_profile(format!("jdbc:sqlite:{}", database.display()));
         let path = profile_path.to_str().unwrap();
-        let (_, profile) = validate_profile_in(path, &root, true).unwrap();
+        let (_, profile) = validate_profile_in(path, &root).unwrap();
         assert_eq!(profile.sqlite_path, Some(fs::canonicalize(&database).unwrap()));
-        assert!(validate_profile_in(path, &root, false).is_err());
         write_profile(format!("jdbc:sqlite:{}", outside.display()));
-        assert!(validate_profile_in(path, &root, true).is_err());
+        assert!(validate_profile_in(path, &root).is_err());
         write_profile(format!("jdbc:sqlite:{name}.sqlite"));
-        assert!(validate_profile_in(path, &root, true).is_err());
-
-        write_profile(format!("jdbc:mysql://127.0.0.1:3306/{name}?createDatabaseIfNotExist=true"));
-        assert!(validate_profile_in(path, &root, false).unwrap().1.sqlite_path.is_none());
-        assert!(validate_profile_in(path, &root, true).is_err());
+        assert!(validate_profile_in(path, &root).is_err());
+        write_profile(format!("jdbc:invalid://127.0.0.1:3306/{name}"));
+        assert!(validate_profile_in(path, &root).is_err());
 
         fs::remove_file(&profile_path).unwrap();
         fs::remove_file(&database).unwrap();
@@ -230,16 +207,14 @@ pub fn ensure_started() -> Result<(), String> {
         if ready["data"]["application"] != "aluminum-manager" || ready["data"]["database"] != "UP" {
             return Err(format!("Cổng {port} đang được dịch vụ khác sử dụng. Hãy kiểm tra tiến trình trước khi mở ứng dụng."));
         }
-        if sqlite_enabled() && ready["data"]["databaseEngine"] != "sqlite" {
+        if ready["data"]["databaseEngine"] != "sqlite" {
             return Err(format!("Backend ở cổng {port} không dùng SQLite."));
         }
         let expected = active.as_ref().map(|selection| validate_profile(&selection.profile_path))
             .transpose()?.map(|(_, profile)| profile.database_name)
-            .or_else(|| sqlite_enabled().then(default_database_name));
-        if let Some(name) = expected {
-            if ready["data"]["databaseName"].as_str() != Some(name.as_str()) {
-                return Err("Backend đang chạy không dùng database phục hồi đã chọn. Không tiếp tục để tránh dùng sai dữ liệu.".to_string());
-            }
+            .unwrap_or_else(|| SQLITE_DEFAULT_NAME.to_string());
+        if ready["data"]["databaseName"].as_str() != Some(expected.as_str()) {
+            return Err("Backend đang chạy không dùng cơ sở dữ liệu phục hồi đã chọn. Không tiếp tục để tránh dùng sai dữ liệu.".to_string());
         }
         log("Backend đã chạy, ứng dụng desktop không khởi động thêm tiến trình.");
         return Ok(());
@@ -255,11 +230,8 @@ fn start_backend(active: Option<&ActiveRecovery>) -> Result<(), String> {
         message.to_string()
     })?;
 
-    let mut data_dir = app_data_dir();
-    let jar = if sqlite_enabled() {
-        data_dir = fs::canonicalize(data_dir).map_err(|err| err.to_string())?;
-        java_compatible_path(&fs::canonicalize(jar).map_err(|err| err.to_string())?)
-    } else { jar };
+    let data_dir = fs::canonicalize(app_data_dir()).map_err(|err| err.to_string())?;
+    let jar = java_compatible_path(&fs::canonicalize(jar).map_err(|err| err.to_string())?);
     let profile = active.map(|selection| validate_profile(&selection.profile_path)).transpose()?;
     let image_dir = profile.as_ref().map(|(_, item)| PathBuf::from(&item.image_directory))
         .unwrap_or_else(|| {
@@ -269,40 +241,36 @@ fn start_backend(active: Option<&ActiveRecovery>) -> Result<(), String> {
                 .unwrap_or_else(|| data_dir.join("image"))
         });
     fs::create_dir_all(&image_dir).map_err(|err| format!("Không tạo được thư mục ảnh: {err}"))?;
+    let sqlite_path = profile.as_ref().and_then(|(_, item)| item.sqlite_path.clone())
+        .unwrap_or_else(|| data_dir.join(format!("{SQLITE_DEFAULT_NAME}.sqlite")));
+    let app_data_root = data_dir.parent().ok_or("Thư mục dữ liệu SQLite không hợp lệ")?;
+
     let mut command = Command::new("java");
     command
         .arg("-jar")
         .arg(&jar)
         .current_dir(&data_dir)
+        .env("ALUMINUM_SQLITE_PATH", java_compatible_path(&sqlite_path))
+        .env("APPDATA", java_compatible_path(app_data_root))
         .env("ALUMINUM_RESTORE_STAGING_DIR", java_compatible_path(&data_dir.join("restore-staging")))
         .env("ALUMINUM_IMAGE_DIR", java_compatible_path(&image_dir))
+        .env("ALUMINUM_JWT_SECRET_FILE", java_compatible_path(&data_dir.join("jwt.key")))
+        .env("ALUMINUM_FIRST_RUN_CREDENTIAL_DIR", java_compatible_path(&data_dir.join("credentials")))
+        .env("ALUMINUM_DEV_HANDOFF", "false")
+        .env_remove("SPRING_PROFILES_ACTIVE")
+        .env_remove("SPRING_APPLICATION_JSON")
+        .env_remove("SPRING_CONFIG_LOCATION")
+        .env_remove("SPRING_CONFIG_ADDITIONAL_LOCATION")
+        .env_remove("SPRING_DATASOURCE_URL")
+        .env_remove("SPRING_DATASOURCE_DRIVER_CLASS_NAME")
+        .env_remove("SPRING_DATASOURCE_USERNAME")
+        .env_remove("SPRING_DATASOURCE_PASSWORD")
+        .env_remove("SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL")
+        .env_remove("ALUMINUM_JWT_SECRET")
+        .env_remove("ALUMINUM_INITIAL_RECOVERY_KEY")
         .stdin(Stdio::piped());
 
-    if sqlite_enabled() {
-        let sqlite_path = profile.as_ref().and_then(|(_, item)| item.sqlite_path.clone())
-            .unwrap_or_else(|| data_dir.join(format!("{SQLITE_DEFAULT_NAME}.sqlite")));
-        let app_data_root = data_dir.parent().ok_or("Thư mục dữ liệu SQLite không hợp lệ")?;
-        command.env("SPRING_PROFILES_ACTIVE", "sqlite")
-            .env("ALUMINUM_SQLITE_PATH", java_compatible_path(&sqlite_path))
-            .env("APPDATA", java_compatible_path(app_data_root))
-            .env("ALUMINUM_JWT_SECRET_FILE", java_compatible_path(&data_dir.join("jwt.key")))
-            .env("ALUMINUM_FIRST_RUN_CREDENTIAL_DIR", java_compatible_path(&data_dir.join("credentials")))
-            .env("ALUMINUM_DEV_HANDOFF", "false")
-            .env_remove("SPRING_APPLICATION_JSON")
-            .env_remove("SPRING_CONFIG_LOCATION")
-            .env_remove("SPRING_CONFIG_ADDITIONAL_LOCATION")
-            .env_remove("SPRING_DATASOURCE_URL")
-            .env_remove("SPRING_DATASOURCE_DRIVER_CLASS_NAME")
-            .env_remove("SPRING_DATASOURCE_USERNAME")
-            .env_remove("SPRING_DATASOURCE_PASSWORD")
-            .env_remove("SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL")
-            .env_remove("ALUMINUM_JWT_SECRET")
-            .env_remove("ALUMINUM_INITIAL_RECOVERY_KEY");
-    } else {
-        command.env("SPRING_PROFILES_ACTIVE", "mysql");
-    }
-
-    if let (Some(selection), Some((path, profile))) = (active, profile.as_ref()) {
+    if let Some((path, profile)) = profile.as_ref() {
         let runtime = path.parent().ok_or("Hồ sơ không có thư mục")?.join("runtime");
         fs::create_dir_all(&runtime).map_err(|err| err.to_string())?;
         let runtime_app = runtime.join("AluminumManager");
@@ -312,23 +280,14 @@ fn start_backend(active: Option<&ActiveRecovery>) -> Result<(), String> {
         if source_r2.is_file() && !target_r2.exists() {
             fs::copy(source_r2, target_r2).map_err(|err| format!("Không chuyển được cấu hình R2: {err}"))?;
         }
-        if profile.sqlite_path.is_none() {
-            let password = crate::credentials::load_recovery_password(&profile.database_name)?
-                .ok_or("Không tìm thấy mật khẩu MySQL của bản phục hồi trong Windows Credential Manager")?;
-            command.env("SPRING_DATASOURCE_URL", &profile.jdbc_url)
-                .env("SPRING_DATASOURCE_USERNAME", &selection.database_username)
-                .env("SPRING_DATASOURCE_PASSWORD", password);
-        }
         let recovery_key = crate::credentials::load_recovery_key(&profile.database_name)?
             .ok_or("Không tìm thấy khóa phục hồi của bản sao R2 trong Windows Credential Manager")?;
         command.env("ALUMINUM_INITIAL_RECOVERY_KEY", recovery_key)
             .env("APPDATA", java_compatible_path(&runtime))
             .env("ALUMINUM_JWT_SECRET_FILE", java_compatible_path(&runtime.join("jwt.key")))
             .env("ALUMINUM_IMAGE_DIR", java_compatible_path(&image_dir))
-            .env("ALUMINUM_FIRST_RUN_CREDENTIAL_DIR", java_compatible_path(&runtime.join("credentials")));
-        if profile.sqlite_path.is_none() {
-            command.env("ALUMINUM_BACKUP_SCHEDULED_ENABLED", "true");
-        }
+            .env("ALUMINUM_FIRST_RUN_CREDENTIAL_DIR", java_compatible_path(&runtime.join("credentials")))
+            .env("ALUMINUM_BACKUP_SCHEDULED_ENABLED", "true");
     }
 
     let log_path = app_data_dir().join("backend.log");
@@ -346,12 +305,11 @@ fn start_backend(active: Option<&ActiveRecovery>) -> Result<(), String> {
     }
 
     let mut child = command.spawn().map_err(|err| {
-        let prerequisites = if sqlite_enabled() { "Java 17" } else { "Java 17, MySQL 8" };
-        let message = format!("Không khởi động được Java. Cài {prerequisites} rồi mở lại ứng dụng. Chi tiết: {err}");
+        let message = format!("Không khởi động được Java. Cài Java 17 rồi mở lại ứng dụng. Chi tiết: {err}");
         log(&message);
         message
     })?;
-    log(&format!("Đã khởi động backend, pid {}", child.id()));
+    log(&format!("Đã khởi động backend SQLite, pid {}", child.id()));
     if STOPPED.load(Ordering::SeqCst) {
         let _ = child.kill();
         let _ = child.wait();
@@ -421,7 +379,7 @@ fn ready_database() -> Result<Option<String>, String> {
     let body = response.split_once("\r\n\r\n").map(|(_, body)| body).unwrap_or("");
     let ready: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
     if ready["data"]["application"] != "aluminum-manager" || ready["data"]["database"] != "UP" { return Ok(None); }
-    if sqlite_enabled() && ready["data"]["databaseEngine"] != "sqlite" {
+    if ready["data"]["databaseEngine"] != "sqlite" {
         return Err(format!("Backend ở cổng {port} không dùng SQLite."));
     }
     Ok(ready["data"]["databaseName"].as_str().map(str::to_owned))
@@ -432,7 +390,7 @@ fn wait_for_database(expected: &str) -> Result<(), String> {
     while std::time::Instant::now() < deadline {
         if let Some(actual) = ready_database()? {
             if actual == expected { return Ok(()); }
-            return Err(format!("Backend dùng database {actual}, không phải {expected}"));
+            return Err(format!("Backend dùng cơ sở dữ liệu {actual}, không phải {expected}"));
         }
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -452,7 +410,7 @@ fn credentials_after_start(path: &PathBuf, since: std::time::SystemTime) -> Opti
 }
 
 fn switch_to(target: Option<ActiveRecovery>, save_previous: bool) -> Result<ActivationResult, String> {
-    if SWITCHING.swap(true, Ordering::SeqCst) { return Err("Đang chuyển database, vui lòng đợi".to_string()); }
+    if SWITCHING.swap(true, Ordering::SeqCst) { return Err("Đang chuyển cơ sở dữ liệu, vui lòng đợi".to_string()); }
     let result = switch_to_inner(target, save_previous);
     SWITCHING.store(false, Ordering::SeqCst);
     result
@@ -462,10 +420,9 @@ fn switch_to_inner(target: Option<ActiveRecovery>, save_previous: bool) -> Resul
     if STOPPED.load(Ordering::SeqCst) { return Err("Ứng dụng đang đóng".to_string()); }
     let current = read_active_recovery()?;
     let target_profile = target.as_ref().map(|selection| validate_profile(&selection.profile_path)).transpose()?;
-    let default_name = default_database_name();
-    let target_name = target_profile.as_ref().map(|(_, profile)| profile.database_name.as_str()).unwrap_or(&default_name);
+    let target_name = target_profile.as_ref().map(|(_, profile)| profile.database_name.as_str()).unwrap_or(SQLITE_DEFAULT_NAME);
     if find_jar().is_none() {
-        return Err("Không tìm thấy JAR backend để mở database sau khi bàn giao.".to_string());
+        return Err("Không tìm thấy JAR backend để mở cơ sở dữ liệu sau khi bàn giao.".to_string());
     }
     let mut guard = CHILD.lock().map_err(|err| err.to_string())?;
     let started = std::time::SystemTime::now();
@@ -473,8 +430,8 @@ fn switch_to_inner(target: Option<ActiveRecovery>, save_previous: bool) -> Resul
         if let Some(child) = guard.as_mut() {
             stop_owned(child)?;
         } else {
-            if current.is_some() || default_name != "aluminum_app" || ready_database()?.as_deref() != Some("aluminum_app") {
-                return Err("Backend bên ngoài không khớp cấu hình database dev mặc định.".to_string());
+            if current.is_some() || ready_database()?.as_deref() != Some(SQLITE_DEFAULT_NAME) {
+                return Err("Backend bên ngoài không khớp cấu hình cơ sở dữ liệu phát triển mặc định.".to_string());
             }
             handoff_dev_backend()?;
         }
@@ -484,9 +441,9 @@ fn switch_to_inner(target: Option<ActiveRecovery>, save_previous: bool) -> Resul
         if let Err(error) = launched {
             if let Some(mut child) = CHILD.lock().map_err(|err| err.to_string())?.take() { let _ = child.kill(); let _ = child.wait(); }
             let old_name = current.as_ref().map(|selection| validate_profile(&selection.profile_path))
-                .transpose()?.map(|(_, profile)| profile.database_name).unwrap_or_else(|| default_name.clone());
+                .transpose()?.map(|(_, profile)| profile.database_name).unwrap_or_else(|| SQLITE_DEFAULT_NAME.to_string());
             let rollback = start_backend(current.as_ref()).and_then(|_| wait_for_database(&old_name));
-            return Err(format!("Không chuyển được dữ liệu: {error}. {}", if rollback.is_ok() { "Đã mở lại database trước." } else { "Không mở lại được backend cũ; kiểm tra backend.log." }));
+            return Err(format!("Không chuyển được dữ liệu: {error}. {}", if rollback.is_ok() { "Đã mở lại cơ sở dữ liệu trước." } else { "Không mở lại được backend cũ; kiểm tra backend.log." }));
         }
         let persistence = (|| {
             if save_previous { write_selection(&previous_file(), &current)?; }
@@ -495,10 +452,10 @@ fn switch_to_inner(target: Option<ActiveRecovery>, save_previous: bool) -> Resul
         if let Err(error) = persistence {
             if let Some(mut child) = CHILD.lock().map_err(|err| err.to_string())?.take() { let _ = child.kill(); let _ = child.wait(); }
             let old_name = current.as_ref().map(|selection| validate_profile(&selection.profile_path))
-                .transpose()?.map(|(_, profile)| profile.database_name).unwrap_or_else(|| default_name.clone());
+                .transpose()?.map(|(_, profile)| profile.database_name).unwrap_or_else(|| SQLITE_DEFAULT_NAME.to_string());
             let rollback = start_backend(current.as_ref()).and_then(|_| wait_for_database(&old_name));
             if rollback.is_ok() { let _ = write_selection(&active_file(), &current); }
-            return Err(format!("Không lưu được trạng thái chuyển DB: {error}. {}", if rollback.is_ok() { "Đã mở lại database trước." } else { "Không mở lại được backend cũ; kiểm tra backend.log." }));
+            return Err(format!("Không lưu được trạng thái chuyển cơ sở dữ liệu: {error}. {}", if rollback.is_ok() { "Đã mở lại cơ sở dữ liệu trước." } else { "Không mở lại được backend cũ; kiểm tra backend.log." }));
         }
         Ok(ActivationResult {
             database_name: target_name.to_string(),
@@ -509,24 +466,19 @@ fn switch_to_inner(target: Option<ActiveRecovery>, save_previous: bool) -> Resul
 }
 
 #[tauri::command]
-pub async fn activate_recovery(profile_path: String, database_username: String, database_password: String, recovery_key: String) -> Result<ActivationResult, String> {
+pub async fn activate_recovery(profile_path: String, recovery_key: String) -> Result<ActivationResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (path, profile) = validate_profile(&profile_path)?;
         if recovery_key.trim().is_empty() { return Err("Thiếu khóa phục hồi đã dùng để giải mã bản sao".to_string()); }
-        let database_username = if profile.sqlite_path.is_none() {
-            if database_username.trim().is_empty() || database_password.is_empty() { return Err("Nhập tài khoản và mật khẩu MySQL".to_string()); }
-            crate::credentials::save_recovery_password(&profile.database_name, &database_password)?;
-            database_username
-        } else { String::new() };
         crate::credentials::save_recovery_key(&profile.database_name, &recovery_key)?;
-        switch_to(Some(ActiveRecovery { profile_path: path.to_string_lossy().to_string(), database_username }), true)
+        switch_to(Some(ActiveRecovery { profile_path: path.to_string_lossy().to_string() }), true)
     }).await.map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
 pub async fn rollback_recovery() -> Result<ActivationResult, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        if !previous_file().exists() { return Err("Chưa có database trước để quay lại".to_string()); }
+        if !previous_file().exists() { return Err("Chưa có cơ sở dữ liệu trước để quay lại".to_string()); }
         switch_to(read_selection(&previous_file())?, true)
     }).await.map_err(|err| err.to_string())?
 }
@@ -621,8 +573,7 @@ fn app_data_dir() -> PathBuf {
     let root = std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("."));
-    let root = if sqlite_enabled() { root.join("AluminumManagerSqlite") } else { root };
-    let dir = root.join("AluminumManager");
+    let dir = root.join("AluminumManagerSqlite").join("AluminumManager");
     let _ = fs::create_dir_all(&dir);
     dir
 }

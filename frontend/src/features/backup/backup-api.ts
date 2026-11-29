@@ -65,14 +65,13 @@ export async function verifyCloud(key: string, recoveryKey = ""): Promise<void> 
   await api.post("/api/v1/backups/cloud/verify", { key, recoveryKey });
 }
 
-export async function prepareCloud(key: string, recoveryKey: string,
-  databaseUsername: string, databasePassword: string): Promise<PreparedBackup> {
+export async function prepareCloud(key: string, recoveryKey: string): Promise<PreparedBackup> {
   return (await api.post<Envelope<PreparedBackup>>("/api/v1/backups/cloud/prepare",
-    { key, recoveryKey, databaseUsername, databasePassword })).data.data;
+    { key, recoveryKey })).data.data;
 }
 
-export async function prepareLocal(id: number, username: string, password: string): Promise<PreparedBackup> {
-  return (await api.post<Envelope<PreparedBackup>>(`/api/v1/backups/${id}/prepare`, { username, password })).data.data;
+export async function prepareLocal(id: number): Promise<PreparedBackup> {
+  return (await api.post<Envelope<PreparedBackup>>(`/api/v1/backups/${id}/prepare`)).data.data;
 }
 
 export async function verifyLocal(id: number): Promise<void> {

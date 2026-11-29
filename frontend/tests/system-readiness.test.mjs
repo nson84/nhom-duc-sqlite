@@ -27,7 +27,7 @@ function loadReadyGate(payload, networkFailure = false) {
   return exports.waitUntilReady;
 }
 
-test('accepts this application only when backend and MySQL are ready', async () => {
+test('accepts this application only when backend and SQLite database are ready', async () => {
   await loadReadyGate({ success: true, data: { status: 'UP', database: 'UP', application: 'aluminum-manager' } })(new AbortController().signal);
 });
 

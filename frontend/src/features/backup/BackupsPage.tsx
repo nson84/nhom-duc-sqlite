@@ -60,13 +60,10 @@ export function BackupsPage() {
   const [verifyingObject, setVerifyingObject] = useState<CloudObject | null>(null);
   const [prepareMode, setPrepareMode] = useState(false);
   const [enteredRecoveryKey, setEnteredRecoveryKey] = useState("");
-  const [databaseUsername, setDatabaseUsername] = useState("");
-  const [databasePassword, setDatabasePassword] = useState("");
   const [preparingLocal, setPreparingLocal] = useState<BackupLog | null>(null);
   const [importingRecoveryKey, setImportingRecoveryKey] = useState(false);
   const [checkingBackup, setCheckingBackup] = useState(false);
   const [prepared, setPrepared] = useState<PreparedBackup | null>(null);
-  const [preparedMysql, setPreparedMysql] = useState<{ username: string; password: string } | null>(null);
   const [preparedRecoveryKey, setPreparedRecoveryKey] = useState("");
   const [activeDatabase, setActiveDatabase] = useState<string | null>(null);
   const [switchingDatabase, setSwitchingDatabase] = useState(false);
@@ -97,16 +94,15 @@ export function BackupsPage() {
 
   const showSwitched = (databaseName: string, firstRunCredentials: string | null) => {
     setActiveDatabase(
-      databaseName === "aluminum_app" || databaseName === "aluminum_app_sqlite" ? null : databaseName,
+      databaseName === "aluminum_app_sqlite" ? null : databaseName,
     );
     setPrepared(null);
-    setPreparedMysql(null);
     setPreparedRecoveryKey("");
     Modal.success({
       title: `Đã chuyển sang ${databaseName}`,
       width: 600,
       content: <>
-        <p>Database trước vẫn được giữ để quay lại.</p>
+        <p>Cơ sở dữ liệu trước vẫn được giữ để quay lại.</p>
         {firstRunCredentials ? (
           <p>Tài khoản mới chưa có mật khẩu. Bấm OK để vào thẳng trang đặt mật khẩu mới.</p>
         ) : (
@@ -163,20 +159,18 @@ export function BackupsPage() {
           <p>Hồ sơ đã xác minh dùng để khởi động bản phục hồi:</p>
           <Typography.Paragraph copyable code style={{ overflowWrap: "anywhere" }}>{prepared.profilePath}</Typography.Paragraph>
           <p>Đây là database kiểm tra, chưa phải dữ liệu đang sử dụng. Sau khi đối chiếu, chọn nút dưới đây để ứng dụng chuyển dữ liệu và kiểm tra lại.</p>
-          {isTauri() && preparedMysql ? <Button type="primary" loading={switchingDatabase}
+          {isTauri() ? <Button type="primary" loading={switchingDatabase}
             onClick={() => Modal.confirm({
               title: `Dùng dữ liệu ${prepared.databaseName}?`,
-              content: "Ứng dụng sẽ sao lưu, dừng backend hiện tại rồi mở database đã dựng. Nếu không mở được, ứng dụng sẽ thử quay lại database cũ.",
+              content: "Ứng dụng sẽ sao lưu, dừng backend hiện tại rồi mở cơ sở dữ liệu đã dựng. Nếu không mở được, ứng dụng sẽ thử quay lại cơ sở dữ liệu cũ.",
               okText: "Dùng dữ liệu này", cancelText: "Hủy",
               onOk: async () => {
                 setSwitchingDatabase(true);
                 try {
-                  const recoveryKey = preparedRecoveryKey || await getRecoveryKey();
+                  const keyToUse = preparedRecoveryKey || await getRecoveryKey();
                   const result = await invoke<{ databaseName: string; firstRunCredentials: string | null }>("activate_recovery", {
                     profilePath: prepared.profilePath,
-                    databaseUsername: preparedMysql.username,
-                    databasePassword: preparedMysql.password,
-                    recoveryKey,
+                    recoveryKey: keyToUse,
                   });
                   showSwitched(result.databaseName, result.firstRunCredentials);
                 } catch (error) { message.error(String(error)); }
@@ -186,9 +180,9 @@ export function BackupsPage() {
             <p>Nút chuyển dữ liệu chỉ có trong ứng dụng desktop.</p>}
         </>} />}
       {activeDatabase && isTauri() ? <Alert type="info" showIcon style={{ marginBottom: 16 }}
-        message={`Đang dùng database phục hồi ${activeDatabase}`}
+        message={`Đang dùng cơ sở dữ liệu phục hồi ${activeDatabase}`}
         description={<Button loading={switchingDatabase} onClick={() => Modal.confirm({
-          title: "Quay lại database trước?", content: "Ứng dụng sẽ sao lưu trạng thái hiện tại rồi chuyển về database trước.",
+          title: "Quay lại cơ sở dữ liệu trước?", content: "Ứng dụng sẽ sao lưu trạng thái hiện tại rồi chuyển về cơ sở dữ liệu trước.",
           okText: "Quay lại", cancelText: "Hủy", onOk: async () => {
             setSwitchingDatabase(true);
             try { const result = await invoke<{ databaseName: string; firstRunCredentials: string | null }>("rollback_recovery");
@@ -196,15 +190,15 @@ export function BackupsPage() {
             catch (error) { message.error(String(error)); }
             finally { setSwitchingDatabase(false); }
           },
-        })}>Quay lại database trước</Button>} /> : null}
+        })}>Quay lại cơ sở dữ liệu trước</Button>} /> : null}
       <Card size="small" title="Nếu mất máy: lấy dữ liệu từ R2 về máy mới" style={{ marginBottom: 16 }}>
         <ol style={{ margin: 0, paddingInlineStart: 22 }}>
           <li>Cất khóa phục hồi bên ngoài máy. Khóa này khác mật khẩu đăng nhập và khóa truy cập R2.</li>
-          <li>Trên máy mới, cài Java 17, {runningBackend.databaseEngine === "sqlite" ? "" : "MySQL 8 và "}ứng dụng; đăng nhập Admin mới. Tạo khóa truy cập R2 mới trong tài khoản Cloudflare của bạn, rồi nhập endpoint, bucket và khóa vào Cấu hình Cloudflare R2.</li>
-          <li>Chọn bản trong danh sách R2, bấm Dựng DB từ R2. Nhập khóa phục hồi cũ{runningBackend.databaseEngine === "sqlite" ? "" : " và tài khoản MySQL có quyền tạo database"}. Chờ kết quả DB, ảnh và hồ sơ xác minh hiện trên trang này.</li>
+          <li>Trên máy mới, cài Java 17 và ứng dụng; đăng nhập Admin mới. Tạo khóa truy cập R2 mới trong tài khoản Cloudflare của bạn, rồi nhập endpoint, bucket và khóa vào Cấu hình Cloudflare R2.</li>
+          <li>Chọn bản trong danh sách R2, bấm Dựng cơ sở dữ liệu từ R2. Nhập khóa phục hồi cũ. Chờ kết quả cơ sở dữ liệu SQLite, ảnh và hồ sơ xác minh hiện trên trang này.</li>
           <li>Đối chiếu phiếu, công nợ, tồn kho và ảnh. Bấm Dùng dữ liệu này ngay trong ứng dụng desktop. Đăng nhập lại bằng tài khoản mới, lưu khóa phục hồi mới rồi cấu hình lại R2 và lịch sao lưu.</li>
         </ol>
-        <Typography.Paragraph type="secondary" style={{ margin: "10px 0 0" }}>Có thể tải tệp .ndbak trực tiếp từ Cloudflare Dashboard → R2 → bucket → backups khi cần. Tệp vẫn mã hóa; chỉ tải về chưa khôi phục dữ liệu. Bản nháp chỉ lưu trong trình duyệt không nằm trong backup.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" style={{ margin: "10px 0 0" }}>Có thể tải tệp .ndbak trực tiếp từ Cloudflare Dashboard → R2 → bucket → backups khi cần. Tệp vẫn mã hóa; chỉ tải về chưa khôi phục dữ liệu. Bản nháp chỉ lưu trong trình duyệt không nằm trong bản sao lưu.</Typography.Paragraph>
       </Card>
       {status?.lastBackupFailed ? (
         <Alert
@@ -219,12 +213,7 @@ export function BackupsPage() {
       {status ? (
         <Descriptions bordered size="small" column={{ xs: 1, md: 2 }} style={{ marginBottom: 16 }}>
           <Descriptions.Item label="Cơ sở dữ liệu">
-            {runningBackend.databaseEngine === "sqlite"
-              ? "SQLite cục bộ"
-              : runningBackend.databaseEngine === "mysql"
-                ? "MySQL cục bộ"
-                : "Đang kiểm tra"}
-            {runningBackend.databaseName ? ` (${runningBackend.databaseName})` : ""}
+            SQLite cục bộ{runningBackend.databaseName ? ` (${runningBackend.databaseName})` : ""}
           </Descriptions.Item>
           <Descriptions.Item label="Tần suất sao lưu">Mỗi {status.frequencyHours} giờ</Descriptions.Item>
           <Descriptions.Item label="Dự kiến lần tiếp theo">{dayjs(status.nextBackupAt).format("DD/MM/YYYY HH:mm")}</Descriptions.Item>
@@ -383,58 +372,45 @@ export function BackupsPage() {
         <Input.TextArea value={recoveryKey || ""} readOnly autoSize={{ minRows: 2 }} />
       </Modal>
       <Modal open={!!verifyingObject} confirmLoading={checkingBackup} closable={!checkingBackup} maskClosable={!checkingBackup}
-        cancelButtonProps={{disabled: checkingBackup}} title={prepareMode ? "Dựng database khôi phục thử" : "Kiểm tra bản sao từ R2"}
-        okText={prepareMode ? "Dựng DB riêng" : "Tải và kiểm tra"}
-        onCancel={() => { setVerifyingObject(null); setEnteredRecoveryKey(""); setDatabasePassword(""); }}
+        cancelButtonProps={{disabled: checkingBackup}} title={prepareMode ? "Dựng cơ sở dữ liệu khôi phục thử" : "Kiểm tra bản sao từ R2"}
+        okText={prepareMode ? "Dựng cơ sở dữ liệu riêng" : "Tải và kiểm tra"}
+        onCancel={() => { setVerifyingObject(null); setEnteredRecoveryKey(""); }}
         onOk={async () => {
           if (!verifyingObject || checkingBackup) return;
           setCheckingBackup(true);
           try {
             if (prepareMode) {
-              const result = await prepareCloud(verifyingObject.key, enteredRecoveryKey,
-                databaseUsername, databasePassword);
+              const result = await prepareCloud(verifyingObject.key, enteredRecoveryKey);
               setPrepared(result);
-              setPreparedMysql({ username: databaseUsername, password: databasePassword });
               setPreparedRecoveryKey(enteredRecoveryKey);
               message.success(`Đã dựng ${result.databaseName}: ${result.sqlStatements} câu lệnh, ${result.imagesVerified} ảnh`);
             } else {
               await verifyCloud(verifyingObject.key, enteredRecoveryKey);
               message.success("Đã tải, giải mã và kiểm tra toàn vẹn");
             }
-            setVerifyingObject(null); setEnteredRecoveryKey(""); setDatabasePassword("");
+            setVerifyingObject(null); setEnteredRecoveryKey("");
           } catch (error) { message.error(toApiError(error).message); }
           finally { setCheckingBackup(false); }
         }}>
-        <p>Nhập khóa phục hồi đã cất ngoài máy. Trên máy đang dùng, có thể để trống. Database đang làm việc không bị thay thế.</p>
+        <p>Nhập khóa phục hồi đã cất ngoài máy. Trên máy đang dùng, có thể để trống. Cơ sở dữ liệu đang làm việc không bị thay thế.</p>
         <Input.Password value={enteredRecoveryKey} onChange={event => setEnteredRecoveryKey(event.target.value)}
           placeholder="Khóa phục hồi" autoComplete="off" />
-        {prepareMode && runningBackend.databaseEngine !== "sqlite" ? <MysqlRestoreFields username={databaseUsername} password={databasePassword}
-          onUsername={setDatabaseUsername} onPassword={setDatabasePassword} /> : null}
       </Modal>
-      <Modal open={!!preparingLocal} title="Dựng database khôi phục thử" okText="Dựng DB riêng"
+      <Modal open={!!preparingLocal} title="Dựng cơ sở dữ liệu khôi phục thử" okText="Dựng cơ sở dữ liệu riêng"
         confirmLoading={checkingBackup} closable={!checkingBackup} maskClosable={!checkingBackup} cancelButtonProps={{ disabled: checkingBackup }}
-        onCancel={() => { setPreparingLocal(null); setDatabasePassword(""); }}
+        onCancel={() => { setPreparingLocal(null); }}
         onOk={async () => {
           if (!preparingLocal || checkingBackup) return;
           setCheckingBackup(true);
-          try { const result = await prepareLocal(preparingLocal.id, databaseUsername, databasePassword);
+          try { const result = await prepareLocal(preparingLocal.id);
             setPrepared(result);
-            setPreparedMysql({ username: databaseUsername, password: databasePassword });
             setPreparedRecoveryKey("");
             message.success(`Đã dựng ${result.databaseName}: ${result.sqlStatements} câu lệnh, ${result.imagesVerified} ảnh`);
-            setPreparingLocal(null); setDatabasePassword(""); }
+            setPreparingLocal(null); }
           catch (error) { message.error(toApiError(error).message); }
           finally { setCheckingBackup(false); }
         }}>
-        {runningBackend.databaseEngine === "sqlite" ? (
-          <p>Bản sao lưu sẽ được giải mã và dựng sang một tệp cơ sở dữ liệu SQLite kiểm tra riêng. Dữ liệu đang sử dụng không bị thay đổi.</p>
-        ) : (
-          <>
-            <p>Nhập tài khoản MySQL có quyền tạo cơ sở dữ liệu thử. Mật khẩu chỉ dùng cho thao tác này và không được lưu.</p>
-            <MysqlRestoreFields username={databaseUsername} password={databasePassword}
-              onUsername={setDatabaseUsername} onPassword={setDatabasePassword} />
-          </>
-        )}
+        <p>Bản sao lưu sẽ được giải mã và dựng sang một tệp cơ sở dữ liệu SQLite kiểm tra riêng. Dữ liệu đang sử dụng không bị thay đổi.</p>
       </Modal>
       <Modal open={importingRecoveryKey} title="Nhập khóa phục hồi từ máy cũ" okText="Lưu khóa"
         onCancel={() => { setImportingRecoveryKey(false); setEnteredRecoveryKey(""); }}
@@ -450,17 +426,6 @@ export function BackupsPage() {
       </Modal>
     </Card>
   );
-}
-
-function MysqlRestoreFields({ username, password, onUsername, onPassword }: {
-  username: string; password: string; onUsername: (value: string) => void; onPassword: (value: string) => void;
-}) {
-  return <Space direction="vertical" style={{ width: "100%", marginTop: 12 }}>
-    <Input value={username} onChange={event => onUsername(event.target.value)}
-      placeholder="Tài khoản MySQL có quyền CREATE DATABASE" autoComplete="off" />
-    <Input.Password value={password} onChange={event => onPassword(event.target.value)}
-      placeholder="Mật khẩu MySQL" autoComplete="new-password" />
-  </Space>;
 }
 
 function CloudSettingsModal({ initial, onClose, onSaved }: {
