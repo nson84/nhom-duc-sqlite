@@ -126,13 +126,18 @@ public class MonthlyBookController {
         YearMonth selected = parse(month);
         var period = periods.period(year);
         if (!period.started()) throw invalid("Hãy lưu ngày bắt đầu kỳ trước");
+        LocalDate effectiveEnd = period.closed()
+                ? period.periodTo()
+                : (period.endSaved() && period.plannedEnd() != null && period.plannedEnd().isBefore(period.periodTo())
+                        ? period.plannedEnd()
+                        : period.periodTo());
         LocalDate from = selected.atDay(1).isBefore(period.periodFrom()) ? period.periodFrom() : selected.atDay(1);
-        if (from.isAfter(selected.atEndOfMonth()) || (period.closed() && from.isAfter(period.periodTo())))
+        if (from.isAfter(selected.atEndOfMonth()) || (period.closed() && from.isAfter(effectiveEnd)))
             throw invalid("Tháng nằm ngoài kỳ đang chọn");
-        if (!period.closed() && selected.atDay(1).isAfter(period.periodTo()))
+        if (!period.closed() && selected.atDay(1).isAfter(effectiveEnd))
             throw invalid("Tháng nằm ngoài phạm vi làm việc của kỳ đang chọn");
-        LocalDate to = period.periodTo().isBefore(selected.atEndOfMonth())
-                ? period.periodTo() : selected.atEndOfMonth();
+        LocalDate to = effectiveEnd.isBefore(selected.atEndOfMonth())
+                ? effectiveEnd : selected.atEndOfMonth();
         var saved = jdbc.query("SELECT snapshot_json FROM monthly_books WHERE shop_id = ? AND month_start = ? AND period_year = ?",
                 (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(sqlite, selected.atDay(1)), year);
         if (!saved.isEmpty()) return ApiResponse.ok(saved.get(0), null);
@@ -278,7 +283,7 @@ public class MonthlyBookController {
         Snapshot current = get(input.year(), input.month()).data();
         if (current.closed()) throw invalid("Tháng đã có bản chốt sổ");
         if (current.to().isAfter(LocalDate.now())) throw invalid("Chỉ chốt sổ tháng đã kết thúc");
-        if (!shops.isDistribution()) {
+        if (!shops.isDistribution() && !YearMonth.from(current.from()).atEndOfMonth().isAfter(current.to())) {
             Integer closedPayroll = jdbc.queryForObject("SELECT COUNT(*) FROM payroll_periods WHERE period_year = ? AND period_month = ? AND status = 'CLOSED'",
                     Integer.class, current.from().getYear(), current.from().getMonthValue());
             if (closedPayroll == null || closedPayroll == 0)

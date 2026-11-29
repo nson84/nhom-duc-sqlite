@@ -327,13 +327,13 @@ public class AttendanceService {
 				"Thiết lập mức công cho nhân viên #" + employeeId + " từ " + request.effectiveFrom());
 		var workingPeriod = yearEndBalances.selectedWorkingPeriod();
 		jdbc.query(sqlite ? """
-				SELECT p.id, p.period_year, p.period_month
+				SELECT DISTINCT p.id, p.period_year, p.period_month
 				FROM payroll_periods p JOIN shop_month_periods m
 				  ON CAST(strftime('%Y', m.month_start) AS INTEGER) = p.period_year
 				 AND CAST(strftime('%m', m.month_start) AS INTEGER) = p.period_month
 				WHERE m.shop_id = ? AND m.closed_at IS NULL AND p.status = 'OPEN'
 				""" : """
-				SELECT p.id, p.period_year, p.period_month
+				SELECT DISTINCT p.id, p.period_year, p.period_month
 				FROM payroll_periods p JOIN shop_month_periods m
 				  ON YEAR(m.month_start) = p.period_year AND MONTH(m.month_start) = p.period_month
 				WHERE m.shop_id = ? AND m.closed_at IS NULL AND p.status = 'OPEN'
@@ -1260,10 +1260,9 @@ public class AttendanceService {
 		LocalDate end = YearMonth.of(header.year(), header.month()).atEndOfMonth();
 		var workingPeriod = yearEndBalances.selectedWorkingPeriod();
 		if (workingPeriod != null) {
-			if (start.isBefore(workingPeriod.periodFrom())) start = workingPeriod.periodFrom();
-			if (end.isAfter(workingPeriod.periodTo())) end = workingPeriod.periodTo();
-			if (start.isAfter(end)) throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Tháng tiền công nằm ngoài kỳ năm đang làm việc", null);
+			if (end.isBefore(workingPeriod.periodFrom()) || start.isAfter(workingPeriod.periodTo()))
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+						"Tháng tiền công nằm ngoài kỳ năm đang làm việc", null);
 		}
 
 		Map<Long, BigDecimal[]> existingAdjustments = new HashMap<>();
@@ -1483,12 +1482,22 @@ public class AttendanceService {
 		}
 		LocalDate start = LocalDate.of(header.year(), header.month(), 1);
 		LocalDate end = YearMonth.of(header.year(), header.month()).atEndOfMonth();
+		LocalDate unlockStart = start;
+		var ownerPeriod = yearEndBalances.periodAt(end);
+		if (ownerPeriod != null && ownerPeriod.periodFrom().isAfter(unlockStart)) {
+			Boolean priorClosed = jdbc.queryForObject(
+					"SELECT EXISTS(SELECT 1 FROM year_end_balances WHERE shop_id = ? AND period_to >= ? AND period_from < ?)",
+					Boolean.class, shops.currentId(), bindDate(start), bindDate(ownerPeriod.periodFrom()));
+			if (Boolean.TRUE.equals(priorClosed)) {
+				unlockStart = ownerPeriod.periodFrom();
+			}
+		}
 		LocalDateTime now = LocalDateTime.now(clock);
 		long adminId = CurrentAdmin.get().id();
 
 		jdbc.update("""
 				UPDATE attendance_records SET is_locked = 0 WHERE work_date BETWEEN ? AND ?
-				""", bindDate(start), bindDate(end));
+				""", bindDate(unlockStart), bindDate(end));
 		jdbc.update("""
 				UPDATE payroll_periods
 				SET status = 'OPEN', reopened_at = ?, reopened_by_admin_id = ?, reopen_reason = ?
