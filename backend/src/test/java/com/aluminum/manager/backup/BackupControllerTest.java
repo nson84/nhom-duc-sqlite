@@ -19,7 +19,7 @@ class BackupControllerTest {
 
 		BusinessException error = assertThrows(BusinessException.class,
 				() -> controller.verifyCloud(new BackupController.CloudVerifyRequest("backups/example.ndbak",
-						"1234567", null, null)));
+						"1234567")));
 
 		assertEquals(ErrorCode.VALIDATION_ERROR, error.getCode());
 		verifyNoInteractions(cloudBackups);

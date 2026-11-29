@@ -3,28 +3,31 @@ package com.aluminum.manager.backup;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.*;
+
+import com.aluminum.manager.config.SqliteDatabase;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** Explicit opt-in only: a tiny encrypted fixture under a new verification/UUID key, never a business backup. */
 class R2LiveRecoveryIT {
     @TempDir Path directory;
 
-    @Test void configuredR2RoundTripsEncryptedFixtureAndRestoresOnIsolatedMysql() throws Exception {
+    @Test void configuredR2RoundTripsEncryptedFixtureAndRestoresOnIsolatedSqlite() throws Exception {
         String config = System.getenv("ALUMINUM_TEST_R2_CONFIG_FILE");
-        String url = System.getenv("ALUMINUM_TEST_DB_URL");
         assumeTrue(config != null && System.getProperty("os.name").toLowerCase().contains("windows"));
-        assumeTrue(url != null && url.matches("jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/aluminum_backup_test(?:\\?.*)?"));
         Path configPath = Path.of(config);
         byte[] originalConfig = Files.readAllBytes(configPath);
         var cloud = new R2CloudService(new WindowsSecretProtector(), configPath);
         assertTrue(cloud.settings().configured());
         cloud.testConnection();
         String key = "verification/" + UUID.randomUUID() + "/recovery.ndbak";
-        byte[] recoveryKey = new byte[32]; new java.security.SecureRandom().nextBytes(recoveryKey);
+        byte[] recoveryKey = new byte[32];
+        new java.security.SecureRandom().nextBytes(recoveryKey);
         String marker = "R2 thử phục hồi " + UUID.randomUUID();
         String sql = "-- ALUMINUM_MANAGER_BACKUP_V2\nSET FOREIGN_KEY_CHECKS = 0;\nDELETE FROM `app_settings`;\n"
                 + "INSERT INTO `app_settings` (`setting_key`, `setting_value`) VALUES ('r2.live.check', '" + marker + "');\n"
@@ -50,12 +53,13 @@ class R2LiveRecoveryIT {
                 try { Files.write(downloaded, bytes); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
                 return null;
             });
-            var keys = mock(RecoveryKeyService.class); when(keys.key()).thenReturn(recoveryKey);
-            String username = System.getenv("ALUMINUM_TEST_DB_USERNAME");
-            String password = System.getenv("ALUMINUM_TEST_DB_PASSWORD");
-            var prepared = new StagedRestoreService(codec, keys, url, username, password).prepare(downloaded, null, username, password);
-            var restored = new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                    StagedRestoreService.stagingUrl(url, prepared.databaseName()), username, password));
+            var keys = mock(RecoveryKeyService.class);
+            when(keys.key()).thenReturn(recoveryKey);
+            var stagedRestore = new StagedRestoreService(codec, keys);
+            ReflectionTestUtils.setField(stagedRestore, "configuredStagingDir", directory.resolve("staging").toString());
+            var prepared = stagedRestore.prepare(downloaded, null);
+            Path restoredDb = Path.of(prepared.profilePath()).resolveSibling(prepared.databaseName() + ".sqlite");
+            var restored = new JdbcTemplate(SqliteDatabase.at(restoredDb));
             assertEquals(marker, restored.queryForObject("SELECT setting_value FROM app_settings WHERE setting_key='r2.live.check'", String.class));
         } finally {
             // Delete exactly our newly generated test object, never a prefix or an existing backup.

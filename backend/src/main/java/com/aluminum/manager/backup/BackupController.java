@@ -102,16 +102,14 @@ public class BackupController {
 	public ApiResponse<StagedRestoreService.Prepared> prepareCloud(@RequestBody CloudVerifyRequest request) throws IOException {
 		try {
 			var file = cloudBackups.download(request.key());
-			return ApiResponse.ok(stagedRestore.prepare(file, request.recoveryKey(),
-					request.databaseUsername(), request.databasePassword()),
-					"Đã dựng bản sao trên database riêng; dữ liệu đang làm việc không thay đổi");
+			return ApiResponse.ok(stagedRestore.prepare(file, request.recoveryKey()),
+					"Đã dựng bản sao trên cơ sở dữ liệu SQLite riêng; dữ liệu đang làm việc không thay đổi");
 		} catch (IOException | IllegalArgumentException e) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, e.getMessage(), null);
 		}
 	}
 
-	public record CloudVerifyRequest(String key, String recoveryKey,
-			String databaseUsername, String databasePassword) {}
+	public record CloudVerifyRequest(String key, String recoveryKey) {}
 
 	@GetMapping("/cloud")
 	public ApiResponse<R2CloudService.Settings> cloudSettings() {
@@ -148,18 +146,14 @@ public class BackupController {
 	}
 
 	@PostMapping("/{id}/prepare")
-	public ApiResponse<StagedRestoreService.Prepared> prepareLocal(@PathVariable long id,
-			@RequestBody RestoreDatabaseCredentials credentials) throws IOException {
+	public ApiResponse<StagedRestoreService.Prepared> prepareLocal(@PathVariable long id) throws IOException {
 		try {
-			return ApiResponse.ok(stagedRestore.prepare(service.verifiedArchive(id), null,
-					credentials.username(), credentials.password()),
-					"Đã dựng bản sao trên database riêng; dữ liệu đang làm việc không thay đổi");
+			return ApiResponse.ok(stagedRestore.prepare(service.verifiedArchive(id), null),
+					"Đã dựng bản sao trên cơ sở dữ liệu SQLite riêng; dữ liệu đang làm việc không thay đổi");
 		} catch (IOException e) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, e.getMessage(), null);
 		}
 	}
-
-	public record RestoreDatabaseCredentials(String username, String password) {}
 
 	@PostMapping
 	public ApiResponse<BackupLogDto> create() {
