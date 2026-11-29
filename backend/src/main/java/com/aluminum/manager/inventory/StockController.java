@@ -33,14 +33,11 @@ public class StockController {
 
 	private final StockDocumentService service;
 	private final JdbcTemplate jdbc;
-	private final boolean sqlite;
 	private final ShopAccess shops;
-
 
 	public StockController(StockDocumentService service, JdbcTemplate jdbc, ShopAccess shops) {
 		this.service = service;
 		this.jdbc = jdbc;
-		this.sqlite = SqlDialect.isSqlite(jdbc);
 		this.shops = shops;
 	}
 
@@ -52,16 +49,8 @@ public class StockController {
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
 			@RequestParam(required = false) Long categoryId,
 			@RequestParam(required = false) List<Long> customerIds) {
-		StringBuilder sql = new StringBuilder(sqlite ? """
+		StringBuilder sql = new StringBuilder("""
 				SELECT c.name AS category_name, COALESCE(decimal_sum(i.quantity_base), '0') AS quantity_kg
-				FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				JOIN product_categories c ON c.id = i.category_id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED'
-				  AND d.reversal_of_document_id IS NULL
-				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				""" : """
-				SELECT c.name AS category_name, COALESCE(SUM(i.quantity_base), 0) AS quantity_kg
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				JOIN product_categories c ON c.id = i.category_id
@@ -70,8 +59,8 @@ public class StockController {
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				""");
 		List<Object> args = new ArrayList<>();
-		if (from != null) { sql.append(" AND d.document_date >= ?"); args.add(SqlDialect.bindDateTime(sqlite, from.atStartOfDay())); }
-		if (to != null) { sql.append(" AND d.document_date < ?"); args.add(SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay())); }
+		if (from != null) { sql.append(" AND d.document_date >= ?"); args.add(SqlDialect.bindDateTime(from.atStartOfDay())); }
+		if (to != null) { sql.append(" AND d.document_date < ?"); args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())); }
 		if (categoryId != null) { sql.append(" AND i.category_id = ?"); args.add(categoryId); }
 		if (customerIds != null) {
 			if (customerIds.isEmpty()) return ApiResponse.ok(List.of(), null);

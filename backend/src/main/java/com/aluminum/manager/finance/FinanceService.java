@@ -24,7 +24,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -49,7 +48,6 @@ public class FinanceService {
 			"OPERATING_EXPENSE", "MAINTENANCE", "PAYROLL", "OTHER_EXPENSE");
 
 	private final JdbcTemplate jdbc;
-	private final boolean sqlite;
 	private final DocumentSequenceService sequences;
 	private final AuditService audit;
 	private final Clock clock;
@@ -60,7 +58,6 @@ public class FinanceService {
 			JdbcTemplate jdbc, DocumentSequenceService sequences, AuditService audit, Clock clock, ShopAccess shops,
 			YearEndBalanceService yearPeriods) {
 		this.jdbc = jdbc;
-		this.sqlite = SqlDialect.isSqlite(jdbc);
 		this.sequences = sequences;
 		this.audit = audit;
 		this.clock = clock;
@@ -85,8 +82,8 @@ public class FinanceService {
 				  AND ft.transaction_date < ?
 				""" + shops.shopOnly("ft"));
 		List<Object> args = new ArrayList<>();
-		args.add(SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay()));
-		args.add(SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay()));
+		args.add(SqlDialect.bindDateTime(range.from().atStartOfDay()));
+		args.add(SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()));
 
 		if (type != null && !type.isBlank()) {
 			sql.append(" AND ft.transaction_type = ?");
@@ -157,7 +154,7 @@ public class FinanceService {
 				    shop_id, is_internal, monthly_summary)
 				VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL', NULL, 'CONFIRMED', ?, ?, 0, ?)
 				""",
-				code, SqlDialect.bindTimestamp(sqlite, when), type, category, amount, blank(request.description()), blank(request.spentBy()), key,
+				code, SqlDialect.bindDateTime(when), type, category, amount, blank(request.description()), blank(request.spentBy()), key,
 				shops.currentId(), monthly);
 		audit.record(CurrentAdmin.get().id(), "CREATE_FINANCE_" + type, "financial_transactions",
 				String.valueOf(id), code);
@@ -167,12 +164,12 @@ public class FinanceService {
 	@Transactional
 	public TransactionDto updateManualExpense(long id, CreateTransactionRequest request) {
 		long shopId = shops.currentId();
-		jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR SHARE"), Long.class, shopId);
-		var owned = jdbc.queryForList(SqlDialect.lock(sqlite, """
+		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
+		var owned = jdbc.queryForList("""
 				SELECT id FROM financial_transactions WHERE id = ? AND shop_id = ? AND status = 'CONFIRMED'
 				  AND transaction_type = 'EXPENSE' AND reference_type = 'MANUAL'
-				  AND category <> 'PAYROLL' AND is_internal = 0 FOR UPDATE
-				"""), Long.class, id, shopId);
+				  AND category <> 'PAYROLL' AND is_internal = 0
+				""", Long.class, id, shopId);
 		String category = request.category().trim();
 		if (owned.isEmpty() || !"EXPENSE".equals(request.transactionType()) ||
 				!MANUAL_EXPENSE_CATEGORIES.contains(category) || "PAYROLL".equals(category)) {
@@ -196,7 +193,7 @@ public class FinanceService {
 		jdbc.update("""
 				UPDATE financial_transactions SET transaction_date = ?, category = ?, amount = ?,
 				    description = ?, spent_by = ?, monthly_summary = ? WHERE id = ? AND shop_id = ?
-				""", SqlDialect.bindTimestamp(sqlite, when), category, amount, blank(request.description()), blank(request.spentBy()),
+				""", SqlDialect.bindDateTime(when), category, amount, blank(request.description()), blank(request.spentBy()),
 				Boolean.TRUE.equals(request.monthlySummary()), id, shopId);
 		audit.record(CurrentAdmin.get().id(), "EDIT_MANUAL_EXPENSE", "financial_transactions", String.valueOf(id),
 				previous.transactionCode() + ": " + previous.transactionDate() + " / " + previous.amount() + " → " + when + " / " + amount);
@@ -208,18 +205,18 @@ public class FinanceService {
 		if (owner != null) {
 			return Boolean.TRUE.equals(jdbc.queryForObject("""
 					SELECT EXISTS(SELECT 1 FROM monthly_books WHERE shop_id = ? AND period_year = ? AND month_start = ?)
-					""", Boolean.class, shopId, owner.year(), SqlDialect.bindDate(sqlite, date.withDayOfMonth(1))));
+					""", Boolean.class, shopId, owner.year(), SqlDialect.bindDate(date.withDayOfMonth(1))));
 		}
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS(SELECT 1 FROM monthly_books WHERE shop_id = ? AND month_start = ?)
-				""", Boolean.class, shopId, SqlDialect.bindDate(sqlite, date.withDayOfMonth(1))));
+				""", Boolean.class, shopId, SqlDialect.bindDate(date.withDayOfMonth(1))));
 	}
 
 	@Transactional
 	public TransactionDto voidTransaction(long id, String reason) {
 		long shopId = shops.currentId();
-		jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR SHARE"), Long.class, shopId);
-		jdbc.queryForList(SqlDialect.lock(sqlite, "SELECT id FROM financial_transactions WHERE id = ? AND shop_id = ? FOR UPDATE"),
+		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
+		jdbc.queryForList("SELECT id FROM financial_transactions WHERE id = ? AND shop_id = ?",
 				Long.class, id, shopId);
 		TransactionDto tx = getTransaction(id);
 		yearPeriods.requireWorkingDate(tx.transactionDate());
@@ -274,7 +271,7 @@ public class FinanceService {
 		return new TransactionDto(
 				rs.getLong("id"),
 				rs.getString("transaction_code"),
-				SqlDialect.readDateTime(sqlite, rs, "transaction_date"),
+				SqlDialect.readDateTime(rs, "transaction_date"),
 				rs.getString("transaction_type"),
 				rs.getString("category"),
 				rs.getBigDecimal("amount"),
@@ -283,13 +280,13 @@ public class FinanceService {
 				rs.getString("reference_type"),
 				SqlDialect.readNullableLong(rs, "reference_id"),
 				rs.getString("status"),
-				SqlDialect.readDateTime(sqlite, rs, "created_at"),
+				SqlDialect.readDateTime(rs, "created_at"),
 				rs.getBoolean("is_internal"),
 				rs.getString("shop_code"), rs.getBoolean("monthly_summary"));
 	}
 
 	private void assertFactoryYearOpen(LocalDateTime date) {
-		Object day = SqlDialect.bindDate(sqlite, date.toLocalDate());
+		String day = SqlDialect.bindDate(date.toLocalDate());
 		Integer closed = jdbc.queryForObject("""
 				SELECT COUNT(*) FROM factory_year_counts
 				WHERE status = 'CLOSED' AND period_from <= ? AND period_to >= ?
@@ -340,24 +337,18 @@ public class FinanceService {
 	@Transactional(readOnly = true)
 	public ProfitReportDto profitReport(LocalDate from, LocalDate to) {
 		DateRange range = range(from, to);
-		Object start = SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay());
-		Object end = SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay());
+		String start = SqlDialect.bindDateTime(range.from().atStartOfDay());
+		String end = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 
 		BigDecimal revenue = queryMoney("""
-				SELECT COALESCE(SUM(total_amount), 0)
+				SELECT COALESCE(decimal_sum(total_amount), '0')
 				FROM stock_documents
 				WHERE document_type = 'SALE' AND status = 'CONFIRMED' AND is_internal = 0
 				  AND document_date >= ? AND document_date < ?
 				""", start, end);
 
-		BigDecimal cogs = jdbc.queryForObject(shops.apply(sqlite ? """
+		BigDecimal cogs = jdbc.queryForObject(shops.apply("""
 				SELECT CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(decimal_sum(i.cost_total_snapshot), '0') ELSE NULL END
-				FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
-				  AND d.document_date >= ? AND d.document_date < ?
-				""" : """
-				SELECT CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(SUM(i.cost_total_snapshot), 0) ELSE NULL END
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
@@ -369,40 +360,27 @@ public class FinanceService {
 		// Giá vốn chuẩn: dùng snapshot giá chuẩn đã chốt trên từng dòng bán.
 		// Dòng cũ (trước khi có lịch sử giá) không có snapshot nên được tính là chưa đủ dữ liệu,
 		// không lấy giá hôm nay để suy ngược vì sẽ làm sai lệch lãi chuẩn.
-		BigDecimal standardCogsRaw = jdbc.queryForObject(shops.apply(sqlite ? """
+		BigDecimal standardCogsRaw = jdbc.queryForObject(shops.apply("""
 				SELECT COALESCE(decimal_sum(i.standard_cost_total_snapshot), '0')
-				FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
-				  AND d.document_date >= ? AND d.document_date < ?
-				""" : """
-				SELECT COALESCE(SUM(i.standard_cost_total_snapshot), 0)
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
 				  AND d.document_date >= ? AND d.document_date < ?
 				"""), BigDecimal.class, start, end);
 		BigDecimal standardCogs = scaleMoney(standardCogsRaw);
-		Integer missingStandard = jdbc.queryForObject(shops.apply(sqlite ? """
+		Integer missingStandard = jdbc.queryForObject(shops.apply("""
 				SELECT COUNT(*)
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
 				  AND d.document_date >= ? AND d.document_date < ?
 				  AND (i.standard_cost_total_snapshot IS NULL OR decimal_compare(i.standard_cost_total_snapshot, '0') <= 0)
-				""" : """
-				SELECT COUNT(*)
-				FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
-				  AND d.document_date >= ? AND d.document_date < ?
-				  AND (i.standard_cost_total_snapshot IS NULL OR i.standard_cost_total_snapshot <= 0)
 				"""), Integer.class, start, end);
 		boolean standardComplete = missingStandard == null || missingStandard == 0;
 		BigDecimal standardGrossProfit = standardComplete ? revenue.subtract(standardCogs).setScale(MONEY_SCALE, ROUNDING) : null;
 		BigDecimal standardNetProfit = standardGrossProfit == null ? null : standardGrossProfit.subtract(
 				queryMoney("""
-						SELECT COALESCE(SUM(amount), 0)
+						SELECT COALESCE(decimal_sum(amount), '0')
 						FROM financial_transactions
 						WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED'
 						  AND category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'PAYROLL', 'OTHER_EXPENSE')
@@ -411,7 +389,7 @@ public class FinanceService {
 		BigDecimal priceVariance = cogs == null || !standardComplete ? null : cogs.subtract(standardCogs).setScale(MONEY_SCALE, ROUNDING);
 
 		BigDecimal operatingExpenses = queryMoney("""
-				SELECT COALESCE(SUM(amount), 0)
+				SELECT COALESCE(decimal_sum(amount), '0')
 				FROM financial_transactions
 				WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED'
 				  AND category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'PAYROLL', 'OTHER_EXPENSE')
@@ -421,7 +399,7 @@ public class FinanceService {
 		BigDecimal netProfit = grossProfit == null ? null : grossProfit.subtract(operatingExpenses).setScale(MONEY_SCALE, ROUNDING);
 
 		BigDecimal cashCollected = queryMoney("""
-				SELECT COALESCE(SUM(p.amount), 0)
+				SELECT COALESCE(decimal_sum(p.amount), '0')
 				FROM sales_payments p
 				JOIN stock_documents d ON d.id = p.document_id
 				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
@@ -432,7 +410,7 @@ public class FinanceService {
 				.setScale(MONEY_SCALE, ROUNDING);
 
 		BigDecimal purchaseStockValue = queryMoney("""
-				SELECT COALESCE(SUM(total_amount), 0)
+				SELECT COALESCE(decimal_sum(total_amount), '0')
 				FROM stock_documents
 				WHERE document_type = 'PURCHASE' AND status = 'CONFIRMED'
 				  AND document_date >= ? AND document_date < ?
@@ -445,29 +423,22 @@ public class FinanceService {
 			daily.put(d, new DailyAccumulator());
 		}
 
-		jdbc.query(shops.apply(sqlite ? """
+		jdbc.query(shops.apply("""
 				SELECT DATE(document_date) AS day, COUNT(*) AS cnt,
 				       COALESCE(decimal_sum(CASE WHEN is_internal = 0 THEN total_amount ELSE '0' END), '0') AS rev
 				FROM stock_documents
 				WHERE document_type = 'SALE' AND status = 'CONFIRMED'
 				  AND document_date >= ? AND document_date < ?
 				GROUP BY DATE(document_date)
-				""" : """
-				SELECT DATE(document_date) AS day, COUNT(*) AS cnt,
-				       COALESCE(SUM(CASE WHEN is_internal = 0 THEN total_amount ELSE 0 END), 0) AS rev
-				FROM stock_documents
-				WHERE document_type = 'SALE' AND status = 'CONFIRMED'
-				  AND document_date >= ? AND document_date < ?
-				GROUP BY DATE(document_date)
 				"""), rs -> {
-			DailyAccumulator acc = daily.get(SqlDialect.readDate(sqlite, rs, "day"));
+			DailyAccumulator acc = daily.get(SqlDialect.readDate(rs, "day"));
 			if (acc != null) {
 				acc.saleCount = rs.getInt("cnt");
 				acc.revenue = scaleMoney(rs.getBigDecimal("rev"));
 			}
 		}, start, end);
 
-		jdbc.query(shops.apply(sqlite ? """
+		jdbc.query(shops.apply("""
 				SELECT DATE(d.document_date) AS day,
 				       CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(decimal_sum(i.cost_total_snapshot), '0') ELSE NULL END AS cogs,
 				       COALESCE(decimal_sum(i.standard_cost_total_snapshot), '0') AS standard_cogs,
@@ -477,60 +448,37 @@ public class FinanceService {
 				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
 				  AND d.document_date >= ? AND d.document_date < ?
 				GROUP BY DATE(d.document_date)
-				""" : """
-				SELECT DATE(d.document_date) AS day, CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(SUM(i.cost_total_snapshot), 0) ELSE NULL END AS cogs,
-				       COALESCE(SUM(i.standard_cost_total_snapshot), 0) AS standard_cogs,
-				       SUM(CASE WHEN i.standard_cost_total_snapshot IS NULL OR i.standard_cost_total_snapshot <= 0 THEN 1 ELSE 0 END) AS missing_standard
-				FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
-				  AND d.document_date >= ? AND d.document_date < ?
-				GROUP BY DATE(d.document_date)
 				"""), rs -> {
-			DailyAccumulator acc = daily.get(SqlDialect.readDate(sqlite, rs, "day"));
+			DailyAccumulator acc = daily.get(SqlDialect.readDate(rs, "day"));
 			if (acc != null) {
 				acc.cogs = rs.getBigDecimal("cogs");
 				acc.standardCogs = rs.getInt("missing_standard") > 0 ? null : scaleMoney(rs.getBigDecimal("standard_cogs"));
 			}
 		}, start, end);
 
-		jdbc.query(shops.apply(sqlite ? """
+		jdbc.query(shops.apply("""
 				SELECT DATE(d.document_date) AS day, COALESCE(decimal_sum(p.amount), '0') AS cash
 				FROM sales_payments p
 				JOIN stock_documents d ON d.id = p.document_id
 				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
 				  AND d.document_date >= ? AND d.document_date < ?
 				GROUP BY DATE(d.document_date)
-				""" : """
-				SELECT DATE(d.document_date) AS day, COALESCE(SUM(p.amount), 0) AS cash
-				FROM sales_payments p
-				JOIN stock_documents d ON d.id = p.document_id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
-				  AND d.document_date >= ? AND d.document_date < ?
-				GROUP BY DATE(d.document_date)
 				"""), rs -> {
-			DailyAccumulator acc = daily.get(SqlDialect.readDate(sqlite, rs, "day"));
+			DailyAccumulator acc = daily.get(SqlDialect.readDate(rs, "day"));
 			if (acc != null) {
 				acc.cash = scaleMoney(rs.getBigDecimal("cash"));
 			}
 		}, start, end);
 
-		jdbc.query(shops.apply(sqlite ? """
+		jdbc.query(shops.apply("""
 				SELECT DATE(transaction_date) AS day, COALESCE(decimal_sum(amount), '0') AS exp
 				FROM financial_transactions
 				WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED' AND monthly_summary = 0
 				  AND category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'PAYROLL', 'OTHER_EXPENSE')
 				  AND transaction_date >= ? AND transaction_date < ?
 				GROUP BY DATE(transaction_date)
-				""" : """
-				SELECT DATE(transaction_date) AS day, COALESCE(SUM(amount), 0) AS exp
-				FROM financial_transactions
-				WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED' AND monthly_summary = 0
-				  AND category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'PAYROLL', 'OTHER_EXPENSE')
-				  AND transaction_date >= ? AND transaction_date < ?
-				GROUP BY DATE(transaction_date)
 				"""), rs -> {
-			DailyAccumulator acc = daily.get(SqlDialect.readDate(sqlite, rs, "day"));
+			DailyAccumulator acc = daily.get(SqlDialect.readDate(rs, "day"));
 			if (acc != null) {
 				acc.expense = scaleMoney(rs.getBigDecimal("exp"));
 			}
@@ -582,9 +530,9 @@ public class FinanceService {
 	@Transactional(readOnly = true)
 	public List<FinanceDtos.InvoiceGrossMarginDto> invoiceGrossMargins(LocalDate from, LocalDate to) {
 		DateRange period = range(from, to);
-		Object start = SqlDialect.bindTimestamp(sqlite, period.from().atStartOfDay());
-		Object end = SqlDialect.bindTimestamp(sqlite, period.to().plusDays(1).atStartOfDay());
-		String sql = shops.apply(sqlite ? """
+		String start = SqlDialect.bindDateTime(period.from().atStartOfDay());
+		String end = SqlDialect.bindDateTime(period.to().plusDays(1).atStartOfDay());
+		String sql = shops.apply("""
 				SELECT d.id, d.document_code, DATE(d.document_date) AS sale_day, d.is_internal,
 				       COALESCE(d.counterparty_name, 'Khách chưa gắn') AS customer_name,
 				       d.total_amount AS revenue,
@@ -617,39 +565,10 @@ public class FinanceService {
 				GROUP BY d.id, d.document_code, DATE(d.document_date),
 				         d.counterparty_name, d.total_amount, d.is_internal
 				ORDER BY sale_day DESC, d.id DESC
-				""" : """
-				SELECT d.id, d.document_code, DATE(d.document_date) AS sale_day, d.is_internal,
-				       COALESCE(d.counterparty_name, 'Khách chưa gắn') AS customer_name,
-				       d.total_amount AS revenue,
-				       SUM(i.quantity_base * COALESCE(
-				           i.entered_cost_per_kg,
-				           NULLIF(i.factory_reference_cost_per_kg, 0),
-				           NULLIF(i.standard_cost_per_base_snapshot, 0),
-				           NULLIF((SELECT cpp.price_per_base FROM category_purchase_prices cpp
-				            WHERE cpp.category_id = i.category_id
-				              AND cpp.effective_from <= DATE(d.document_date)
-				            ORDER BY cpp.effective_from DESC, cpp.id DESC LIMIT 1), 0)
-				       )) AS reference_cost,
-				       SUM(CASE WHEN COALESCE(
-				           i.entered_cost_per_kg, NULLIF(i.factory_reference_cost_per_kg, 0), NULLIF(i.standard_cost_per_base_snapshot, 0),
-				           NULLIF((SELECT cpp.price_per_base FROM category_purchase_prices cpp
-				            WHERE cpp.category_id = i.category_id
-				              AND cpp.effective_from <= DATE(d.document_date)
-				            ORDER BY cpp.effective_from DESC, cpp.id DESC LIMIT 1), 0)
-				       ) IS NULL THEN 1 ELSE 0 END) AS missing_cost
-				FROM stock_documents d
-				JOIN stock_document_items i ON i.document_id = d.id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED'
-				  AND d.reversal_of_document_id IS NULL
-				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				  AND d.document_date >= ? AND d.document_date < ?
-				GROUP BY d.id, d.document_code, DATE(d.document_date),
-				         d.counterparty_name, d.total_amount, d.is_internal
-				ORDER BY sale_day DESC, d.id DESC
 				""");
 		return jdbc.query(sql, (rs, index) -> invoiceMargin(
 				rs.getLong("id"), rs.getString("document_code"),
-				SqlDialect.readDate(sqlite, rs, "sale_day"), rs.getString("customer_name"),
+				SqlDialect.readDate(rs, "sale_day"), rs.getString("customer_name"),
 				rs.getBigDecimal("revenue"), rs.getBigDecimal("reference_cost"),
 				rs.getInt("missing_cost"), rs.getBoolean("is_internal")), start, end);
 	}
@@ -683,39 +602,33 @@ public class FinanceService {
 				gross = gross.add(invoice.estimatedGrossProfit());
 			}
 			BigDecimal operating = queryMoney("""
-					SELECT COALESCE(SUM(amount), 0) FROM financial_transactions
+					SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
 					WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED' AND is_internal = 0
 					  AND category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'OTHER_EXPENSE')
 					  AND transaction_date >= ? AND transaction_date < ?
-					""", SqlDialect.bindTimestamp(sqlite, start.atStartOfDay()), SqlDialect.bindTimestamp(sqlite, end.atStartOfDay()));
+					""", SqlDialect.bindDateTime(start.atStartOfDay()), SqlDialect.bindDateTime(end.atStartOfDay()));
 			BigDecimal payroll = queryMoney("""
-					SELECT COALESCE(SUM(amount), 0) FROM financial_transactions
+					SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
 					WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED' AND is_internal = 0
 					  AND category = 'PAYROLL' AND reference_type = 'MANUAL'
 					  AND transaction_date >= ? AND transaction_date < ?
-					""", SqlDialect.bindTimestamp(sqlite, start.atStartOfDay()), SqlDialect.bindTimestamp(sqlite, end.atStartOfDay()));
+					""", SqlDialect.bindDateTime(start.atStartOfDay()), SqlDialect.bindDateTime(end.atStartOfDay()));
 			if (!shops.isDistribution()) {
 				if (last.isBefore(end)) {
-					payroll = payroll.add(queryMoney(sqlite ? """
+					payroll = payroll.add(queryMoney("""
 							SELECT COALESCE(decimal_sum(decimal_subtract(decimal_max(decimal_subtract(decimal_add(decimal_add(decimal_add(pd.base_pay, pd.overtime_pay), pd.bonus_pay),
 							       pd.allowances), pd.deductions), '0'), pd.holiday_bonus_pay)), '0')
-							FROM payroll_details pd JOIN payroll_periods pp ON pp.id = pd.payroll_period_id
-							JOIN employees e ON e.id = pd.employee_id
-							WHERE e.shop_id = ? AND pp.period_year = ? AND pp.period_month = ?
-							""" : """
-							SELECT COALESCE(SUM(GREATEST(pd.base_pay + pd.overtime_pay + pd.bonus_pay
-							       + pd.allowances - pd.deductions, 0) - pd.holiday_bonus_pay), 0)
 							FROM payroll_details pd JOIN payroll_periods pp ON pp.id = pd.payroll_period_id
 							JOIN employees e ON e.id = pd.employee_id
 							WHERE e.shop_id = ? AND pp.period_year = ? AND pp.period_month = ?
 							""", shops.currentId(), month.getYear(), month.getMonthValue()));
 				}
 				payroll = payroll.add(queryMoney("""
-						SELECT COALESCE(SUM(h.bonus_amount), 0)
+						SELECT COALESCE(decimal_sum(h.bonus_amount), '0')
 						FROM holiday_employee_bonuses b JOIN holidays h ON h.id = b.holiday_id
 						JOIN employees e ON e.id = b.employee_id
 						WHERE e.shop_id = ? AND h.holiday_date >= ? AND h.holiday_date < ?
-						""", shops.currentId(), SqlDialect.bindDate(sqlite, start), SqlDialect.bindDate(sqlite, end)));
+						""", shops.currentId(), SqlDialect.bindDate(start), SqlDialect.bindDate(end)));
 			}
 			result.add(new MonthlyMargin(month.toString(), gross, operating, payroll,
 					gross == null ? null : gross.subtract(operating).subtract(payroll)));
@@ -738,10 +651,10 @@ public class FinanceService {
 	public List<ProductSalesRowDto> salesByProduct(
 			LocalDate from, LocalDate to, Long productId, Long categoryId) {
 		DateRange range = range(from, to);
-		Object start = SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay());
-		Object end = SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay());
+		String start = SqlDialect.bindDateTime(range.from().atStartOfDay());
+		String end = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 
-		StringBuilder sql = new StringBuilder(sqlite ? """
+		StringBuilder sql = new StringBuilder("""
 				SELECT p.id AS product_id, p.product_code, p.name AS product_name,
 				       c.name AS category_name, p.base_unit_name,
 				       COALESCE(decimal_sum(i.quantity_base), '0') AS qty_sold,
@@ -749,20 +662,6 @@ public class FinanceService {
 				       CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(decimal_sum(i.cost_total_snapshot), '0') ELSE NULL END AS cogs,
 				       COALESCE(decimal_sum(i.standard_cost_total_snapshot), '0') AS standard_cogs,
 				       SUM(CASE WHEN i.standard_cost_total_snapshot IS NULL OR decimal_compare(i.standard_cost_total_snapshot, '0') <= 0 THEN 1 ELSE 0 END) AS missing_standard
-				FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				JOIN products p ON p.id = i.product_id
-				JOIN product_categories c ON c.id = i.category_id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
-				  AND d.document_date >= ? AND d.document_date < ?
-				""" : """
-				SELECT p.id AS product_id, p.product_code, p.name AS product_name,
-				       c.name AS category_name, p.base_unit_name,
-				       COALESCE(SUM(i.quantity_base), 0) AS qty_sold,
-				       COALESCE(SUM(i.line_total), 0) AS revenue,
-				       CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(SUM(i.cost_total_snapshot), 0) ELSE NULL END AS cogs,
-				       COALESCE(SUM(i.standard_cost_total_snapshot), 0) AS standard_cogs,
-				       SUM(CASE WHEN i.standard_cost_total_snapshot IS NULL OR i.standard_cost_total_snapshot <= 0 THEN 1 ELSE 0 END) AS missing_standard
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				JOIN products p ON p.id = i.product_id
@@ -782,12 +681,9 @@ public class FinanceService {
 			args.add(categoryId);
 		}
 		sql.append(shops.scope("d"));
-		sql.append(sqlite ? """
+		sql.append("""
 				 GROUP BY p.id, p.product_code, p.name, c.name, p.base_unit_name
 				 ORDER BY revenue COLLATE decimal_text DESC, p.product_code ASC
-				""" : """
-				 GROUP BY p.id, p.product_code, p.name, c.name, p.base_unit_name
-				 ORDER BY revenue DESC, p.product_code ASC
 				""");
 		return jdbc.query(shops.apply(sql.toString()), (rs, i) -> {
 			BigDecimal rev = scaleMoney(rs.getBigDecimal("revenue"));
@@ -821,31 +717,16 @@ public class FinanceService {
 	@Transactional(readOnly = true)
 	public List<PurchasePriceVarianceRowDto> purchasePriceVariance(LocalDate from, LocalDate to, Long categoryId) {
 		DateRange range = range(from, to);
-		Object start = SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay());
-		Object end = SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay());
+		String start = SqlDialect.bindDateTime(range.from().atStartOfDay());
+		String end = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 
-		StringBuilder sql = new StringBuilder(sqlite ? """
+		StringBuilder sql = new StringBuilder("""
 				SELECT p.id AS product_id, p.product_code, p.name AS product_name,
 				       c.name AS category_name, p.base_unit_name,
 				       pp.effective_from AS standard_from,
 				       i.standard_cost_per_base_snapshot AS standard_price,
 				       COALESCE(decimal_sum(i.quantity_base), '0') AS actual_qty,
 				       COALESCE(decimal_sum(i.cost_total_snapshot), '0') AS actual_value
-				FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				JOIN products p ON p.id = i.product_id
-				JOIN product_categories c ON c.id = i.category_id
-				LEFT JOIN category_purchase_prices pp ON pp.id = i.purchase_price_id
-				WHERE d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
-				  AND d.document_date >= ? AND d.document_date < ?
-				  AND i.standard_cost_per_base_snapshot IS NOT NULL
-				""" : """
-				SELECT p.id AS product_id, p.product_code, p.name AS product_name,
-				       c.name AS category_name, p.base_unit_name,
-				       pp.effective_from AS standard_from,
-				       i.standard_cost_per_base_snapshot AS standard_price,
-				       COALESCE(SUM(i.quantity_base), 0) AS actual_qty,
-				       COALESCE(SUM(i.cost_total_snapshot), 0) AS actual_value
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				JOIN products p ON p.id = i.product_id
@@ -880,7 +761,7 @@ public class FinanceService {
 			BigDecimal percent = standardValue.signum() == 0
 					? null
 					: variance.multiply(BigDecimal.valueOf(100)).divide(standardValue, 2, ROUNDING);
-			LocalDate standardFrom = SqlDialect.readDate(sqlite, rs, "standard_from");
+			LocalDate standardFrom = SqlDialect.readDate(rs, "standard_from");
 			return new PurchasePriceVarianceRowDto(
 					rs.getLong("product_id"),
 					rs.getString("product_code"),
@@ -900,11 +781,11 @@ public class FinanceService {
 	@Transactional(readOnly = true)
 	public List<InventoryReportRowDto> inventoryReport(LocalDate from, LocalDate to, Long categoryId) {
 		DateRange range = range(from, to);
-		Object start = SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay());
-		Object end = SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay());
+		String start = SqlDialect.bindDateTime(range.from().atStartOfDay());
+		String end = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 		if (shops.isDistribution()) return distributionInventoryReport(start, end, categoryId);
 
-		StringBuilder sql = new StringBuilder(sqlite ? """
+		StringBuilder sql = new StringBuilder("""
 				SELECT p.id AS product_id, p.product_code, p.name AS product_name,
 				       c.name AS category_name, p.base_unit_name,
 				       b.quantity_base AS current_qty, b.average_cost_per_base AS avg_cost,
@@ -919,25 +800,6 @@ public class FinanceService {
 				                 WHERE m.product_id = b.product_id AND m.category_id = b.category_id
 				                 AND m.movement_at >= ? AND m.movement_at < ?
 				                   AND decimal_compare(m.quantity_delta_base, '0') < 0), '0') AS out_qty
-				FROM products p
-				JOIN stock_balances b ON b.product_id = p.id
-				JOIN product_categories c ON c.id = b.category_id
-				WHERE 1 = 1
-				""" : """
-				SELECT p.id AS product_id, p.product_code, p.name AS product_name,
-				       c.name AS category_name, p.base_unit_name,
-				       b.quantity_base AS current_qty, b.average_cost_per_base AS avg_cost,
-				       COALESCE((SELECT SUM(m.quantity_delta_base) FROM stock_movements m
-				                 WHERE m.product_id = b.product_id AND m.category_id = b.category_id
-				                 AND m.movement_at < ?), 0) AS opening_qty,
-				       COALESCE((SELECT SUM(m.quantity_delta_base) FROM stock_movements m
-				                 WHERE m.product_id = b.product_id AND m.category_id = b.category_id
-				                 AND m.movement_at >= ? AND m.movement_at < ?
-				                   AND m.quantity_delta_base > 0), 0) AS in_qty,
-				       COALESCE((SELECT SUM(-m.quantity_delta_base) FROM stock_movements m
-				                 WHERE m.product_id = b.product_id AND m.category_id = b.category_id
-				                 AND m.movement_at >= ? AND m.movement_at < ?
-				                   AND m.quantity_delta_base < 0), 0) AS out_qty
 				FROM products p
 				JOIN stock_balances b ON b.product_id = p.id
 				JOIN product_categories c ON c.id = b.category_id
@@ -977,105 +839,57 @@ public class FinanceService {
 		}, args.toArray());
 	}
 
-	private List<InventoryReportRowDto> distributionInventoryReport(Object start, Object end, Long categoryId) {
-		if (sqlite) {
-			long shopId = shops.currentId();
-			return jdbc.query("""
-					SELECT p.id, m.category_id, p.product_code, p.name, c.name AS category_name, p.base_unit_name,
-					       COALESCE(decimal_sum(CASE WHEN m.movement_at < ? THEN m.quantity_delta_base ELSE '0' END), '0') AS opening_qty,
-					       COALESCE(decimal_sum(CASE WHEN m.movement_at >= ? AND decimal_compare(m.quantity_delta_base, '0') > 0 THEN m.quantity_delta_base ELSE '0' END), '0') AS in_qty,
-					       COALESCE(decimal_sum(CASE WHEN m.movement_at >= ? AND decimal_compare(m.quantity_delta_base, '0') < 0 THEN decimal_subtract('0', m.quantity_delta_base) ELSE '0' END), '0') AS out_qty,
-					       COALESCE(decimal_sum(m.quantity_delta_base), '0') AS closing_qty
-					FROM stock_movements m JOIN products p ON p.id = m.product_id
-					JOIN product_categories c ON c.id = m.category_id
-					WHERE p.shop_id = ? AND m.movement_at < ?
-					  AND (? IS NULL OR m.category_id = ?)
-					GROUP BY p.id, m.category_id, p.product_code, p.name, c.name, p.base_unit_name
-					ORDER BY p.product_code, c.name
-					""", (rs, i) -> {
-				long productId = rs.getLong("id");
-				long catId = rs.getLong("category_id");
-				BigDecimal quantity = rs.getBigDecimal("closing_qty");
-				BigDecimal value;
-				if (quantity.signum() == 0) {
-					value = BigDecimal.ZERO;
-				} else if (quantity.signum() > 0) {
-					var layers = jdbc.query("""
-							SELECT i.quantity_base, i.line_total
-							FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-							WHERE d.shop_id = ? AND i.product_id = ? AND i.category_id = ?
-							  AND d.document_type = 'PURCHASE' AND decimal_compare(i.quantity_base, '0') > 0
-							  AND d.confirmed_at IS NOT NULL AND d.document_date < ?
-							  AND NOT EXISTS (SELECT 1 FROM stock_documents r
-							      WHERE r.reversal_of_document_id = d.id AND r.document_date < ?)
-							ORDER BY d.document_date DESC, d.id DESC, i.id DESC
-							""", (lrs, j) -> new BigDecimal[]{lrs.getBigDecimal(1), lrs.getBigDecimal(2)},
-							shopId, productId, catId, end, end);
-					BigDecimal remaining = quantity;
-					BigDecimal sum = BigDecimal.ZERO;
-					for (var layer : layers) {
-						BigDecimal allocated = remaining.min(layer[0]);
-						sum = sum.add(allocated.multiply(layer[1]).divide(layer[0], 12, ROUNDING));
-						remaining = remaining.subtract(allocated);
-						if (remaining.signum() == 0) break;
-					}
-					value = remaining.signum() == 0 ? sum : null;
-				} else {
-					value = null;
-				}
-				BigDecimal cost = value == null ? null : quantity.signum() == 0 ? BigDecimal.ZERO : value.divide(quantity, 6, ROUNDING);
-				return new InventoryReportRowDto(productId, rs.getString("product_code"), rs.getString("name"),
-						rs.getString("category_name"), rs.getString("base_unit_name"), rs.getBigDecimal("opening_qty"),
-						rs.getBigDecimal("in_qty"), rs.getBigDecimal("out_qty"), quantity, cost,
-						value == null ? null : value.setScale(MONEY_SCALE, ROUNDING));
-			}, start, start, start, shopId, end, categoryId, categoryId);
-		}
+	private List<InventoryReportRowDto> distributionInventoryReport(String start, String end, Long categoryId) {
+		long shopId = shops.currentId();
 		return jdbc.query("""
-				WITH balances AS (
-				    SELECT m.product_id, m.category_id,
-				           SUM(CASE WHEN m.movement_at < ? THEN m.quantity_delta_base ELSE 0 END) AS opening_qty,
-				           SUM(CASE WHEN m.movement_at >= ? AND m.quantity_delta_base > 0 THEN m.quantity_delta_base ELSE 0 END) AS in_qty,
-				           SUM(CASE WHEN m.movement_at >= ? AND m.quantity_delta_base < 0 THEN -m.quantity_delta_base ELSE 0 END) AS out_qty,
-				           SUM(m.quantity_delta_base) AS closing_qty
-				    FROM stock_movements m JOIN products p ON p.id = m.product_id
-				    WHERE p.shop_id = ? AND m.movement_at < ?
-				      AND (? IS NULL OR m.category_id = ?)
-				    GROUP BY m.product_id, m.category_id
-				), receipts AS (
-				    SELECT i.product_id, i.category_id, i.quantity_base AS qty, i.line_total AS value,
-				           SUM(i.quantity_base) OVER (PARTITION BY i.product_id, i.category_id
-				               ORDER BY d.document_date DESC, d.id DESC, i.id DESC ROWS UNBOUNDED PRECEDING)
-				               - i.quantity_base AS prior_qty
-				    FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-				    JOIN balances b ON b.product_id = i.product_id AND b.category_id = i.category_id AND b.closing_qty > 0
-				    WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND i.quantity_base > 0
-				      AND d.confirmed_at IS NOT NULL AND d.document_date < ?
-				      AND NOT EXISTS (SELECT 1 FROM stock_documents r
-				          WHERE r.reversal_of_document_id = d.id AND r.document_date < ?)
-				), values_at_end AS (
-				    SELECT b.product_id, b.category_id, SUM(r.qty) AS sourced,
-				           SUM(LEAST(r.qty, b.closing_qty - r.prior_qty) * r.value / r.qty) AS inventory_value
-				    FROM balances b JOIN receipts r ON r.product_id = b.product_id AND r.category_id = b.category_id
-				      AND r.prior_qty < b.closing_qty
-				    GROUP BY b.product_id, b.category_id
-				)
-				SELECT p.id, p.product_code, p.name, c.name AS category_name, p.base_unit_name,
-				       b.opening_qty, b.in_qty, b.out_qty, b.closing_qty,
-				       CASE WHEN b.closing_qty = 0 THEN 0
-				            WHEN b.closing_qty > 0 AND v.sourced >= b.closing_qty THEN v.inventory_value END AS inventory_value
-				FROM balances b JOIN products p ON p.id = b.product_id
-				JOIN product_categories c ON c.id = b.category_id
-				LEFT JOIN values_at_end v ON v.product_id = b.product_id AND v.category_id = b.category_id
+				SELECT p.id, m.category_id, p.product_code, p.name, c.name AS category_name, p.base_unit_name,
+				       COALESCE(decimal_sum(CASE WHEN m.movement_at < ? THEN m.quantity_delta_base ELSE '0' END), '0') AS opening_qty,
+				       COALESCE(decimal_sum(CASE WHEN m.movement_at >= ? AND decimal_compare(m.quantity_delta_base, '0') > 0 THEN m.quantity_delta_base ELSE '0' END), '0') AS in_qty,
+				       COALESCE(decimal_sum(CASE WHEN m.movement_at >= ? AND decimal_compare(m.quantity_delta_base, '0') < 0 THEN decimal_subtract('0', m.quantity_delta_base) ELSE '0' END), '0') AS out_qty,
+				       COALESCE(decimal_sum(m.quantity_delta_base), '0') AS closing_qty
+				FROM stock_movements m JOIN products p ON p.id = m.product_id
+				JOIN product_categories c ON c.id = m.category_id
+				WHERE p.shop_id = ? AND m.movement_at < ?
+				  AND (? IS NULL OR m.category_id = ?)
+				GROUP BY p.id, m.category_id, p.product_code, p.name, c.name, p.base_unit_name
 				ORDER BY p.product_code, c.name
 				""", (rs, i) -> {
+			long productId = rs.getLong("id");
+			long catId = rs.getLong("category_id");
 			BigDecimal quantity = rs.getBigDecimal("closing_qty");
-			BigDecimal value = rs.getBigDecimal("inventory_value");
+			BigDecimal value;
+			if (quantity.signum() == 0) {
+				value = BigDecimal.ZERO;
+			} else if (quantity.signum() > 0) {
+				var layers = jdbc.query("""
+						SELECT i.quantity_base, i.line_total
+						FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
+						WHERE d.shop_id = ? AND i.product_id = ? AND i.category_id = ?
+						  AND d.document_type = 'PURCHASE' AND decimal_compare(i.quantity_base, '0') > 0
+						  AND d.confirmed_at IS NOT NULL AND d.document_date < ?
+						  AND NOT EXISTS (SELECT 1 FROM stock_documents r
+						      WHERE r.reversal_of_document_id = d.id AND r.document_date < ?)
+						ORDER BY d.document_date DESC, d.id DESC, i.id DESC
+						""", (lrs, j) -> new BigDecimal[]{lrs.getBigDecimal(1), lrs.getBigDecimal(2)},
+						shopId, productId, catId, end, end);
+				BigDecimal remaining = quantity;
+				BigDecimal sum = BigDecimal.ZERO;
+				for (var layer : layers) {
+					BigDecimal allocated = remaining.min(layer[0]);
+					sum = sum.add(allocated.multiply(layer[1]).divide(layer[0], 12, ROUNDING));
+					remaining = remaining.subtract(allocated);
+					if (remaining.signum() == 0) break;
+				}
+				value = remaining.signum() == 0 ? sum : null;
+			} else {
+				value = null;
+			}
 			BigDecimal cost = value == null ? null : quantity.signum() == 0 ? BigDecimal.ZERO : value.divide(quantity, 6, ROUNDING);
-			return new InventoryReportRowDto(rs.getLong("id"), rs.getString("product_code"), rs.getString("name"),
+			return new InventoryReportRowDto(productId, rs.getString("product_code"), rs.getString("name"),
 					rs.getString("category_name"), rs.getString("base_unit_name"), rs.getBigDecimal("opening_qty"),
 					rs.getBigDecimal("in_qty"), rs.getBigDecimal("out_qty"), quantity, cost,
 					value == null ? null : value.setScale(MONEY_SCALE, ROUNDING));
-		}, start, start, start, shops.currentId(), end, categoryId, categoryId, shops.currentId(), end, end);
+		}, start, start, start, shopId, end, categoryId, categoryId);
 	}
 
 	@Transactional(readOnly = true)
@@ -1088,7 +902,7 @@ public class FinanceService {
 		if (!ShopScope.all() && shops.isDistribution()) {
 			return List.of();
 		}
-		StringBuilder sql = new StringBuilder(sqlite ? """
+		StringBuilder sql = new StringBuilder("""
 				SELECT pp.id, pp.period_year, pp.period_month, pp.status,
 				       COUNT(pd.id) AS emp_count,
 				       COALESCE(decimal_sum(pd.credited_days), '0') AS total_days,
@@ -1103,30 +917,15 @@ public class FinanceService {
 				FROM payroll_periods pp
 				LEFT JOIN payroll_details pd ON pd.payroll_period_id = pp.id
 				WHERE 1 = 1
-				""" : """
-				SELECT pp.id, pp.period_year, pp.period_month, pp.status,
-				       COUNT(pd.id) AS emp_count,
-				       COALESCE(SUM(pd.credited_days), 0) AS total_days,
-				       COALESCE(SUM(pd.base_pay), 0) AS base_pay,
-				       COALESCE(SUM(pd.overtime_pay), 0) AS ot_pay,
-				       COALESCE(SUM(pd.allowances), 0) AS allowances,
-				       COALESCE(SUM(pd.deductions), 0) AS deductions,
-				       COALESCE(SUM(pd.total_pay), 0) AS total_pay,
-				       COALESCE((SELECT SUM(ft.amount) FROM financial_transactions ft
-				                 WHERE ft.reference_type = 'PAYROLL_PERIOD' AND ft.reference_id = pp.id
-				                   AND ft.category = 'PAYROLL' AND ft.status = 'CONFIRMED'), 0) AS paid_amount
-				FROM payroll_periods pp
-				LEFT JOIN payroll_details pd ON pd.payroll_period_id = pp.id
-				WHERE 1 = 1
 				""");
 		List<Object> args = new ArrayList<>();
 		if (from != null && to != null) {
 			DateRange range = range(from, to);
-			String monthEnd = SqlDialect.monthEndExpr(sqlite, "pp.period_year", "pp.period_month");
+			String monthEnd = SqlDialect.monthEndExpr("pp.period_year", "pp.period_month");
 			sql.append(" AND ").append(monthEnd).append(" >= ?")
 				.append(" AND ").append(monthEnd).append(" <= ?");
-			args.add(SqlDialect.bindDate(sqlite, range.from()));
-			args.add(SqlDialect.bindDate(sqlite, range.to()));
+			args.add(SqlDialect.bindDate(range.from()));
+			args.add(SqlDialect.bindDate(range.to()));
 		} else if (year != null) {
 			sql.append(" AND pp.period_year = ?");
 			args.add(year);
@@ -1318,28 +1117,28 @@ public class FinanceService {
 
 	private BigDecimal sumDocumentPayments(String type, String category, DateRange range) {
 		return queryMoney("""
-				SELECT COALESCE(SUM(ft.amount), 0)
+				SELECT COALESCE(decimal_sum(ft.amount), '0')
 				FROM financial_transactions ft
 				JOIN stock_documents d ON d.id = ft.reference_id AND ft.reference_type = 'STOCK_DOCUMENT'
 				WHERE ft.transaction_type = ? AND ft.category = ? AND ft.status = 'CONFIRMED'
 				  AND d.status = 'CONFIRMED' AND d.is_internal = 0
 				  AND ft.transaction_date >= ? AND ft.transaction_date < ?
 				""", type, category,
-				SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay()),
-				SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay()));
+				SqlDialect.bindDateTime(range.from().atStartOfDay()),
+				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()));
 	}
 
 	private BigDecimal sumByCategory(String type, String category, DateRange range) {
 		return queryMoney("""
-				SELECT COALESCE(SUM(amount), 0)
+				SELECT COALESCE(decimal_sum(amount), '0')
 				FROM financial_transactions
 				WHERE transaction_type = ? AND category = ? AND status = 'CONFIRMED'
 				  AND transaction_date >= ? AND transaction_date < ?
 				""",
 				type,
 				category,
-				SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay()),
-				SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay()));
+				SqlDialect.bindDateTime(range.from().atStartOfDay()),
+				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()));
 	}
 
 	private static String csvMoney(BigDecimal value) {
@@ -1347,26 +1146,20 @@ public class FinanceService {
 	}
 
 	private BigDecimal queryMoney(String sql, Object... args) {
-		String adapted = sqlite ? sql.replace("COALESCE(SUM(", "COALESCE(decimal_sum(").replace("), 0)", "), '0')") : sql;
-		return scaleMoney(jdbc.queryForObject(shops.apply(adapted), BigDecimal.class, args));
+		return scaleMoney(jdbc.queryForObject(shops.apply(sql), BigDecimal.class, args));
 	}
 
 	private BigDecimal sumInternal(String type, DateRange range) {
 		String shop = ShopScope.all() ? "" : " AND shop_id = " + shops.currentId();
-		return scaleMoney(jdbc.queryForObject((sqlite ? """
+		return scaleMoney(jdbc.queryForObject("""
 				SELECT COALESCE(decimal_sum(amount), '0')
 				FROM financial_transactions
 				WHERE transaction_type = ? AND status = 'CONFIRMED' AND is_internal = 1
 				  AND transaction_date >= ? AND transaction_date < ?
-				""" : """
-				SELECT COALESCE(SUM(amount), 0)
-				FROM financial_transactions
-				WHERE transaction_type = ? AND status = 'CONFIRMED' AND is_internal = 1
-				  AND transaction_date >= ? AND transaction_date < ?
-				""") + shop, BigDecimal.class,
+				""" + shop, BigDecimal.class,
 				type,
-				SqlDialect.bindTimestamp(sqlite, range.from().atStartOfDay()),
-				SqlDialect.bindTimestamp(sqlite, range.to().plusDays(1).atStartOfDay())));
+				SqlDialect.bindDateTime(range.from().atStartOfDay()),
+				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay())));
 	}
 
 	private DateRange range(LocalDate from, LocalDate to) {

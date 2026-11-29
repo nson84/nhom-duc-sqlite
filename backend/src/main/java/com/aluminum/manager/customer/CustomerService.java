@@ -16,7 +16,6 @@ import com.aluminum.manager.shop.ShopScope;
 import com.aluminum.manager.system.AuditService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
@@ -35,13 +34,11 @@ public class CustomerService {
 	private static final RoundingMode ROUNDING = RoundingMode.HALF_UP;
 
 	private final JdbcTemplate jdbc;
-	private final boolean sqlite;
 	private final AuditService audit;
 	private final ShopAccess shops;
 
 	public CustomerService(JdbcTemplate jdbc, AuditService audit, ShopAccess shops) {
 		this.jdbc = jdbc;
-		this.sqlite = SqlDialect.isSqlite(jdbc);
 		this.audit = audit;
 		this.shops = shops;
 	}
@@ -78,11 +75,11 @@ public class CustomerService {
 					""");
 			if (from != null) {
 				sql.append(" AND d.document_date >= ?");
-				args.add(SqlDialect.bindTimestamp(sqlite, from.atStartOfDay()));
+				args.add(SqlDialect.bindDateTime(from.atStartOfDay()));
 			}
 			if (to != null) {
 				sql.append(" AND d.document_date < ?");
-				args.add(SqlDialect.bindTimestamp(sqlite, to.plusDays(1).atStartOfDay()));
+				args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
 			}
 			sql.append(")");
 		}
@@ -118,10 +115,10 @@ public class CustomerService {
 				WHERE customer_id = ? AND document_type = 'SALE' AND status = 'CONFIRMED'
 				  AND (? IS NULL OR document_date >= ?)
 				  AND (? IS NULL OR document_date < ?)
-				""", Integer.class, id, SqlDialect.bindDate(sqlite, from),
-				from == null ? null : SqlDialect.bindDateTime(sqlite, from.atStartOfDay()),
-				SqlDialect.bindDate(sqlite, to),
-				to == null ? null : SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()));
+				""", Integer.class, id, SqlDialect.bindDate(from),
+				from == null ? null : SqlDialect.bindDateTime(from.atStartOfDay()),
+				SqlDialect.bindDate(to),
+				to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
 		return new CustomerSummary(
 				row.id(), row.name(), row.phone(), row.note(), row.active(),
 				row.shopCode(), row.shopName(),
@@ -179,21 +176,16 @@ public class CustomerService {
 	@Transactional(readOnly = true)
 	public List<CustomerDocumentRow> documents(long customerId, String paymentStatus, LocalDate from, LocalDate to) {
 		requireCustomer(customerId, true);
-		StringBuilder sql = new StringBuilder(sqlite ? """
+		StringBuilder sql = new StringBuilder("""
 				SELECT d.id, d.document_code, d.document_date, d.status, d.total_amount, d.payment_status, d.is_internal,
 				       COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id), '0') AS paid_amount
-				FROM stock_documents d
-				WHERE d.customer_id = ? AND d.document_type = 'SALE'
-				""" : """
-				SELECT d.id, d.document_code, d.document_date, d.status, d.total_amount, d.payment_status, d.is_internal,
-				       COALESCE((SELECT SUM(p.amount) FROM sales_payments p WHERE p.document_id = d.id), 0) AS paid_amount
 				FROM stock_documents d
 				WHERE d.customer_id = ? AND d.document_type = 'SALE'
 				""");
 		List<Object> args = new ArrayList<>();
 		args.add(customerId);
-		if (from != null) { sql.append(" AND d.document_date >= ?"); args.add(SqlDialect.bindDateTime(sqlite, from.atStartOfDay())); }
-		if (to != null) { sql.append(" AND d.document_date < ?"); args.add(SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay())); }
+		if (from != null) { sql.append(" AND d.document_date >= ?"); args.add(SqlDialect.bindDateTime(from.atStartOfDay())); }
+		if (to != null) { sql.append(" AND d.document_date < ?"); args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())); }
 		if (paymentStatus != null && !paymentStatus.isBlank()) {
 			if ("OPEN".equalsIgnoreCase(paymentStatus)) {
 				sql.append(" AND d.payment_status IN ('UNPAID', 'PARTIAL') AND d.status = 'CONFIRMED'");
@@ -211,7 +203,7 @@ public class CustomerService {
 			return new CustomerDocumentRow(
 					rs.getLong("id"),
 					rs.getString("document_code"),
-					SqlDialect.readDateTime(sqlite, rs, "document_date"),
+					SqlDialect.readDateTime(rs, "document_date"),
 					rs.getString("status"),
 					total,
 					paid,
@@ -247,7 +239,7 @@ public class CustomerService {
 				WHERE r.is_done = 0 AND r.remind_on <= ?
 				""");
 		List<Object> args = new ArrayList<>();
-		args.add(SqlDialect.bindSqlDate(sqlite, LocalDate.now()));
+		args.add(SqlDialect.bindDate(LocalDate.now()));
 		appendShopFilter(sql, args, "c");
 		sql.append(" ORDER BY r.remind_on ASC, r.id ASC LIMIT 200");
 		return jdbc.query(sql.toString(), (rs, i) -> mapReminder(rs), args.toArray());
@@ -272,7 +264,7 @@ public class CustomerService {
 		long id = insert("""
 				INSERT INTO customer_payment_reminders (customer_id, document_id, remind_on, note, is_done)
 				VALUES (?, ?, ?, ?, 0)
-				""", customerId, documentId, SqlDialect.bindSqlDate(sqlite, request.remindOn()), blank(request.note()));
+				""", customerId, documentId, SqlDialect.bindDate(request.remindOn()), blank(request.note()));
 		audit.record(CurrentAdmin.get().id(), "CREATE_REMINDER", "customer_payment_reminders",
 				String.valueOf(id), "Nhắc " + customer.name() + " ngày " + request.remindOn());
 		return reminders(customerId).stream().filter(r -> r.id().equals(id)).findFirst()
@@ -330,10 +322,8 @@ public class CustomerService {
 		if (name == null || name.isBlank()) {
 			return null;
 		}
-		String sql = sqlite
-				? "SELECT id FROM customers WHERE shop_id = ? AND name COLLATE customer_name = ? LIMIT 1"
-				: "SELECT id FROM customers WHERE shop_id = ? AND name = ? LIMIT 1";
-		return jdbc.query(sql, (rs, i) -> rs.getLong("id"), shops.currentId(), name.trim())
+		return jdbc.query("SELECT id FROM customers WHERE shop_id = ? AND name COLLATE customer_name = ? LIMIT 1",
+				(rs, i) -> rs.getLong("id"), shops.currentId(), name.trim())
 				.stream().findFirst().orElse(null);
 	}
 
@@ -397,9 +387,9 @@ public class CustomerService {
 	}
 
 	private DebtTotals debtTotals(long customerId, LocalDate from, LocalDate to) {
-		var start = from == null ? null : SqlDialect.bindTimestamp(sqlite, from.atStartOfDay());
-		var end = to == null ? null : SqlDialect.bindTimestamp(sqlite, to.plusDays(1).atStartOfDay());
-		return jdbc.query(sqlite ? """
+		var start = from == null ? null : SqlDialect.bindDateTime(from.atStartOfDay());
+		var end = to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
+		return jdbc.query("""
 				SELECT
 				  COALESCE(decimal_sum(CASE WHEN d.is_internal = 0 THEN
 				      COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id), '0')
@@ -412,29 +402,6 @@ public class CustomerService {
 				          SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id
 				      ), '0'))
 				      ELSE '0' END), '0') AS outstanding,
-				  COALESCE(SUM(CASE
-				      WHEN d.is_internal = 0 AND d.payment_status IN ('UNPAID', 'PARTIAL') THEN 1
-				      ELSE 0 END), 0) AS open_count,
-				  COALESCE(SUM(CASE WHEN d.is_internal = 1 THEN 1 ELSE 0 END), 0) AS internal_count
-				FROM stock_documents d
-				WHERE d.customer_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
-				  AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
-				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				  AND (? IS NULL OR d.document_date >= ?)
-				  AND (? IS NULL OR d.document_date < ?)
-				""" : """
-				SELECT
-				  COALESCE(SUM(CASE WHEN d.is_internal = 0 THEN
-				      COALESCE((SELECT SUM(p.amount) FROM sales_payments p WHERE p.document_id = d.id), 0)
-				      ELSE 0 END), 0) AS received_amount,
-				  COALESCE(SUM((SELECT SUM(i.quantity_base) FROM stock_document_items i WHERE i.document_id = d.id)), 0) AS delivered_kg,
-				  COALESCE(SUM(CASE WHEN d.is_internal = 0 THEN d.total_amount ELSE 0 END), 0) AS total_sales,
-				  COALESCE(SUM(CASE
-				      WHEN d.is_internal = 0 AND d.payment_status IN ('UNPAID', 'PARTIAL')
-				      THEN d.total_amount - COALESCE((
-				          SELECT SUM(p.amount) FROM sales_payments p WHERE p.document_id = d.id
-				      ), 0)
-				      ELSE 0 END), 0) AS outstanding,
 				  COALESCE(SUM(CASE
 				      WHEN d.is_internal = 0 AND d.payment_status IN ('UNPAID', 'PARTIAL') THEN 1
 				      ELSE 0 END), 0) AS open_count,
@@ -459,7 +426,7 @@ public class CustomerService {
 				rs.getString("customer_name"),
 				SqlDialect.readNullableLong(rs, "document_id"),
 				rs.getString("document_code"),
-				SqlDialect.readDate(sqlite, rs, "remind_on"),
+				SqlDialect.readDate(rs, "remind_on"),
 				rs.getString("note"),
 				rs.getBoolean("is_done"),
 				rs.getString("shop_code"),

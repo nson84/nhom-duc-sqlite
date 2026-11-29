@@ -37,13 +37,10 @@ import com.aluminum.manager.security.CurrentAdmin;
 import com.aluminum.manager.system.AuditService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.Time;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -61,12 +58,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.sqlite.SQLiteDataSource;
 
 @Service
 public class AttendanceService {
 	private static final DateTimeFormatter SQLITE_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
-	private static final DateTimeFormatter SQLITE_TIMESTAMP = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSS");
 
 	private static final Set<String> VALID_STATUSES = Set.of(
 			"UNMARKED", "PRESENT", "HALF_DAY", "ABSENT", "PAID_LEAVE", "UNPAID_LEAVE", "HOLIDAY");
@@ -77,7 +72,6 @@ public class AttendanceService {
 			"CATHOLIC_HOLIDAY", "Nghỉ lễ công giáo");
 
 	private final JdbcTemplate jdbc;
-	private final boolean sqlite;
 	private final AuditService audit;
 	private final DocumentSequenceService sequences;
 	private final Clock clock;
@@ -88,7 +82,6 @@ public class AttendanceService {
 			JdbcTemplate jdbc, AuditService audit, DocumentSequenceService sequences, Clock clock, ShopAccess shops,
 			com.aluminum.manager.dashboard.YearEndBalanceService yearEndBalances) {
 		this.jdbc = jdbc;
-		this.sqlite = SqlDialect.isSqlite(jdbc);
 		this.audit = audit;
 		this.sequences = sequences;
 		this.clock = clock;
@@ -224,15 +217,11 @@ public class AttendanceService {
 
 	/** Mã nội bộ tự tăng: NV001, NV002, ... (không nhập trên UI). */
 	private String nextEmployeeCode() {
-		Integer maxNum = jdbc.queryForObject(sqlite ? """
+		Integer maxNum = jdbc.queryForObject("""
 				SELECT COALESCE(MAX(CAST(substr(employee_code, 3) AS INTEGER)), 0)
 				FROM employees
 				WHERE upper(substr(employee_code, 1, 2)) = 'NV' AND length(employee_code) > 2
 				  AND substr(employee_code, 3) NOT GLOB '*[^0-9]*' AND shop_id = ?
-				""" : """
-				SELECT COALESCE(MAX(CAST(SUBSTRING(employee_code, 3) AS UNSIGNED)), 0)
-				FROM employees
-				WHERE employee_code REGEXP '^NV[0-9]+$' AND shop_id = ?
 				""", Integer.class, shops.idOf(ShopContext.MANUFACTURING));
 		int next = (maxNum == null ? 0 : maxNum) + 1;
 		return "NV%03d".formatted(next);
@@ -277,14 +266,14 @@ public class AttendanceService {
 	@Transactional
 	public PayRateDto addPayRate(long employeeId, PayRateRequest request) {
 		getEmployee(employeeId);
-		jdbc.queryForObject(lockRows("SELECT id FROM employees WHERE id = ? FOR UPDATE"), Long.class, employeeId);
+		jdbc.queryForObject("SELECT id FROM employees WHERE id = ?", Long.class, employeeId);
 		if (request.effectiveTo() != null && request.effectiveTo().isBefore(request.effectiveFrom())) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ngày kết thúc áp dụng phải sau hoặc bằng ngày bắt đầu", null);
 		}
-		var sameDate = jdbc.query(lockRows("""
+		var sameDate = jdbc.query("""
 				SELECT * FROM employee_pay_rates WHERE employee_id = ? AND effective_from = ?
-				ORDER BY id DESC LIMIT 1 FOR UPDATE
-				"""), (rs, i) -> mapPayRate(rs), employeeId, bindDate(request.effectiveFrom()));
+				ORDER BY id DESC LIMIT 1
+				""", (rs, i) -> mapPayRate(rs), employeeId, bindDate(request.effectiveFrom()));
 		if (!sameDate.isEmpty()) {
 			var existing = sameDate.get(0);
 			if (existing.dailyRate().compareTo(request.dailyRate()) == 0
@@ -295,16 +284,11 @@ public class AttendanceService {
 					&& existing.overtimeSessionRate().compareTo(orZero(request.overtimeSessionRate())) == 0
 					&& java.util.Objects.equals(existing.effectiveTo(), request.effectiveTo())) return existing;
 		}
-		jdbc.update(sqlite ? """
+		jdbc.update("""
 				UPDATE employee_pay_rates SET effective_to = ?
 				WHERE id = (SELECT id FROM employee_pay_rates
 				            WHERE employee_id = ? AND effective_to IS NULL AND effective_from < ?
 				            ORDER BY effective_from DESC, id DESC LIMIT 1)
-				""" : """
-				UPDATE employee_pay_rates
-				SET effective_to = ?
-				WHERE employee_id = ? AND effective_to IS NULL AND effective_from < ?
-				ORDER BY effective_from DESC, id DESC LIMIT 1
 				""",
 				bindDate(request.effectiveFrom().minusDays(1)),
 				employeeId,
@@ -326,16 +310,11 @@ public class AttendanceService {
 		audit.record(CurrentAdmin.get().id(), "ADD_PAY_RATE", "employee_pay_rates", String.valueOf(id),
 				"Thiết lập mức công cho nhân viên #" + employeeId + " từ " + request.effectiveFrom());
 		var workingPeriod = yearEndBalances.selectedWorkingPeriod();
-		jdbc.query(sqlite ? """
+		jdbc.query("""
 				SELECT DISTINCT p.id, p.period_year, p.period_month
 				FROM payroll_periods p JOIN shop_month_periods m
 				  ON CAST(strftime('%Y', m.month_start) AS INTEGER) = p.period_year
 				 AND CAST(strftime('%m', m.month_start) AS INTEGER) = p.period_month
-				WHERE m.shop_id = ? AND m.closed_at IS NULL AND p.status = 'OPEN'
-				""" : """
-				SELECT DISTINCT p.id, p.period_year, p.period_month
-				FROM payroll_periods p JOIN shop_month_periods m
-				  ON YEAR(m.month_start) = p.period_year AND MONTH(m.month_start) = p.period_month
 				WHERE m.shop_id = ? AND m.closed_at IS NULL AND p.status = 'OPEN'
 				""", (rs, row) -> new PeriodHeader(rs.getLong(1), rs.getInt(2), rs.getInt(3), "OPEN"),
 				shops.currentId()).forEach(period -> {
@@ -352,10 +331,10 @@ public class AttendanceService {
 	@Transactional
 	public void deletePayRate(long employeeId, long rateId) {
 		getEmployee(employeeId);
-		List<PayRateDto> rates = jdbc.query(lockRows("""
+		List<PayRateDto> rates = jdbc.query("""
 				SELECT * FROM employee_pay_rates WHERE employee_id = ?
-				ORDER BY effective_from DESC, id DESC FOR UPDATE
-				"""), (rs, i) -> mapPayRate(rs), employeeId);
+				ORDER BY effective_from DESC, id DESC
+				""", (rs, i) -> mapPayRate(rs), employeeId);
 		PayRateDto rate = rates.stream().filter(row -> row.id() == rateId).findFirst()
 				.orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy mức công", null));
 		if (!rate.effectiveFrom().isAfter(LocalDate.now(clock)) || Boolean.TRUE.equals(jdbc.queryForObject("""
@@ -369,15 +348,11 @@ public class AttendanceService {
 				.map(PayRateDto::effectiveFrom).filter(date -> !date.isBefore(rate.effectiveFrom()))
 				.min(LocalDate::compareTo).orElse(null);
 		if (!rate.effectiveFrom().equals(nextStart)) {
-			jdbc.update(sqlite ? """
+			jdbc.update("""
 					UPDATE employee_pay_rates SET effective_to = ?
 					WHERE id = (SELECT id FROM employee_pay_rates
 					            WHERE employee_id = ? AND effective_to = ? AND effective_from < ?
 					            ORDER BY effective_from DESC, id DESC LIMIT 1)
-					""" : """
-					UPDATE employee_pay_rates SET effective_to = ?
-					WHERE employee_id = ? AND effective_to = ? AND effective_from < ?
-					ORDER BY effective_from DESC, id DESC LIMIT 1
 					""", nextStart == null ? null : bindDate(nextStart.minusDays(1)),
 					employeeId, bindDate(previousEnd), bindDate(rate.effectiveFrom()));
 		}
@@ -456,7 +431,7 @@ public class AttendanceService {
 			requireNotLocked(request.holidayDate());
 		}
 		if (id != null) {
-			var dates = jdbc.query(lockRows("SELECT holiday_date FROM holidays WHERE id = ? FOR UPDATE"),
+			var dates = jdbc.query("SELECT holiday_date FROM holidays WHERE id = ?",
 					(rs, row) -> readDate(rs, "holiday_date"), id);
 			if (dates.isEmpty()) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy ngày lễ", null);
 			requireNotLocked(dates.get(0));
@@ -520,21 +495,15 @@ public class AttendanceService {
 			jdbc.update("INSERT INTO holiday_employee_bonuses (holiday_id, employee_id, received) VALUES (?, ?, ?)",
 					id, employeeId, received.contains(employeeId));
 		}
-		jdbc.update(sqlite ? """
+		jdbc.update("""
 				UPDATE financial_transactions AS f SET status = 'VOID'
 				WHERE f.reference_type = 'HOLIDAY_BONUS' AND f.reference_id = ?
 				  AND NOT EXISTS (
 				      SELECT 1 FROM holiday_employee_bonuses b WHERE b.holiday_id = f.reference_id
 				        AND b.received = 1
 				        AND f.idempotency_key = ('holiday-bonus:' || b.holiday_id || ':' || b.employee_id))
-				""" : """
-				UPDATE financial_transactions f
-				LEFT JOIN holiday_employee_bonuses b ON b.holiday_id = f.reference_id AND b.received = 1
-				  AND f.idempotency_key = CONCAT('holiday-bonus:', b.holiday_id, ':', b.employee_id)
-				SET f.status = 'VOID'
-				WHERE f.reference_type = 'HOLIDAY_BONUS' AND f.reference_id = ? AND b.employee_id IS NULL
 				""", id);
-		jdbc.update(sqlite ? """
+		jdbc.update("""
 				INSERT INTO financial_transactions (
 				    transaction_code, transaction_date, transaction_type, category, amount, description,
 				    reference_type, reference_id, status, idempotency_key, shop_id, is_internal
@@ -550,22 +519,6 @@ public class AttendanceService {
 				    transaction_date = CASE WHEN financial_transactions.status = 'VOID' THEN excluded.transaction_date
 				                            ELSE financial_transactions.transaction_date END,
 				    amount = excluded.amount, description = excluded.description, status = 'CONFIRMED'
-				""" : """
-				INSERT INTO financial_transactions (
-				    transaction_code, transaction_date, transaction_type, category, amount, description,
-				    reference_type, reference_id, status, idempotency_key, shop_id, is_internal
-				)
-				SELECT CONCAT('TL-', h.id, '-', e.id), ?, 'EXPENSE', 'PAYROLL', h.bonus_amount,
-				       CONCAT('Chi thưởng lễ: ', h.name, ' · ', e.full_name),
-				       'HOLIDAY_BONUS', h.id, 'CONFIRMED', CONCAT('holiday-bonus:', h.id, ':', e.id), e.shop_id, 0
-				FROM holiday_employee_bonuses b
-				JOIN holidays h ON h.id = b.holiday_id
-				JOIN employees e ON e.id = b.employee_id
-				WHERE h.id = ? AND b.received = 1
-				ON DUPLICATE KEY UPDATE
-				    transaction_date = IF(financial_transactions.status = 'VOID', VALUES(transaction_date),
-				                          financial_transactions.transaction_date),
-				    amount = VALUES(amount), description = VALUES(description), status = 'CONFIRMED'
 				""", bindTimestamp(LocalDateTime.now(clock)), id);
 	}
 
@@ -574,9 +527,9 @@ public class AttendanceService {
 		shops.requireManufacturing();
 		requireNotLocked(request.holidayDate());
 		String type = request.holidayType() == null ? "" : request.holidayType().trim();
-		if (Boolean.TRUE.equals(jdbc.queryForObject(exactPayrollSql("""
-				SELECT EXISTS (SELECT 1 FROM holidays WHERE holiday_date = ? AND bonus_amount > 0)
-				"""), Boolean.class, bindDate(request.holidayDate())))) {
+		if (Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM holidays WHERE holiday_date = ? AND decimal_compare(bonus_amount, '0') > 0)
+				""", Boolean.class, bindDate(request.holidayDate())))) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ngày có thưởng lễ. Hãy sửa trong Lịch nghỉ lễ.", null);
 		}
 		jdbc.update("DELETE FROM holidays WHERE holiday_date = ?", bindDate(request.holidayDate()));
@@ -1201,7 +1154,8 @@ public class AttendanceService {
 		int created = jdbc.update("""
 				INSERT INTO payroll_periods (period_year, period_month, status, notes)
 				VALUES (?, ?, 'OPEN', ?)
-				""" + (sqlite ? "ON CONFLICT(period_year, period_month) DO NOTHING" : "ON DUPLICATE KEY UPDATE id = id"),
+				ON CONFLICT(period_year, period_month) DO NOTHING
+				""",
 				request.year(), request.month(), blank(request.notes()));
 		long id = jdbc.queryForObject("SELECT id FROM payroll_periods WHERE period_year = ? AND period_month = ?",
 				Long.class, request.year(), request.month());
@@ -1225,12 +1179,12 @@ public class AttendanceService {
 			BigDecimal allow = sum(details, PayrollDetailDto::allowances);
 			BigDecimal ded = sum(details, PayrollDetailDto::deductions);
 			BigDecimal total = sum(details, PayrollDetailDto::totalPay);
-			BigDecimal paid = scaleMoney(jdbc.queryForObject(exactPayrollSql("""
-					SELECT COALESCE(SUM(amount), 0)
+			BigDecimal paid = scaleMoney(jdbc.queryForObject("""
+					SELECT COALESCE(decimal_sum(amount), '0')
 					FROM financial_transactions
 					WHERE reference_type = 'PAYROLL_PERIOD' AND reference_id = ?
 					  AND category = 'PAYROLL' AND status = 'CONFIRMED'
-					"""), BigDecimal.class, id));
+					""", BigDecimal.class, id));
 			return new PayrollPeriodDto(
 					rs.getLong("id"),
 					rs.getInt("period_year"),
@@ -1288,43 +1242,43 @@ public class AttendanceService {
 			EmployeeDto emp = getEmployee(empId, end);
 			BigDecimal fallbackRate = emp.currentPayRate() != null ? emp.currentPayRate().dailyRate() : BigDecimal.ZERO;
 
-			BigDecimal creditedDays = scaleQty3(jdbc.queryForObject(exactPayrollSql("""
-					SELECT COALESCE(SUM(a.credited_days), 0)
+			BigDecimal creditedDays = scaleQty3(jdbc.queryForObject("""
+					SELECT COALESCE(decimal_sum(a.credited_days), '0')
 					FROM attendance_records a
 					WHERE a.employee_id = ? AND a.work_date BETWEEN ? AND ?
 					  AND NOT EXISTS (
 					      SELECT 1 FROM holidays h
-					      WHERE h.holiday_date = a.work_date AND h.day_pay > 0
+					      WHERE h.holiday_date = a.work_date AND decimal_compare(h.day_pay, '0') > 0
 					  )
-					"""), BigDecimal.class, empId, bindDate(start), bindDate(end)));
+					""", BigDecimal.class, empId, bindDate(start), bindDate(end)));
 
-			Long restDayCount = jdbc.queryForObject(exactPayrollSql("""
+			Long restDayCount = jdbc.queryForObject("""
 					SELECT COUNT(*)
 					FROM holidays h
 					JOIN employees e ON e.id = ?
-					WHERE h.holiday_date BETWEEN ? AND ? AND h.day_pay > 0
+					WHERE h.holiday_date BETWEEN ? AND ? AND decimal_compare(h.day_pay, '0') > 0
 					  AND (e.hire_date IS NULL OR h.holiday_date >= e.hire_date)
 					  AND (e.termination_date IS NULL OR h.holiday_date <= e.termination_date)
-					"""), Long.class, empId, bindDate(start), bindDate(end));
+					""", Long.class, empId, bindDate(start), bindDate(end));
 			creditedDays = creditedDays.add(BigDecimal.valueOf(restDayCount == null ? 0 : restDayCount));
 
-			BigDecimal basePay = scaleMoney(jdbc.queryForObject(exactPayrollSql("""
-					SELECT COALESCE(SUM(a.credited_days * CASE WHEN a.daily_rate_snapshot > 0 THEN a.daily_rate_snapshot ELSE ? END), 0)
+			BigDecimal basePay = scaleMoney(jdbc.queryForObject("""
+					SELECT COALESCE(decimal_sum(decimal_multiply(a.credited_days, CASE WHEN decimal_compare(a.daily_rate_snapshot, '0') > 0 THEN a.daily_rate_snapshot ELSE ? END)), '0')
 					FROM attendance_records a
 					WHERE a.employee_id = ? AND a.work_date BETWEEN ? AND ?
 					  AND NOT EXISTS (
 					      SELECT 1 FROM holidays h
-					      WHERE h.holiday_date = a.work_date AND h.day_pay > 0
+					      WHERE h.holiday_date = a.work_date AND decimal_compare(h.day_pay, '0') > 0
 					  )
-					"""), BigDecimal.class, fallbackRate, empId, bindDate(start), bindDate(end)));
-			BigDecimal restPay = scaleMoney(jdbc.queryForObject(exactPayrollSql("""
-					SELECT COALESCE(SUM(h.day_pay), 0)
+					""", BigDecimal.class, fallbackRate, empId, bindDate(start), bindDate(end)));
+			BigDecimal restPay = scaleMoney(jdbc.queryForObject("""
+					SELECT COALESCE(decimal_sum(h.day_pay), '0')
 					FROM holidays h
 					JOIN employees e ON e.id = ?
-					WHERE h.holiday_date BETWEEN ? AND ? AND h.day_pay > 0
+					WHERE h.holiday_date BETWEEN ? AND ? AND decimal_compare(h.day_pay, '0') > 0
 					  AND (e.hire_date IS NULL OR h.holiday_date >= e.hire_date)
 					  AND (e.termination_date IS NULL OR h.holiday_date <= e.termination_date)
-					"""), BigDecimal.class, empId, bindDate(start), bindDate(end)));
+					""", BigDecimal.class, empId, bindDate(start), bindDate(end)));
 			basePay = basePay.add(restPay);
 
 			List<OvertimeLine> otLines = jdbc.query("""
@@ -1337,15 +1291,15 @@ public class AttendanceService {
 			BigDecimal overtimePay = AttendanceCalculator.approvedOvertimePay(otLines);
 			BigDecimal overtimeHours = payrollOvertimeHours(empId, start, end);
 			BigDecimal holidayReceived = holidayBonusReceived(empId, start, end);
-			BigDecimal bonusPay = scaleMoney(jdbc.queryForObject(exactPayrollSql("""
-					SELECT COALESCE(SUM(bonus_amount), 0) FROM attendance_records
+			BigDecimal bonusPay = scaleMoney(jdbc.queryForObject("""
+					SELECT COALESCE(decimal_sum(bonus_amount), '0') FROM attendance_records
 					WHERE employee_id = ? AND work_date BETWEEN ? AND ?
-					"""), BigDecimal.class, empId, bindDate(start), bindDate(end)));
-			BigDecimal holidayBonus = scaleMoney(jdbc.queryForObject(exactPayrollSql("""
-					SELECT COALESCE(SUM(h.bonus_amount), 0)
+					""", BigDecimal.class, empId, bindDate(start), bindDate(end)));
+			BigDecimal holidayBonus = scaleMoney(jdbc.queryForObject("""
+					SELECT COALESCE(decimal_sum(h.bonus_amount), '0')
 					FROM holiday_employee_bonuses b JOIN holidays h ON h.id = b.holiday_id
 					WHERE b.employee_id = ? AND b.received = 0 AND h.holiday_date BETWEEN ? AND ?
-					"""), BigDecimal.class, empId, bindDate(start), bindDate(end)));
+					""", BigDecimal.class, empId, bindDate(start), bindDate(end)));
 			bonusPay = bonusPay.add(holidayBonus);
 
 			BigDecimal[] adj = existingAdjustments.getOrDefault(empId,
@@ -1422,7 +1376,7 @@ public class AttendanceService {
 		PayrollMoney stored = rows.get(0);
 		BigDecimal allowances = scaleMoney(request.allowances());
 		BigDecimal advance = scaleMoney(request.advanceAmount());
-		BigDecimal datedAdvances = jdbc.queryForObject(exactPayrollSql("SELECT COALESCE(SUM(amount), 0) FROM payroll_advance_entries WHERE payroll_detail_id = ?"),
+		BigDecimal datedAdvances = jdbc.queryForObject("SELECT COALESCE(decimal_sum(amount), '0') FROM payroll_advance_entries WHERE payroll_detail_id = ?",
 				BigDecimal.class, detailId);
 		if (advance.compareTo(datedAdvances) < 0)
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Tổng ứng không được thấp hơn các khoản ứng đã ghi ngày", null);
@@ -1444,14 +1398,11 @@ public class AttendanceService {
 			throw new BusinessException(ErrorCode.PAYROLL_PERIOD_LOCKED, "Kỳ công này đã được chốt", null);
 		}
 		calculatePayroll(periodId);
-		if (Boolean.TRUE.equals(jdbc.queryForObject(sqlite ? """
+		if (Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT 1 FROM payroll_details WHERE payroll_period_id = ?
 				  AND decimal_compare(advance_amount, '0') > 0
 				  AND decimal_compare(decimal_add(advance_amount, deductions),
 				      decimal_add(decimal_add(base_pay, overtime_pay), decimal_add(bonus_pay, allowances))) > 0)
-				""" : """
-				SELECT EXISTS (SELECT 1 FROM payroll_details WHERE payroll_period_id = ?
-				  AND advance_amount > 0 AND advance_amount + deductions > base_pay + overtime_pay + bonus_pay + allowances)
 				""", Boolean.class, periodId))) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Có tiền ứng vượt số tiền công có thể trừ. Hãy kiểm tra trước khi chốt.", null);
 		}
@@ -1559,7 +1510,7 @@ public class AttendanceService {
 		yearEndBalances.requireWorkingDate(request.date().atStartOfDay());
 		if (request.date().getYear() != header.year() || request.date().getMonthValue() != header.month())
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ngày ứng phải thuộc tháng tiền công", null);
-		var rows = jdbc.query(lockRows("SELECT total_pay FROM payroll_details WHERE id = ? AND payroll_period_id = ? FOR UPDATE"),
+		var rows = jdbc.query("SELECT total_pay FROM payroll_details WHERE id = ? AND payroll_period_id = ?",
 				(rs, i) -> rs.getBigDecimal(1), detailId, periodId);
 		if (rows.isEmpty()) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy dòng lương", null);
 		Integer duplicate = jdbc.queryForObject("SELECT COUNT(*) FROM payroll_advance_entries WHERE idempotency_key = ?",
@@ -1569,21 +1520,20 @@ public class AttendanceService {
 		if (amount.compareTo(rows.get(0)) > 0)
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Tiền ứng vượt tiền công còn lĩnh", null);
 		long advanceId = insert("INSERT INTO payroll_advance_entries (payroll_detail_id, advance_date, amount, note, idempotency_key) VALUES (?, ?, ?, ?, ?)",
-				detailId, sqlite ? bindDate(request.date()) : request.date(), amount, request.note(), request.idempotencyKey());
+				detailId, bindDate(request.date()), amount, request.note(), request.idempotencyKey());
 		String expenseCode = sequences.nextCode("FINANCE_EXPENSE", request.date(), ShopContext.MANUFACTURING);
 		insert("""
 				INSERT INTO financial_transactions (transaction_code, transaction_date, transaction_type, category,
 				    amount, description, reference_type, reference_id, status, idempotency_key, shop_id, is_internal)
 				VALUES (?, ?, 'EXPENSE', 'PAYROLL', ?, ?, 'PAYROLL_ADVANCE', ?, 'CONFIRMED', ?, ?, 0)
-				""", expenseCode, sqlite ? bindTimestamp(request.date().atStartOfDay()) : request.date().atStartOfDay(), amount,
+				""", expenseCode, bindTimestamp(request.date().atStartOfDay()), amount,
 				"Ứng lương tháng " + header.month() + "/" + header.year() + " · Dòng lương " + detailId
 						+ (request.note() == null ? "" : " · " + request.note()),
 				advanceId, request.idempotencyKey(), shops.currentId());
-		jdbc.update(sqlite ? """
+		jdbc.update("""
 				UPDATE payroll_details SET advance_amount = decimal_add(advance_amount, ?),
 				    total_pay = decimal_subtract(total_pay, ?) WHERE id = ?
-				""" : "UPDATE payroll_details SET advance_amount = advance_amount + ?, total_pay = total_pay - ? WHERE id = ?",
-				amount, amount, detailId);
+				""", amount, amount, detailId);
 		audit.record(CurrentAdmin.get().id(), "PAYROLL_ADVANCE", "payroll_details", String.valueOf(detailId), "Ghi ứng lương ngày " + request.date());
 		return getPayrollPeriod(periodId);
 	}
@@ -1619,25 +1569,25 @@ public class AttendanceService {
 	}
 
 	private BigDecimal payrollOvertimeHours(long employeeId, LocalDate start, LocalDate end) {
-		return jdbc.queryForObject(exactPayrollSql("""
-				SELECT COALESCE(SUM(o.overtime_hours), 0) FROM overtime_records o
+		return jdbc.queryForObject("""
+				SELECT COALESCE(decimal_sum(o.overtime_hours), '0') FROM overtime_records o
 				JOIN attendance_records a ON a.id = o.attendance_id
 				WHERE a.employee_id = ? AND a.work_date BETWEEN ? AND ? AND o.is_approved = 1
-				"""), BigDecimal.class, employeeId, bindDate(start), bindDate(end));
+				""", BigDecimal.class, employeeId, bindDate(start), bindDate(end));
 	}
 
 	private BigDecimal holidayBonusReceived(long employeeId, LocalDate start, LocalDate end) {
-		return jdbc.queryForObject(exactPayrollSql("""
-				SELECT COALESCE(SUM(h.bonus_amount), 0)
+		return jdbc.queryForObject("""
+				SELECT COALESCE(decimal_sum(h.bonus_amount), '0')
 				FROM holiday_employee_bonuses b JOIN holidays h ON h.id = b.holiday_id
 				WHERE b.employee_id = ? AND b.received = 1 AND h.holiday_date BETWEEN ? AND ?
-				"""), BigDecimal.class, employeeId, bindDate(start), bindDate(end));
+				""", BigDecimal.class, employeeId, bindDate(start), bindDate(end));
 	}
 
 	private PeriodHeader lockPeriod(long id) {
-		List<PeriodHeader> rows = jdbc.query(lockRows("""
-				SELECT id, period_year, period_month, status FROM payroll_periods WHERE id = ? FOR UPDATE
-				"""), (rs, i) -> new PeriodHeader(
+		List<PeriodHeader> rows = jdbc.query("""
+				SELECT id, period_year, period_month, status FROM payroll_periods WHERE id = ?
+				""", (rs, i) -> new PeriodHeader(
 				rs.getLong("id"), rs.getInt("period_year"), rs.getInt("period_month"), rs.getString("status")), id);
 		if (rows.isEmpty()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy kỳ lương", null);
@@ -1737,53 +1687,29 @@ public class AttendanceService {
 		return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
 	}
 
-	private Object bindDate(LocalDate value) {
-		return SqlDialect.bindSqlDate(sqlite, value);
+	private String bindDate(LocalDate value) {
+		return SqlDialect.bindDate(value);
 	}
 
-	private Object bindTime(LocalTime value) {
-		if (value == null) {
-			return null;
-		}
-		return sqlite ? SQLITE_TIME.format(value) : Time.valueOf(value);
+	private String bindTime(LocalTime value) {
+		return value == null ? null : SQLITE_TIME.format(value);
 	}
 
-	private Object bindTimestamp(LocalDateTime value) {
-		return SqlDialect.bindTimestamp(sqlite, value);
+	private String bindTimestamp(LocalDateTime value) {
+		return SqlDialect.bindDateTime(value);
 	}
 
 	private LocalDate readDate(ResultSet rs, String column) throws SQLException {
-		return SqlDialect.readDate(sqlite, rs, column);
+		return SqlDialect.readDate(rs, column);
 	}
 
 	private LocalTime readTime(ResultSet rs, String column) throws SQLException {
-		if (sqlite) {
-			String value = rs.getString(column);
-			return value == null || value.isBlank() ? null : LocalTime.parse(value.trim());
-		}
-		Time value = rs.getTime(column);
-		return value == null ? null : value.toLocalTime();
+		String value = rs.getString(column);
+		return value == null || value.isBlank() ? null : LocalTime.parse(value.trim());
 	}
 
 	private LocalDateTime readTimestamp(ResultSet rs, String column) throws SQLException {
-		return SqlDialect.readDateTime(sqlite, rs, column);
-	}
-
-	private String lockRows(String sql) {
-		return SqlDialect.lock(sqlite, sql);
-	}
-
-	private String exactPayrollSql(String sql) {
-		if (!sqlite) {
-			return sql;
-		}
-		return sql
-				.replace("COALESCE(SUM(a.credited_days * CASE WHEN a.daily_rate_snapshot > 0 THEN a.daily_rate_snapshot ELSE ? END), 0)",
-						"COALESCE(decimal_sum(decimal_multiply(a.credited_days, CASE WHEN decimal_compare(a.daily_rate_snapshot, '0') > 0 THEN a.daily_rate_snapshot ELSE ? END)), '0')")
-				.replace("COALESCE(SUM(", "COALESCE(decimal_sum(")
-				.replace("), 0)", "), '0')")
-				.replace("h.day_pay > 0", "decimal_compare(h.day_pay, '0') > 0")
-				.replace("bonus_amount > 0", "decimal_compare(bonus_amount, '0') > 0");
+		return SqlDialect.readDateTime(rs, column);
 	}
 
 	private record PayrollMoney(

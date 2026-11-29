@@ -19,12 +19,10 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Service
 public class YearEndBalanceService {
     private final JdbcTemplate jdbc;
-    private final boolean sqlite;
     private final ShopAccess shops;
 
     public YearEndBalanceService(JdbcTemplate jdbc, ShopAccess shops) {
         this.jdbc = jdbc;
-        this.sqlite = SqlDialect.isSqlite(jdbc);
         this.shops = shops;
     }
 
@@ -60,7 +58,7 @@ public class YearEndBalanceService {
     }
 
     public void requireHolidayPlanningDate(LocalDate date) {
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR SHARE"), Long.class, shops.currentId());
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
         Period matching = periodAt(date);
         Period selected = selectedWorkingPeriod();
         if (matching == null || matching.closed()
@@ -74,17 +72,14 @@ public class YearEndBalanceService {
     }
 
     private void requireWorkingDate(LocalDateTime date, boolean allowLockedMonth, boolean correctingPaymentDate) {
-        // Closing snapshots lock this same row before reading their business totals.
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR SHARE"), Long.class, shops.currentId());
-        // Keep the validated month open until this business transaction commits.
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
         Period matching = periodAt(date.toLocalDate());
         String monthStatus = monthStatus(YearMonth.from(date), matching == null ? null : matching.year(), true);
         if (!"OPEN".equals(monthStatus) && !(allowLockedMonth && "CLOSED".equals(monthStatus)))
             throw invalid("Tháng " + YearMonth.from(date) + ("CLOSED".equals(monthStatus)
                     ? " đã khóa" : " chưa mở") + "; không thể ghi phiếu");
-        // A payment may have established a REPEATABLE READ snapshot before waiting for the shop lock.
-        Object docDate = SqlDialect.bindDate(sqlite, date.toLocalDate());
-        var closed = jdbc.query(SqlDialect.lock(sqlite, "SELECT year_number FROM year_end_balances WHERE shop_id = ? AND period_from <= ? AND period_to >= ? LIMIT 1 FOR SHARE"),
+        String docDate = SqlDialect.bindDate(date.toLocalDate());
+        var closed = jdbc.query("SELECT year_number FROM year_end_balances WHERE shop_id = ? AND period_from <= ? AND period_to >= ? LIMIT 1",
                 (rs, i) -> rs.getInt(1), shops.currentId(), docDate, docDate);
         if (!closed.isEmpty()) throw invalid("Ngày phiếu nằm ngoài kỳ đang làm việc hoặc kỳ đã chốt");
         if (!correctingPaymentDate && RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes request) {
@@ -119,7 +114,7 @@ public class YearEndBalanceService {
         return jdbc.query("""
                 SELECT year_number FROM year_period_starts
                 WHERE shop_id = ? AND period_from <= ? ORDER BY period_from DESC LIMIT 1
-                """, (rs, i) -> rs.getInt(1), shops.currentId(), SqlDialect.bindDate(sqlite, date))
+                """, (rs, i) -> rs.getInt(1), shops.currentId(), SqlDialect.bindDate(date))
                 .stream().findFirst().map(this::period).orElse(null);
     }
 
@@ -141,10 +136,10 @@ public class YearEndBalanceService {
 
     private String monthStatus(YearMonth month, Integer year, boolean lockForWriteValidation) {
         String sql = "SELECT closed_at FROM shop_month_periods WHERE shop_id = ? AND month_start = ?";
-        Object first = SqlDialect.bindDate(sqlite, month.atDay(1));
+        String first = SqlDialect.bindDate(month.atDay(1));
         Object[] args = year == null ? new Object[]{shops.currentId(), first} : new Object[]{shops.currentId(), first, year};
         sql += year == null ? " ORDER BY period_year DESC LIMIT 1" : " AND period_year = ?";
-        return jdbc.query(SqlDialect.lock(sqlite, sql + (lockForWriteValidation ? " FOR SHARE" : "")),
+        return jdbc.query(sql,
                 (rs, i) -> rs.getObject(1) == null ? "OPEN" : "CLOSED", args)
                 .stream().findFirst().orElse("NOT_OPEN");
     }
@@ -155,7 +150,7 @@ public class YearEndBalanceService {
 
     @Transactional
     public String openMonth(int year, YearMonth month) {
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shops.currentId());
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
         Period selected = period(year);
         if (!selected.started() || selected.closed()) throw invalid("Hãy mở kỳ năm trước khi mở tháng");
         LocalDate first = month.atDay(1).isBefore(selected.periodFrom()) ? selected.periodFrom() : month.atDay(1);
@@ -170,7 +165,7 @@ public class YearEndBalanceService {
                   AND NOT EXISTS (SELECT 1 FROM year_end_balances y
                                   WHERE y.shop_id = m.shop_id AND y.year_number = m.period_year)
                 ORDER BY m.month_start LIMIT 1
-                """, (rs, i) -> YearMonth.from(SqlDialect.readDate(sqlite, rs, 1)), shops.currentId());
+                """, (rs, i) -> YearMonth.from(SqlDialect.readDate(rs, 1)), shops.currentId());
         if (!otherOpen.isEmpty()) throw invalid("Hãy khóa tháng " + otherOpen.get(0) + " trước khi mở tháng " + month);
         YearMonth firstMonth = YearMonth.from(selected.periodFrom());
         if (!month.equals(firstMonth)) {
@@ -179,23 +174,23 @@ public class YearEndBalanceService {
                 throw invalid("Hãy khóa tháng " + prior + " trước khi mở tháng " + month);
         }
         jdbc.update("INSERT INTO shop_month_periods (shop_id, month_start, period_year, opened_at) VALUES (?, ?, ?, "
-                        + SqlDialect.nowExpr(sqlite) + ")",
-                shops.currentId(), SqlDialect.bindDate(sqlite, month.atDay(1)), year);
+                        + SqlDialect.nowExpr() + ")",
+                shops.currentId(), SqlDialect.bindDate(month.atDay(1)), year);
         return "OPEN";
     }
 
     @Transactional
     public boolean reopenMonth(int year, YearMonth month) {
         long shopId = shops.currentId();
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shopId);
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
         Period selected = period(year);
         LocalDate first = month.atDay(1);
         LocalDate last = month.atEndOfMonth();
         if (!selected.started() || selected.closed() || last.isBefore(selected.periodFrom())
                 || first.isAfter(selected.periodTo()))
             throw invalid("Chỉ mở lại tháng trong kỳ năm chưa chốt");
-        Object boundFirst = SqlDialect.bindDate(sqlite, first);
-        Object rangeStart = SqlDialect.bindDate(sqlite, first.isBefore(selected.periodFrom()) ? selected.periodFrom() : first);
+        String boundFirst = SqlDialect.bindDate(first);
+        String rangeStart = SqlDialect.bindDate(first.isBefore(selected.periodFrom()) ? selected.periodFrom() : first);
         Boolean hasClosing = jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM monthly_books WHERE shop_id = ? AND month_start >= ? AND period_year = ?)
                     OR EXISTS (SELECT 1 FROM year_end_balances WHERE shop_id = ? AND period_to >= ?)
@@ -213,9 +208,8 @@ public class YearEndBalanceService {
 
     @Transactional
     public boolean closeMonth(int year, YearMonth month) {
-        // Lock before reading drafts: a writer already past validation must finish first.
-        jdbc.query(SqlDialect.lock(sqlite, "SELECT shop_id FROM shop_month_periods WHERE shop_id = ? AND month_start = ? AND period_year = ? FOR UPDATE"),
-                (rs, i) -> rs.getLong(1), shops.currentId(), SqlDialect.bindDate(sqlite, month.atDay(1)), year);
+        jdbc.query("SELECT shop_id FROM shop_month_periods WHERE shop_id = ? AND month_start = ? AND period_year = ?",
+                (rs, i) -> rs.getLong(1), shops.currentId(), SqlDialect.bindDate(month.atDay(1)), year);
         Period selected = period(year);
         if (!selected.started() || selected.closed()) throw invalid("Kỳ năm chưa bắt đầu hoặc đã chốt");
         if (!"OPEN".equals(monthStatus(month, year))) throw invalid("Chỉ khóa được tháng đã mở và chưa khóa");
@@ -225,13 +219,13 @@ public class YearEndBalanceService {
         if (first.isAfter(last)) throw invalid("Tháng này nằm ngoài kỳ năm đang chọn");
         if (last.isAfter(LocalDate.now()) || (!selected.endSaved() && last.isBefore(month.atEndOfMonth())))
             throw invalid("Chỉ chốt tháng sau khi hết tháng hoặc đã lưu ngày kết thúc kỳ");
-        var drafts = jdbc.query(SqlDialect.lock(sqlite, """
+        var drafts = jdbc.query("""
                 SELECT id FROM stock_documents WHERE shop_id = ? AND status = 'DRAFT'
                   AND document_date >= ? AND document_date < ?
-                LIMIT 1 FOR SHARE
-                """), (rs, i) -> rs.getLong(1), shops.currentId(),
-                SqlDialect.bindDateTime(sqlite, first.atStartOfDay()),
-                SqlDialect.bindDateTime(sqlite, last.plusDays(1).atStartOfDay()));
+                LIMIT 1
+                """, (rs, i) -> rs.getLong(1), shops.currentId(),
+                SqlDialect.bindDateTime(first.atStartOfDay()),
+                SqlDialect.bindDateTime(last.plusDays(1).atStartOfDay()));
         if (!drafts.isEmpty()) throw invalid("Còn phiếu nháp trong tháng; hãy xác nhận hoặc hủy trước khi chốt");
         if (ShopContext.MANUFACTURING.equals(ShopContext.code()) && last.equals(month.atEndOfMonth())) {
             Integer payrollClosed = jdbc.queryForObject("SELECT COUNT(*) FROM payroll_periods WHERE period_year = ? AND period_month = ? AND status = 'CLOSED'",
@@ -239,8 +233,8 @@ public class YearEndBalanceService {
             if (payrollClosed == null || payrollClosed == 0)
                 throw invalid("Hãy chốt kỳ công tháng " + month + " trước khi chốt tháng Xưởng");
         }
-        jdbc.update("UPDATE shop_month_periods SET closed_at = " + SqlDialect.nowExpr(sqlite) + " WHERE shop_id = ? AND month_start = ? AND period_year = ? AND closed_at IS NULL",
-                shops.currentId(), SqlDialect.bindDate(sqlite, month.atDay(1)), year);
+        jdbc.update("UPDATE shop_month_periods SET closed_at = " + SqlDialect.nowExpr() + " WHERE shop_id = ? AND month_start = ? AND period_year = ? AND closed_at IS NULL",
+                shops.currentId(), SqlDialect.bindDate(month.atDay(1)), year);
         return true;
     }
 
@@ -265,41 +259,36 @@ public class YearEndBalanceService {
     public Period period(int year, String shopCode) {
         if (year < 2000 || year > 2100) throw invalid("Năm không hợp lệ");
         long shopId = shops.idOf(shopCode);
-        var closed = jdbc.query(sqlite ? """
+        var closed = jdbc.query("""
                 SELECT b.period_from, b.period_to, COALESCE(s.period_name, 'Năm ' || b.year_number)
                 FROM year_end_balances b LEFT JOIN year_period_starts s
                   ON s.shop_id = b.shop_id AND s.year_number = b.year_number
                 WHERE b.shop_id = ? AND b.year_number = ?
-                """ : """
-                SELECT b.period_from, b.period_to, COALESCE(s.period_name, CONCAT('Năm ', b.year_number))
-                FROM year_end_balances b LEFT JOIN year_period_starts s
-                  ON s.shop_id = b.shop_id AND s.year_number = b.year_number
-                WHERE b.shop_id = ? AND b.year_number = ?
                 """, (rs, i) -> {
-                    LocalDate pFrom = SqlDialect.readDate(sqlite, rs, 1);
-                    LocalDate pTo = SqlDialect.readDate(sqlite, rs, 2);
+                    LocalDate pFrom = SqlDialect.readDate(rs, 1);
+                    LocalDate pTo = SqlDialect.readDate(rs, 2);
                     return new Period(year, rs.getString(3), pFrom, pTo, true, true, true, pTo);
                 }, shopId, year)
                 .stream().findFirst().orElse(null);
         if (closed != null) return closed;
         var start = jdbc.query("SELECT period_from FROM year_period_starts WHERE shop_id = ? AND year_number = ?",
-                (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shopId, year)
+                (rs, i) -> SqlDialect.readDate(rs, 1), shopId, year)
                 .stream().findFirst().orElse(null);
         if (start != null) {
             var end = jdbc.query("SELECT period_to FROM year_period_drafts WHERE shop_id = ? AND year_number = ?",
-                    (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shopId, year)
+                    (rs, i) -> SqlDialect.readDate(rs, 1), shopId, year)
                     .stream().findFirst().orElse(null);
             if (end == null && ShopContext.MANUFACTURING.equals(shopCode)) {
                 end = jdbc.query("SELECT period_to FROM factory_year_counts WHERE year_number = ?",
-                        (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), year).stream().findFirst().orElse(null);
+                        (rs, i) -> SqlDialect.readDate(rs, 1), year).stream().findFirst().orElse(null);
             }
             return new Period(year, periodName(shopId, year), start, activeEnd(shopId, year, start), false, true, end != null, end);
         }
         if (ShopContext.MANUFACTURING.equals(shopCode)) {
             var draft = jdbc.query("SELECT period_from, period_to FROM factory_year_counts WHERE year_number = ?",
                     (rs, i) -> {
-                        LocalDate pFrom = SqlDialect.readDate(sqlite, rs, 1);
-                        LocalDate pTo = SqlDialect.readDate(sqlite, rs, 2);
+                        LocalDate pFrom = SqlDialect.readDate(rs, 1);
+                        LocalDate pTo = SqlDialect.readDate(rs, 2);
                         return new Period(year, "Năm " + year, pFrom, activeEnd(shopId, year, pFrom), false, true, true, pTo);
                     }, year)
                     .stream().findFirst().orElse(null);
@@ -333,37 +322,37 @@ public class YearEndBalanceService {
     }
 
     private LocalDate nextPeriodStart(long shopId, int year, LocalDate from) {
-        Object start = SqlDialect.bindDate(sqlite, from);
+        String start = SqlDialect.bindDate(from);
         LocalDate next = jdbc.queryForObject("""
                 SELECT MIN(period_from) FROM (
                     SELECT period_from FROM year_period_starts WHERE shop_id = ? AND year_number <> ? AND period_from >= ?
                     UNION ALL
                     SELECT period_from FROM year_end_balances WHERE shop_id = ? AND year_number <> ? AND period_from >= ?
                 ) subsequent
-                """, (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shopId, year, start, shopId, year, start);
+                """, (rs, i) -> SqlDialect.readDate(rs, 1), shopId, year, start, shopId, year, start);
         if (from.equals(next)) throw invalid("Có nhiều kỳ cùng ngày bắt đầu; cần đối chiếu dữ liệu kỳ");
         return next;
     }
 
     private LocalDate previousClose(long shopId, LocalDate from) {
         return jdbc.queryForObject("SELECT MAX(period_to) FROM year_end_balances WHERE shop_id = ? AND period_to < ?",
-                (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shopId, SqlDialect.bindDate(sqlite, from));
+                (rs, i) -> SqlDialect.readDate(rs, 1), shopId, SqlDialect.bindDate(from));
     }
 
     private LocalDate latestClose(long shopId) {
         return jdbc.queryForObject("SELECT MAX(period_to) FROM year_end_balances WHERE shop_id = ?",
-                (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shopId);
+                (rs, i) -> SqlDialect.readDate(rs, 1), shopId);
     }
 
     @Transactional
     public Period deleteUnusedPeriod(int year, LocalDate expectedStart) {
         long shopId = shops.currentId();
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shopId);
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
         Period current = period(year);
         if (!current.started() || current.closed() || !current.periodFrom().equals(expectedStart))
             throw invalid("Kỳ đã thay đổi hoặc không thể xóa. Hãy tải lại để kiểm tra.");
-        Object fromTs = SqlDialect.bindDateTime(sqlite, current.periodFrom().atStartOfDay());
-        Object toTs = SqlDialect.bindDateTime(sqlite, current.periodTo().plusDays(1).atStartOfDay());
+        String fromTs = SqlDialect.bindDateTime(current.periodFrom().atStartOfDay());
+        String toTs = SqlDialect.bindDateTime(current.periodTo().plusDays(1).atStartOfDay());
         Boolean used = jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM shop_month_periods WHERE shop_id = ? AND period_year = ?)
                     OR EXISTS(SELECT 1 FROM monthly_books WHERE shop_id = ? AND period_year = ?)
@@ -389,13 +378,13 @@ public class YearEndBalanceService {
             throw invalid("Tên kỳ phải có từ 1 đến 100 ký tự");
         if (from.isAfter(LocalDate.now())) throw invalid("Không thể bắt đầu kỳ ở ngày tương lai");
         long shopId = shops.currentId();
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shopId);
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
         if (get(year) != null) throw invalid("Năm đã chốt, không thể đổi ngày bắt đầu");
         Boolean conflicts = jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM year_period_starts s WHERE s.shop_id = ? AND s.year_number <> ?
                     AND NOT EXISTS (SELECT 1 FROM year_end_balances b WHERE b.shop_id = s.shop_id AND b.year_number = s.year_number))
                     OR EXISTS (SELECT 1 FROM year_end_balances b WHERE b.shop_id = ? AND b.period_to >= ?)
-                """, Boolean.class, shopId, year, shopId, SqlDialect.bindDate(sqlite, from));
+                """, Boolean.class, shopId, year, shopId, SqlDialect.bindDate(from));
         if (Boolean.TRUE.equals(conflicts)) throw invalid("Kỳ mới phải bắt đầu sau các kỳ đã chốt và không trùng kỳ đang mở");
         LocalDate latestClose = latestClose(shopId);
         if (latestClose != null && !from.equals(latestClose.plusDays(1))) throw invalid(nextPeriodStartMessage(latestClose));
@@ -403,18 +392,15 @@ public class YearEndBalanceService {
                 Integer.class, shopId, year);
         if (closedMonths != null && closedMonths > 0) throw invalid("Kỳ đã có tháng chốt; không thể đổi mốc bắt đầu");
         var end = jdbc.query("SELECT period_to FROM year_period_drafts WHERE shop_id = ? AND year_number = ?",
-                (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shopId, year).stream().findFirst().orElse(null);
+                (rs, i) -> SqlDialect.readDate(rs, 1), shopId, year).stream().findFirst().orElse(null);
         if (end != null) validateNamedPeriod(year, from, end);
-        Object boundFrom = SqlDialect.bindDate(sqlite, from);
-        jdbc.update(sqlite ? """
+        String boundFrom = SqlDialect.bindDate(from);
+        jdbc.update("""
                 INSERT INTO year_period_starts (shop_id, year_number, period_from, period_name) VALUES (?, ?, ?, ?)
                 ON CONFLICT (shop_id, year_number) DO UPDATE SET period_from = excluded.period_from,
                     period_name = excluded.period_name, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+07:00')
-                """ : """
-                INSERT INTO year_period_starts (shop_id, year_number, period_from, period_name) VALUES (?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE period_from = VALUES(period_from), period_name = VALUES(period_name), updated_at = NOW(3)
                 """, shopId, year, boundFrom, name.trim());
-        jdbc.update("UPDATE year_period_drafts SET period_from = ?, updated_at = " + SqlDialect.nowExpr(sqlite) + " WHERE shop_id = ? AND year_number = ?",
+        jdbc.update("UPDATE year_period_drafts SET period_from = ?, updated_at = " + SqlDialect.nowExpr() + " WHERE shop_id = ? AND year_number = ?",
                 boundFrom, shopId, year);
         if (ShopContext.MANUFACTURING.equals(ShopContext.code()))
             jdbc.update("UPDATE factory_year_counts SET period_from = ? WHERE year_number = ? AND status <> 'CLOSED'", boundFrom, year);
@@ -425,10 +411,10 @@ public class YearEndBalanceService {
     public Period saveDraftPeriod(int year, LocalDate from, LocalDate to) {
         validateNamedPeriod(year, from, to);
         long shopId = shops.currentId();
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shopId);
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
         if (get(year) != null) throw invalid("Năm đã chốt, không thể đổi ngày kỳ");
         var savedStart = jdbc.query("SELECT period_from FROM year_period_starts WHERE shop_id = ? AND year_number = ?",
-                (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shopId, year).stream().findFirst().orElse(null);
+                (rs, i) -> SqlDialect.readDate(rs, 1), shopId, year).stream().findFirst().orElse(null);
         if (savedStart == null) throw invalid("Hãy lưu ngày bắt đầu trước");
         if (!savedStart.equals(from)) throw invalid("Ngày bắt đầu khác ngày đã lưu");
         LocalDate priorEnd = previousClose(shopId, from);
@@ -437,33 +423,29 @@ public class YearEndBalanceService {
         LocalDate cutoff = to.plusDays(1);
         LocalDate activeEnd = activeEnd(from);
         if (nextStart != null && !activeEnd.isBefore(nextStart)) activeEnd = nextStart.minusDays(1);
-        Object cutoffTs = SqlDialect.bindDateTime(sqlite, cutoff.atStartOfDay());
-        Object activeEndTs = SqlDialect.bindDateTime(sqlite, activeEnd.plusDays(1).atStartOfDay());
+        String cutoffTs = SqlDialect.bindDateTime(cutoff.atStartOfDay());
+        String activeEndTs = SqlDialect.bindDateTime(activeEnd.plusDays(1).atStartOfDay());
         Boolean cutsActivity = jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM shop_month_periods WHERE shop_id = ? AND period_year = ? AND month_start > ?)
                     OR EXISTS(SELECT 1 FROM stock_documents WHERE shop_id = ? AND document_date >= ? AND document_date < ?)
                     OR EXISTS(SELECT 1 FROM financial_transactions WHERE shop_id = ? AND transaction_date >= ? AND transaction_date < ?)
-                """, Boolean.class, shopId, year, SqlDialect.bindDate(sqlite, YearMonth.from(to).atDay(1)),
+                """, Boolean.class, shopId, year, SqlDialect.bindDate(YearMonth.from(to).atDay(1)),
                 shopId, cutoffTs, activeEndTs,
                 shopId, cutoffTs, activeEndTs);
         if (Boolean.TRUE.equals(cutsActivity))
             throw invalid("Ngày kết thúc không được bỏ lại tháng đã mở hoặc giao dịch đã ghi trong kỳ.");
-        Object boundFrom = SqlDialect.bindDate(sqlite, from);
-        Object boundTo = SqlDialect.bindDate(sqlite, to);
+        String boundFrom = SqlDialect.bindDate(from);
+        String boundTo = SqlDialect.bindDate(to);
         Integer overlap = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM year_end_balances
                 WHERE shop_id = ? AND year_number <> ? AND period_from <= ? AND period_to >= ?
                 """, Integer.class, shopId, year, boundTo, boundFrom);
         if (overlap != null && overlap > 0) throw invalid("Khoảng ngày trùng kỳ đã chốt");
-        jdbc.update(sqlite ? """
+        jdbc.update("""
                 INSERT INTO year_period_drafts (shop_id, year_number, period_from, period_to)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT (shop_id, year_number) DO UPDATE SET period_from = excluded.period_from,
                     period_to = excluded.period_to, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+07:00')
-                """ : """
-                INSERT INTO year_period_drafts (shop_id, year_number, period_from, period_to)
-                VALUES (?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE period_from = VALUES(period_from), period_to = VALUES(period_to), updated_at = NOW(3)
                 """, shopId, year, boundFrom, boundTo);
         if (ShopContext.MANUFACTURING.equals(ShopContext.code())) {
             jdbc.update("UPDATE factory_year_counts SET period_from = ?, period_to = ? WHERE year_number = ? AND status <> 'CLOSED'",
@@ -476,38 +458,38 @@ public class YearEndBalanceService {
         return jdbc.query("""
                 SELECT year_number, period_from, period_to, inventory_kg, inventory_value, customer_debt, supplier_debt, profit, closed_at
                 FROM year_end_balances WHERE shop_id = ? AND year_number = ?
-                """, (rs, i) -> new Balance(rs.getInt(1), SqlDialect.readDate(sqlite, rs, 2), SqlDialect.readDate(sqlite, rs, 3),
+                """, (rs, i) -> new Balance(rs.getInt(1), SqlDialect.readDate(rs, 2), SqlDialect.readDate(rs, 3),
                 rs.getBigDecimal(4), rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8),
-                SqlDialect.readDateTime(sqlite, rs, 9)), shops.currentId(), year)
+                SqlDialect.readDateTime(rs, 9)), shops.currentId(), year)
                 .stream().findFirst().orElse(null);
     }
 
     @Transactional
     public Balance reopenYear(int year) {
         long shopId = shops.currentId();
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shopId);
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
         Balance balance = get(year);
         if (balance == null) throw invalid("Kỳ này chưa chốt");
         Boolean successorStarted = jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM year_period_starts WHERE shop_id = ? AND year_number <> ? AND period_from > ?)
-                """, Boolean.class, shopId, year, SqlDialect.bindDate(sqlite, balance.periodTo()));
+                """, Boolean.class, shopId, year, SqlDialect.bindDate(balance.periodTo()));
         if (Boolean.TRUE.equals(successorStarted)) throw invalid("Kỳ sau đã dùng bản chốt; không thể mở lại kỳ trước");
-        Object periodTo = SqlDialect.bindDate(sqlite, balance.periodTo());
+        String periodTo = SqlDialect.bindDate(balance.periodTo());
         Boolean dependent = jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM year_end_balances WHERE shop_id = ? AND period_to > ?)
                     OR EXISTS (SELECT 1 FROM monthly_books WHERE shop_id = ? AND month_start > ?)
                     OR EXISTS (SELECT 1 FROM distribution_period_closings WHERE shop_id = ? AND period_to > ?)
                 """, Boolean.class, shopId, periodTo, shopId,
-                SqlDialect.bindDate(sqlite, balance.periodTo().withDayOfMonth(1).minusDays(1)), shopId, periodTo);
+                SqlDialect.bindDate(balance.periodTo().withDayOfMonth(1).minusDays(1)), shopId, periodTo);
         if (Boolean.TRUE.equals(dependent)) throw invalid("Đã có bản chốt tháng này hoặc kỳ sau; không thể mở lại kiểm kê năm");
         if (shops.isDistribution()) {
             Boolean laterStock = jdbc.queryForObject("""
                     SELECT EXISTS (SELECT 1 FROM stock_movements m JOIN products p ON p.id = m.product_id
                                    WHERE p.shop_id = ? AND m.movement_at >= ?)
-                    """, Boolean.class, shopId, SqlDialect.bindDateTime(sqlite, balance.periodTo().plusDays(1).atStartOfDay()));
+                    """, Boolean.class, shopId, SqlDialect.bindDateTime(balance.periodTo().plusDays(1).atStartOfDay()));
             if (Boolean.TRUE.equals(laterStock)) throw invalid("Kho đã phát sinh sau ngày chốt. Không thể dùng số cân hiện tại để sửa kiểm kê kỳ trước");
             jdbc.update("DELETE FROM distribution_period_closings WHERE shop_id = ? AND period_from = ? AND period_to = ?",
-                    shopId, SqlDialect.bindDate(sqlite, balance.periodFrom()), periodTo);
+                    shopId, SqlDialect.bindDate(balance.periodFrom()), periodTo);
         } else {
             jdbc.update("UPDATE factory_year_counts SET status = 'DRAFT', closed_at = NULL, closed_payroll_cost = NULL WHERE year_number = ? AND status = 'CLOSED'", year);
         }
@@ -518,7 +500,7 @@ public class YearEndBalanceService {
 
     @Transactional
     public void save(int year, LocalDate from, LocalDate to, BigDecimal inventoryKg, BigDecimal inventoryValue, BigDecimal profit) {
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shops.currentId());
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
         Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM year_end_balances WHERE shop_id = ? AND year_number = ?",
                 Integer.class, shops.currentId(), year);
         if (existing != null && existing > 0) throw invalid("Kỳ đã chốt; bản chốt lịch sử được giữ nguyên");
@@ -528,22 +510,22 @@ public class YearEndBalanceService {
                 SELECT COUNT(*) FROM stock_documents WHERE shop_id = ? AND status = 'DRAFT'
                   AND document_date >= ? AND document_date < ?
                 """, Integer.class, shops.currentId(),
-                SqlDialect.bindDateTime(sqlite, from.atStartOfDay()),
-                SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()));
+                SqlDialect.bindDateTime(from.atStartOfDay()),
+                SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
         if (drafts != null && drafts > 0)
             throw invalid("Còn phiếu nháp trong kỳ; hãy xác nhận hoặc hủy trước khi chốt năm");
         var savedStart = jdbc.query("SELECT period_from FROM year_period_starts WHERE shop_id = ? AND year_number = ?",
-                (rs, i) -> SqlDialect.readDate(sqlite, rs, 1), shops.currentId(), year)
+                (rs, i) -> SqlDialect.readDate(rs, 1), shops.currentId(), year)
                 .stream().findFirst().orElse(null);
         if (savedStart == null || !from.equals(savedStart))
             throw invalid("Hãy lưu ngày bắt đầu kỳ trước khi chốt");
         var configured = jdbc.query("SELECT period_from, period_to FROM year_period_drafts WHERE shop_id = ? AND year_number = ?",
-                (rs, i) -> new LocalDate[] {SqlDialect.readDate(sqlite, rs, 1), SqlDialect.readDate(sqlite, rs, 2)}, shops.currentId(), year)
+                (rs, i) -> new LocalDate[] {SqlDialect.readDate(rs, 1), SqlDialect.readDate(rs, 2)}, shops.currentId(), year)
                 .stream().findFirst().orElse(null);
         if (configured == null || !from.equals(configured[0]) || !to.equals(configured[1]))
             throw invalid("Hãy lưu ngày kết thúc kỳ trước khi chốt");
-        Object boundFrom = SqlDialect.bindDate(sqlite, from);
-        Object boundTo = SqlDialect.bindDate(sqlite, to);
+        String boundFrom = SqlDialect.bindDate(from);
+        String boundTo = SqlDialect.bindDate(to);
         Integer overlapping = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM year_end_balances
                 WHERE shop_id = ? AND year_number <> ? AND period_from <= ? AND period_to >= ?
@@ -552,10 +534,10 @@ public class YearEndBalanceService {
         LocalDate priorEnd = previousClose(shops.currentId(), from);
         LocalDate nextStart = nextPeriodStart(shops.currentId(), year, from);
         validatePeriod(from, to, priorEnd, nextStart);
-        Object cutoff = SqlDialect.bindTimestamp(sqlite, to.plusDays(1).atStartOfDay());
+        String cutoff = SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
         BigDecimal customerDebt = debt("SALE", cutoff);
         BigDecimal supplierDebt = debt("PURCHASE", cutoff);
-        jdbc.update(sqlite ? """
+        jdbc.update("""
                 INSERT INTO year_end_balances
                 (shop_id, year_number, period_from, period_to, inventory_kg, inventory_value, customer_debt, supplier_debt, profit, closed_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now', '+07:00'))
@@ -564,31 +546,16 @@ public class YearEndBalanceService {
                   supplier_debt = excluded.supplier_debt, profit = excluded.profit,
                   period_from = excluded.period_from, period_to = excluded.period_to,
                   closed_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+07:00')
-                """ : """
-                INSERT INTO year_end_balances
-                (shop_id, year_number, period_from, period_to, inventory_kg, inventory_value, customer_debt, supplier_debt, profit, closed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))
-                ON DUPLICATE KEY UPDATE inventory_kg = VALUES(inventory_kg),
-                  inventory_value = VALUES(inventory_value), customer_debt = VALUES(customer_debt),
-                  supplier_debt = VALUES(supplier_debt), profit = VALUES(profit),
-                  period_from = VALUES(period_from), period_to = VALUES(period_to), closed_at = NOW(3)
                 """, shops.currentId(), year, boundFrom, boundTo,
-                sqlite ? SqlDialect.scaleQty(inventoryKg) : inventoryKg,
-                sqlite ? SqlDialect.scaleMoney(inventoryValue) : inventoryValue,
-                sqlite ? SqlDialect.scaleMoney(customerDebt) : customerDebt,
-                sqlite ? SqlDialect.scaleMoney(supplierDebt) : supplierDebt,
-                sqlite ? SqlDialect.scaleMoney(profit) : profit);
+                SqlDialect.scaleQty(inventoryKg),
+                SqlDialect.scaleMoney(inventoryValue),
+                SqlDialect.scaleMoney(customerDebt),
+                SqlDialect.scaleMoney(supplierDebt),
+                SqlDialect.scaleMoney(profit));
         if (shops.isDistribution()) {
-            jdbc.update(sqlite ? """
+            jdbc.update("""
                     INSERT INTO year_end_inventory_categories (shop_id, year_number, category_id, category_name, raw_kg)
                     SELECT ?, ?, c.id, c.name, decimal_sum(m.quantity_delta_base)
-                    FROM stock_movements m JOIN products p ON p.id = m.product_id
-                    JOIN product_categories c ON c.id = m.category_id
-                    WHERE p.shop_id = ? AND m.movement_at < ?
-                    GROUP BY c.id, c.name
-                    """ : """
-                    INSERT INTO year_end_inventory_categories (shop_id, year_number, category_id, category_name, raw_kg)
-                    SELECT ?, ?, c.id, c.name, SUM(m.quantity_delta_base)
                     FROM stock_movements m JOIN products p ON p.id = m.product_id
                     JOIN product_categories c ON c.id = m.category_id
                     WHERE p.shop_id = ? AND m.movement_at < ?
@@ -629,30 +596,16 @@ public class YearEndBalanceService {
             throw invalid("Ngày chốt phải sát với kỳ năm sau đã chốt");
     }
 
-    private BigDecimal debt(String type, Object cutoff) {
-        if (sqlite) {
-            String payment = "SALE".equals(type)
-                    ? "SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id AND p.payment_date < ?"
-                    : "SELECT decimal_sum(f.amount) FROM financial_transactions f WHERE f.reference_type = 'STOCK_DOCUMENT' "
-                    + "AND f.reference_id = d.id AND f.category = 'PURCHASE_PAYMENT' "
-                    + "AND f.status = 'CONFIRMED' AND f.transaction_date < ?";
-            return jdbc.queryForObject("""
-                    SELECT COALESCE(decimal_sum(decimal_max(decimal_subtract(d.total_amount, COALESCE((
-                    """ + payment + """
-                    ), '0')), '0')), '0') FROM stock_documents d
-                    WHERE d.shop_id = ? AND d.document_type = ? AND d.status = 'CONFIRMED'
-                      AND d.is_internal = 0 AND d.document_date < ?
-                    """, BigDecimal.class, cutoff, shops.currentId(), type, cutoff);
-        }
+    private BigDecimal debt(String type, String cutoff) {
         String payment = "SALE".equals(type)
-                ? "SELECT SUM(p.amount) FROM sales_payments p WHERE p.document_id = d.id AND p.payment_date < ?"
-                : "SELECT SUM(f.amount) FROM financial_transactions f WHERE f.reference_type = 'STOCK_DOCUMENT' "
+                ? "SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id AND p.payment_date < ?"
+                : "SELECT decimal_sum(f.amount) FROM financial_transactions f WHERE f.reference_type = 'STOCK_DOCUMENT' "
                 + "AND f.reference_id = d.id AND f.category = 'PURCHASE_PAYMENT' "
                 + "AND f.status = 'CONFIRMED' AND f.transaction_date < ?";
         return jdbc.queryForObject("""
-                SELECT COALESCE(SUM(GREATEST(d.total_amount - COALESCE((
+                SELECT COALESCE(decimal_sum(decimal_max(decimal_subtract(d.total_amount, COALESCE((
                 """ + payment + """
-                ), 0), 0)), 0) FROM stock_documents d
+                ), '0')), '0')), '0') FROM stock_documents d
                 WHERE d.shop_id = ? AND d.document_type = ? AND d.status = 'CONFIRMED'
                   AND d.is_internal = 0 AND d.document_date < ?
                 """, BigDecimal.class, cutoff, shops.currentId(), type, cutoff);

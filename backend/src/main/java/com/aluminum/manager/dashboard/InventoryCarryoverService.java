@@ -17,13 +17,12 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class InventoryCarryoverService {
     private final JdbcTemplate jdbc;
-    private final boolean sqlite;
     private final ShopAccess shops;
     private final YearEndBalanceService periods;
     private final ObjectMapper mapper;
 
     public InventoryCarryoverService(JdbcTemplate jdbc, ShopAccess shops, YearEndBalanceService periods, ObjectMapper mapper) {
-        this.jdbc = jdbc; this.sqlite = SqlDialect.isSqlite(jdbc); this.shops = shops; this.periods = periods; this.mapper = mapper;
+        this.jdbc = jdbc; this.shops = shops; this.periods = periods; this.mapper = mapper;
     }
 
     public record Row(long categoryId, String category, BigDecimal rawKg, BigDecimal scrapKg) {}
@@ -45,7 +44,7 @@ public class InventoryCarryoverService {
         }
         LocalDate cutoff = from.minusDays(1);
         var annual = jdbc.query("SELECT year_number, inventory_kg FROM year_end_balances WHERE shop_id = ? AND period_to = ?",
-                (rs, i) -> new Annual(rs.getInt(1), rs.getBigDecimal(2)), shops.currentId(), SqlDialect.bindDate(sqlite, cutoff));
+                (rs, i) -> new Annual(rs.getInt(1), rs.getBigDecimal(2)), shops.currentId(), SqlDialect.bindDate(cutoff));
         if (!annual.isEmpty()) {
             var previous = annual.get(0);
             var rows = jdbc.query("SELECT category_id, category_name, raw_kg FROM year_end_inventory_categories WHERE shop_id = ? AND year_number = ? ORDER BY category_name, category_id",
@@ -63,7 +62,7 @@ public class InventoryCarryoverService {
             return result(from, cutoff, "YEAR", rows);
         }
         var monthly = jdbc.query("SELECT snapshot_json FROM monthly_books WHERE shop_id = ? AND month_start = ? ORDER BY period_year DESC",
-                (rs, i) -> mapper.readValue(rs.getString(1), MonthlyBookController.Snapshot.class), shops.currentId(), SqlDialect.bindDate(sqlite, cutoff.withDayOfMonth(1)));
+                (rs, i) -> mapper.readValue(rs.getString(1), MonthlyBookController.Snapshot.class), shops.currentId(), SqlDialect.bindDate(cutoff.withDayOfMonth(1)));
         for (var snapshot : monthly) {
             if (snapshot.closed() && cutoff.equals(snapshot.to()) && snapshot.counts() != null) {
                 if (snapshot.counts().stream().anyMatch(c -> c.rawKg() == null || c.scrapKg() == null))
@@ -76,17 +75,12 @@ public class InventoryCarryoverService {
     }
 
     private List<Row> legacyAnnualRows(int year, LocalDate to) {
-        if (shops.isDistribution()) return jdbc.query(sqlite ? """
+        if (shops.isDistribution()) return jdbc.query("""
                 SELECT c.id, c.name, decimal_sum(m.quantity_delta_base)
                 FROM stock_movements m JOIN products p ON p.id = m.product_id
                 JOIN product_categories c ON c.id = m.category_id
                 WHERE p.shop_id = ? AND m.movement_at < ? GROUP BY c.id, c.name
-                """ : """
-                SELECT c.id, c.name, SUM(m.quantity_delta_base)
-                FROM stock_movements m JOIN products p ON p.id = m.product_id
-                JOIN product_categories c ON c.id = m.category_id
-                WHERE p.shop_id = ? AND m.movement_at < ? GROUP BY c.id, c.name
-                """, (rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), null), shops.currentId(), SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()));
+                """, (rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), null), shops.currentId(), SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
         return jdbc.query("""
                 SELECT c.id, c.name, r.quantity_kg FROM factory_raw_counts r
                 JOIN product_categories c ON c.id = r.category_id WHERE r.year_number = ? AND c.shop_id = ?

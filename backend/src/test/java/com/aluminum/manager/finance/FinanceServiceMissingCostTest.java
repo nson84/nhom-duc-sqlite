@@ -24,7 +24,7 @@ class FinanceServiceMissingCostTest {
             if (sql.contains("cost_total_snapshot") && !sql.contains("standard_cost_total_snapshot"))
                 return missingActual ? null : new BigDecimal("60");
             if (sql.contains("standard_cost_total_snapshot")) return new BigDecimal("60");
-            if (sql.contains("SUM(total_amount)") && sql.contains("'SALE'")) return new BigDecimal("100");
+            if (sql.contains("decimal_sum(total_amount)") && sql.contains("'SALE'")) return new BigDecimal("100");
             return BigDecimal.ZERO;
         });
         ShopAccess shops = mock(ShopAccess.class);

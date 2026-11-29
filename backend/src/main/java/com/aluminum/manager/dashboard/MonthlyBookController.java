@@ -26,7 +26,6 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/api/v1/dashboard/monthly-book")
 public class MonthlyBookController {
     private final JdbcTemplate jdbc;
-    private final boolean sqlite;
     private final ShopAccess shops;
     private final YearEndBalanceService periods;
     private final ObjectMapper mapper;
@@ -36,7 +35,6 @@ public class MonthlyBookController {
 
     public MonthlyBookController(JdbcTemplate jdbc, ShopAccess shops, YearEndBalanceService periods, ObjectMapper mapper, MonthlyInventoryValuation valuation, StockDocumentService stock, InventoryCarryoverService carryover) {
         this.jdbc = jdbc;
-        this.sqlite = SqlDialect.isSqlite(jdbc);
         this.shops = shops;
         this.periods = periods;
         this.mapper = mapper;
@@ -64,7 +62,7 @@ public class MonthlyBookController {
     public ApiResponse<Snapshot> reconcile(@Valid @RequestBody ReconcileInput input) {
         if (!shops.isDistribution()) throw invalid("Chỉ Phân phối cập nhật tồn kho theo số cân tháng");
         long shopId = shops.currentId();
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shopId);
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
         Snapshot current = get(input.year(), input.month()).data();
         if (current.closed()) throw invalid("Tháng đã có bản chốt sổ");
         if (current.to().isAfter(LocalDate.now())) throw invalid("Chỉ chốt sổ tháng đã kết thúc");
@@ -86,22 +84,15 @@ public class MonthlyBookController {
             BigDecimal counted = item.countedQuantityKg().setScale(InventoryMath.QTY_SCALE, InventoryMath.ROUNDING);
             BigDecimal scrap = item.scrapKg() == null ? BigDecimal.ZERO : item.scrapKg();
             boolean unchanged = counted.compareTo(balance.quantityBase()) == 0;
-            boolean alreadyCounted = unchanged && Boolean.TRUE.equals(jdbc.queryForObject(sqlite ? """
+            boolean alreadyCounted = unchanged && Boolean.TRUE.equals(jdbc.queryForObject("""
                     SELECT EXISTS(SELECT 1 FROM distribution_inventory_count_evidence e
                        WHERE e.shop_id = ? AND e.product_id = ? AND e.category_id = ?
                          AND decimal_compare(e.counted_quantity_kg, ?) = 0 AND e.counted_at >= ?
                          AND NOT EXISTS (SELECT 1 FROM stock_movements m
                              WHERE m.product_id = e.product_id AND m.category_id = e.category_id
                                AND (m.created_at > e.counted_at OR m.movement_at > e.counted_at)))
-                    """ : """
-                    SELECT EXISTS(SELECT 1 FROM distribution_inventory_count_evidence e
-                       WHERE e.shop_id = ? AND e.product_id = ? AND e.category_id = ?
-                         AND e.counted_quantity_kg = ? AND e.counted_at >= ?
-                         AND NOT EXISTS (SELECT 1 FROM stock_movements m
-                             WHERE m.product_id = e.product_id AND m.category_id = e.category_id
-                               AND (m.created_at > e.counted_at OR m.movement_at > e.counted_at)))
                     """, Boolean.class, shopId, item.productId(), item.categoryId(), counted,
-                    SqlDialect.bindDateTime(sqlite, current.to().atStartOfDay())));
+                    SqlDialect.bindDateTime(current.to().atStartOfDay())));
             if (alreadyCounted) {
                 if (item.scrapKg() != null && scrap.compareTo(balance.latestCountScrapKg()) != 0)
                     throw invalid("Dòng đã kiểm kê có số vụn khác. Hãy đối chiếu số vụn đã lưu trước khi chốt.");
@@ -139,7 +130,7 @@ public class MonthlyBookController {
         LocalDate to = effectiveEnd.isBefore(selected.atEndOfMonth())
                 ? effectiveEnd : selected.atEndOfMonth();
         var saved = jdbc.query("SELECT snapshot_json FROM monthly_books WHERE shop_id = ? AND month_start = ? AND period_year = ?",
-                (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(sqlite, selected.atDay(1)), year);
+                (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(selected.atDay(1)), year);
         if (!saved.isEmpty()) return ApiResponse.ok(saved.get(0), null);
         var counts = jdbc.query("SELECT id, name FROM product_categories WHERE shop_id = ? ORDER BY id",
                 (rs, i) -> new Count(rs.getLong(1), rs.getString(2), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null), shops.currentId());
@@ -147,21 +138,15 @@ public class MonthlyBookController {
         String block = distribution ? reconciliationBlock(period, selected, to) : null;
         return ApiResponse.ok(new Snapshot(year, month, from, to, counts,
                 revenue(from, to), documentTotal("PURCHASE", from, to),
-                jdbc.queryForObject(sqlite ? """
+                jdbc.queryForObject("""
                     SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
                     WHERE shop_id = ? AND status = 'CONFIRMED' AND transaction_type = 'EXPENSE'
                       AND (category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'OTHER_EXPENSE')
                            OR (category = 'PAYROLL' AND reference_type = 'MANUAL'))
                       AND transaction_date >= ? AND transaction_date < ?
-                    """ : """
-                    SELECT COALESCE(SUM(amount), 0) FROM financial_transactions
-                    WHERE shop_id = ? AND status = 'CONFIRMED' AND transaction_type = 'EXPENSE'
-                      AND (category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'OTHER_EXPENSE')
-                           OR (category = 'PAYROLL' AND reference_type = 'MANUAL'))
-                      AND transaction_date >= ? AND transaction_date < ?
                     """, BigDecimal.class, shops.currentId(),
-                        SqlDialect.bindDateTime(sqlite, from.atStartOfDay()),
-                        SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()))
+                        SqlDialect.bindDateTime(from.atStartOfDay()),
+                        SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()))
                         .add(YearMonth.from(from).atEndOfMonth().isAfter(to) ? BigDecimal.ZERO : payroll(from)),
                 false, openingValue(from), null, internalOut(from, to), null,
                 distribution ? List.of() : categoryFlows(year, month, period.periodFrom(), from, to, counts),
@@ -169,7 +154,7 @@ public class MonthlyBookController {
     }
 
     private List<StockAtClose> stockAtClose(LocalDate to, boolean includeEmptyBalances) {
-        return jdbc.query(sqlite ? """
+        return jdbc.query("""
                 SELECT p.id, c.id, p.name, c.name, COALESCE(decimal_sum(m.quantity_delta_base), '0')
                 FROM stock_balances b JOIN products p ON p.id = b.product_id
                 JOIN product_categories c ON c.id = b.category_id
@@ -178,17 +163,8 @@ public class MonthlyBookController {
                 WHERE p.shop_id = ? AND (? OR m.id IS NOT NULL)
                 GROUP BY p.id, c.id, p.name, c.name
                 ORDER BY p.name, c.name, p.id, c.id
-                """ : """
-                SELECT p.id, c.id, p.name, c.name, COALESCE(SUM(m.quantity_delta_base), 0)
-                FROM stock_balances b JOIN products p ON p.id = b.product_id
-                JOIN product_categories c ON c.id = b.category_id
-                LEFT JOIN stock_movements m ON m.product_id = b.product_id AND m.category_id = b.category_id
-                  AND m.movement_at < ?
-                WHERE p.shop_id = ? AND (? OR m.id IS NOT NULL)
-                GROUP BY p.id, c.id, p.name, c.name
-                ORDER BY p.name, c.name, p.id, c.id
                 """, (rs, i) -> new StockAtClose(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getBigDecimal(5)),
-                SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()), shops.currentId(), includeEmptyBalances);
+                SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()), shops.currentId(), includeEmptyBalances);
     }
 
     private String reconciliationBlock(YearEndBalanceService.Period period, YearMonth month, LocalDate to) {
@@ -204,7 +180,7 @@ public class MonthlyBookController {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM stock_movements m JOIN products p ON p.id = m.product_id
                 WHERE p.shop_id = ? AND m.movement_at >= ?)
-                """, Boolean.class, shops.currentId(), SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay())));
+                """, Boolean.class, shops.currentId(), SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())));
     }
 
     private static String laterMovementsMessage() {
@@ -222,7 +198,7 @@ public class MonthlyBookController {
             var priorBooks = jdbc.query("""
                     SELECT snapshot_json FROM monthly_books
                     WHERE shop_id = ? AND period_year = ? AND month_start < ? ORDER BY month_start DESC
-                    """, (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), year, SqlDialect.bindDate(sqlite, from));
+                    """, (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), year, SqlDialect.bindDate(from));
             var prior = priorBooks.stream()
                     .filter(book -> book.closed() && !book.from().isBefore(periodFrom) && book.to().isBefore(from))
                     .filter(book -> book.counts() != null && book.counts().stream().allMatch(row -> row.rawKg() != null && row.scrapKg() != null))
@@ -248,7 +224,7 @@ public class MonthlyBookController {
 
     private HashMap<Long, CategoryFlow> documentFlows(LocalDate from, LocalDate until) {
         var flows = new HashMap<Long, CategoryFlow>();
-        jdbc.query(sqlite ? """
+        jdbc.query("""
                 SELECT i.category_id,
                        COALESCE(decimal_sum(CASE WHEN d.document_type = 'PURCHASE' THEN i.quantity_base ELSE '0' END), '0') AS purchased,
                        COALESCE(decimal_sum(CASE WHEN d.document_type = 'SALE' THEN i.quantity_base ELSE '0' END), '0') AS delivered
@@ -258,28 +234,17 @@ public class MonthlyBookController {
                        AND COALESCE(i.billing_unit, 'kg') <> 'm2'))
                   AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
                 GROUP BY i.category_id
-                """ : """
-                SELECT i.category_id,
-                       SUM(CASE WHEN d.document_type = 'PURCHASE' THEN i.quantity_base ELSE 0 END) AS purchased,
-                       SUM(CASE WHEN d.document_type = 'SALE' THEN i.quantity_base ELSE 0 END) AS delivered
-                FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-                WHERE d.shop_id = ? AND d.status = 'CONFIRMED' AND d.document_date >= ? AND d.document_date < ?
-                  AND (d.document_type = 'PURCHASE' OR (d.document_type = 'SALE' AND d.is_internal = 0
-                       AND COALESCE(i.billing_unit, 'kg') <> 'm2'))
-                  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-                GROUP BY i.category_id
                 """, rs -> {
             long id = rs.getLong("category_id");
             flows.put(id, new CategoryFlow(id, BigDecimal.ZERO, rs.getBigDecimal("purchased"), rs.getBigDecimal("delivered")));
-        }, shops.currentId(), SqlDialect.bindDateTime(sqlite, from.atStartOfDay()), SqlDialect.bindDateTime(sqlite, until.atStartOfDay()));
+        }, shops.currentId(), SqlDialect.bindDateTime(from.atStartOfDay()), SqlDialect.bindDateTime(until.atStartOfDay()));
         return flows;
     }
 
     @PostMapping
     @Transactional
     public ApiResponse<Snapshot> close(@Valid @RequestBody Input input) {
-        // Serialize closing attempts for this shop while the snapshot is created.
-        jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shops.currentId());
+        jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
         Snapshot current = get(input.year(), input.month()).data();
         if (current.closed()) throw invalid("Tháng đã có bản chốt sổ");
         if (current.to().isAfter(LocalDate.now())) throw invalid("Chỉ chốt sổ tháng đã kết thúc");
@@ -293,8 +258,8 @@ public class MonthlyBookController {
                 SELECT COUNT(*) FROM stock_documents WHERE shop_id = ? AND status = 'DRAFT'
                   AND document_date >= ? AND document_date < ?
                 """, Integer.class, shops.currentId(),
-                SqlDialect.bindDateTime(sqlite, current.from().atStartOfDay()),
-                SqlDialect.bindDateTime(sqlite, current.to().plusDays(1).atStartOfDay()));
+                SqlDialect.bindDateTime(current.from().atStartOfDay()),
+                SqlDialect.bindDateTime(current.to().plusDays(1).atStartOfDay()));
         if (drafts != null && drafts > 0) throw invalid("Còn phiếu nháp trong tháng; hãy xử lý trước khi chốt sổ");
         var ids = new HashSet<Long>();
         for (Count count : input.counts()) {
@@ -324,30 +289,23 @@ public class MonthlyBookController {
         Snapshot snapshot = new Snapshot(current.year(), current.month(), current.from(), current.to(), counts,
                 current.sales(), current.purchases(), current.expenses(), true, current.openingValue(), endingValue, current.internalOut(), profit, current.categoryFlows(), null, null);
         jdbc.update("INSERT INTO monthly_books (shop_id, month_start, period_year, snapshot_json) VALUES (?, ?, ?, ?)",
-                shops.currentId(), SqlDialect.bindDate(sqlite, parse(input.month()).atDay(1)), input.year(), mapper.writeValueAsString(snapshot));
+                shops.currentId(), SqlDialect.bindDate(parse(input.month()).atDay(1)), input.year(), mapper.writeValueAsString(snapshot));
         return ApiResponse.ok(snapshot, "Đã lưu sổ tháng và kiểm kê");
     }
 
     private BigDecimal revenue(LocalDate from, LocalDate to) {
         BigDecimal sales = documentTotal("SALE", from, to);
         if (shops.isDistribution()) return sales;
-        return sales.add(jdbc.queryForObject(sqlite
-                        ? "SELECT COALESCE(decimal_sum(total_amount), '0') FROM factory_scrap_sales WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?"
-                        : "SELECT COALESCE(SUM(total_amount), 0) FROM factory_scrap_sales WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?",
-                BigDecimal.class, shops.currentId(), SqlDialect.bindDateTime(sqlite, from.atStartOfDay()), SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay())));
+        return sales.add(jdbc.queryForObject(
+                "SELECT COALESCE(decimal_sum(total_amount), '0') FROM factory_scrap_sales WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?",
+                BigDecimal.class, shops.currentId(), SqlDialect.bindDateTime(from.atStartOfDay()), SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())));
     }
 
     private BigDecimal payroll(LocalDate from) {
         if (shops.isDistribution()) return BigDecimal.ZERO;
-        return jdbc.queryForObject(sqlite ? """
+        return jdbc.queryForObject("""
                 SELECT COALESCE(decimal_sum(decimal_add(decimal_subtract(decimal_add(decimal_add(decimal_add(pd.base_pay, pd.overtime_pay), pd.bonus_pay), pd.allowances), pd.deductions),
                     COALESCE(pd.holiday_bonus_received, '0'))), '0')
-                FROM payroll_details pd JOIN payroll_periods pp ON pp.id = pd.payroll_period_id
-                JOIN employees e ON e.id = pd.employee_id
-                WHERE e.shop_id = ? AND pp.period_year = ? AND pp.period_month = ?
-                """ : """
-                SELECT COALESCE(SUM(pd.base_pay + pd.overtime_pay + pd.bonus_pay + pd.allowances - pd.deductions
-                    + COALESCE(pd.holiday_bonus_received, 0)), 0)
                 FROM payroll_details pd JOIN payroll_periods pp ON pp.id = pd.payroll_period_id
                 JOIN employees e ON e.id = pd.employee_id
                 WHERE e.shop_id = ? AND pp.period_year = ? AND pp.period_month = ?
@@ -357,34 +315,29 @@ public class MonthlyBookController {
     private BigDecimal openingValue(LocalDate from) {
         LocalDate cutoff = from.minusDays(1);
         var annual = jdbc.query("SELECT inventory_value FROM year_end_balances WHERE shop_id = ? AND period_to = ?",
-                (rs, i) -> rs.getBigDecimal(1), shops.currentId(), SqlDialect.bindDate(sqlite, cutoff));
+                (rs, i) -> rs.getBigDecimal(1), shops.currentId(), SqlDialect.bindDate(cutoff));
         if (!annual.isEmpty()) return annual.get(0);
         var previous = jdbc.query("SELECT snapshot_json FROM monthly_books WHERE shop_id = ? AND month_start = ?",
-                (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(sqlite, cutoff.withDayOfMonth(1)));
+                (rs, i) -> mapper.readValue(rs.getString(1), Snapshot.class), shops.currentId(), SqlDialect.bindDate(cutoff.withDayOfMonth(1)));
         return previous.stream().filter(book -> book.closed() && cutoff.equals(book.to()))
                 .map(Snapshot::endingValue).filter(java.util.Objects::nonNull).findFirst().orElse(null);
     }
 
     private BigDecimal internalOut(LocalDate from, LocalDate to) {
         if (!shops.isDistribution()) return BigDecimal.ZERO;
-        return jdbc.queryForObject(sqlite
-                        ? "SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents WHERE shop_id = ? AND document_type = 'SALE' AND is_internal = 1 AND status = 'CONFIRMED' AND document_date >= ? AND document_date < ?"
-                        : "SELECT COALESCE(SUM(total_amount), 0) FROM stock_documents WHERE shop_id = ? AND document_type = 'SALE' AND is_internal = 1 AND status = 'CONFIRMED' AND document_date >= ? AND document_date < ?",
-                BigDecimal.class, shops.currentId(), SqlDialect.bindDateTime(sqlite, from.atStartOfDay()), SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()));
+        return jdbc.queryForObject(
+                "SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents WHERE shop_id = ? AND document_type = 'SALE' AND is_internal = 1 AND status = 'CONFIRMED' AND document_date >= ? AND document_date < ?",
+                BigDecimal.class, shops.currentId(), SqlDialect.bindDateTime(from.atStartOfDay()), SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
     }
 
     private BigDecimal documentTotal(String type, LocalDate from, LocalDate to) {
-        return jdbc.queryForObject(sqlite ? """
+        return jdbc.queryForObject("""
                 SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
                 WHERE shop_id = ? AND document_type = ? AND status = 'CONFIRMED'
                   AND (? = 'PURCHASE' OR is_internal = 0) AND document_date >= ? AND document_date < ?
-                """ : """
-                SELECT COALESCE(SUM(total_amount), 0) FROM stock_documents
-                WHERE shop_id = ? AND document_type = ? AND status = 'CONFIRMED'
-                  AND (? = 'PURCHASE' OR is_internal = 0) AND document_date >= ? AND document_date < ?
                 """, BigDecimal.class, shops.currentId(), type, type,
-                SqlDialect.bindDateTime(sqlite, from.atStartOfDay()),
-                SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay()));
+                SqlDialect.bindDateTime(from.atStartOfDay()),
+                SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
     }
 
     private static YearMonth parse(String value) {

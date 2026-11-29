@@ -17,11 +17,10 @@ class BackupFrequencyService {
 
 	void set(int hours) {
 		if (!allowed(hours)) throw new IllegalArgumentException("Chọn tần suất 1, 2, 4, 8 hoặc 24 giờ");
-		String upsert = com.aluminum.manager.common.SqlDialect.isSqlite(jdbc)
-				? "ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value"
-				: "ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)";
-		jdbc.update("INSERT INTO app_settings (setting_key, setting_value) VALUES ('backup.frequency_hours', ?) "
-				+ upsert, Integer.toString(hours));
+		jdbc.update("""
+				INSERT INTO app_settings (setting_key, setting_value) VALUES ('backup.frequency_hours', ?)
+				ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value
+				""", Integer.toString(hours));
 	}
 
 	private static boolean allowed(int value) { return value == 1 || value == 2 || value == 4 || value == 8 || value == 24; }

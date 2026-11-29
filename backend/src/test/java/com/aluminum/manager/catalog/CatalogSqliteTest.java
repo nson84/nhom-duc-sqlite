@@ -21,7 +21,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -35,10 +34,8 @@ class CatalogSqliteTest {
 		var shops = mock(ShopAccess.class);
 		when(shops.currentId()).thenReturn(2L);
 		var prices = new PurchasePriceService(jdbc, clock);
-		var environment = new MockEnvironment();
-		environment.setActiveProfiles("sqlite");
 		var catalog = new CatalogService(jdbc, mock(AuditService.class), prices, clock, shops,
-				mock(ProductImages.class), environment);
+				mock(ProductImages.class));
 		var actor = new AuthenticatedAdmin(1L, "catalog", false, UserRole.DISTRIBUTION, "DISTRIBUTION");
 		SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor, null));
 		try {

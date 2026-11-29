@@ -2,7 +2,6 @@ package com.aluminum.manager.security;
 
 import com.aluminum.manager.common.BusinessException;
 import com.aluminum.manager.common.ErrorCode;
-import com.aluminum.manager.common.SqlDialect;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -117,9 +116,7 @@ public class JwtService {
 
 	public void revoke(String token) {
 		JwtClaims claims = parse(token);
-		jdbc.update(SqlDialect.isSqlite(jdbc)
-				? "INSERT OR IGNORE INTO revoked_login_sessions (token_id) VALUES (?)"
-				: "INSERT IGNORE INTO revoked_login_sessions (token_id) VALUES (?)", claims.jti());
+		jdbc.update("INSERT OR IGNORE INTO revoked_login_sessions (token_id) VALUES (?)", claims.jti());
 	}
 
 	private String sign(String signingInput) {

@@ -26,7 +26,6 @@ import com.aluminum.manager.system.AuditService;
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -45,7 +44,6 @@ public class StockDocumentService {
 	private static final Set<String> SUPPORTED = Set.of("PURCHASE", "SALE", "ADJUSTMENT_IN", "ADJUSTMENT_OUT");
 
 	private final JdbcTemplate jdbc;
-	private final boolean sqlite;
 	private final DocumentSequenceService sequences;
 	private final AuditService audit;
 	private final PurchasePriceService purchasePrices;
@@ -62,7 +60,6 @@ public class StockDocumentService {
 			ShopAccess shops,
 			YearEndBalanceService yearPeriods) {
 		this.jdbc = jdbc;
-		this.sqlite = SqlDialect.isSqlite(jdbc);
 		this.sequences = sequences;
 		this.audit = audit;
 		this.purchasePrices = purchasePrices;
@@ -141,11 +138,11 @@ public class StockDocumentService {
 		}
 		if (from != null) {
 			sql.append(" AND d.document_date >= ?");
-			args.add(SqlDialect.bindTimestamp(sqlite, from.atStartOfDay()));
+			args.add(SqlDialect.bindDateTime(from.atStartOfDay()));
 		}
 		if (to != null) {
 			sql.append(" AND d.document_date < ?");
-			args.add(SqlDialect.bindTimestamp(sqlite, to.plusDays(1).atStartOfDay()));
+			args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
 		}
 		if (query != null && !query.isBlank()) {
 			sql.append("""
@@ -170,7 +167,7 @@ public class StockDocumentService {
 				rs.getString("document_code"),
 				rs.getString("document_type"),
 				rs.getString("status"),
-				SqlDialect.readDateTime(sqlite, rs, "document_date"),
+				SqlDialect.readDateTime(rs, "document_date"),
 				rs.getString("counterparty_name"),
 				SqlDialect.readNullableLong(rs, "customer_id"),
 				rs.getBigDecimal("total_amount"),
@@ -178,7 +175,7 @@ public class StockDocumentService {
 				rs.getBoolean("is_internal"),
 				SqlDialect.readNullableLong(rs, "internal_pair_document_id"),
 				rs.getString("pair_code"),
-				SqlDialect.readDateTime(sqlite, rs, "trashed_at")),
+				SqlDialect.readDateTime(rs, "trashed_at")),
 				args.toArray());
 	}
 
@@ -190,13 +187,13 @@ public class StockDocumentService {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Chỉ chuyển phiếu đã hủy hoặc đã đảo vào thùng rác", null);
 		}
-		LocalDateTime already = SqlDialect.queryDateTime(sqlite, jdbc,
+		LocalDateTime already = SqlDialect.queryDateTime(jdbc,
 				"SELECT trashed_at FROM stock_documents WHERE id = ?", id);
 		if (already != null) {
 			return get(id);
 		}
 		jdbc.update("UPDATE stock_documents SET trashed_at = ? WHERE id = ?",
-				SqlDialect.bindTimestamp(sqlite, LocalDateTime.now(clock)), id);
+				SqlDialect.bindDateTime(LocalDateTime.now(clock)), id);
 		audit.record(CurrentAdmin.get().id(), "TRASH_DOCUMENT", "stock_documents",
 				String.valueOf(id), "Chuyển thùng rác " + doc.code());
 		return get(id);
@@ -205,7 +202,7 @@ public class StockDocumentService {
 	@Transactional
 	public DocumentDto restoreFromTrash(long id) {
 		DocRow doc = lock(id);
-		LocalDateTime trashed = SqlDialect.queryDateTime(sqlite, jdbc,
+		LocalDateTime trashed = SqlDialect.queryDateTime(jdbc,
 				"SELECT trashed_at FROM stock_documents WHERE id = ?", id);
 		if (trashed == null) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu không nằm trong thùng rác", null);
@@ -226,7 +223,7 @@ public class StockDocumentService {
 				  AND d.status IN ('DRAFT', 'CANCELLED')
 				  AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m.document_id = d.id)
 				  AND NOT EXISTS (SELECT 1 FROM sales_payments p WHERE p.document_id = d.id)
-				""", Long.class, SqlDialect.bindTimestamp(sqlite, cutoff));
+				""", Long.class, SqlDialect.bindDateTime(cutoff));
 		int removed = 0;
 		for (Long id : ids) {
 			Long owner = jdbc.queryForObject("SELECT shop_id FROM stock_documents WHERE id = ?", Long.class, id);
@@ -289,7 +286,7 @@ public class StockDocumentService {
 				rs.getString("document_code"),
 				rs.getString("document_type"),
 				rs.getString("status"),
-				SqlDialect.readDateTime(sqlite, rs, "document_date"),
+				SqlDialect.readDateTime(rs, "document_date"),
 				rs.getString("counterparty_name"),
 				SqlDialect.readNullableLong(rs, "customer_id"),
 				rs.getString("issued_by"),
@@ -303,14 +300,14 @@ public class StockDocumentService {
 				rs.getString("payment_method"),
 				SqlDialect.readNullableLong(rs, "reversal_of_document_id"),
 				reversedBy(rs.getLong("id")),
-				SqlDialect.readDateTime(sqlite, rs, "confirmed_at"),
+				SqlDialect.readDateTime(rs, "confirmed_at"),
 				rs.getString("notes"),
 				items(rs.getLong("id")),
 				payments(rs.getLong("id"), rs.getString("document_type")),
 				rs.getBoolean("is_internal"),
 				SqlDialect.readNullableLong(rs, "internal_pair_document_id"),
 				rs.getString("pair_code"),
-				SqlDialect.readDateTime(sqlite, rs, "trashed_at"),
+				SqlDialect.readDateTime(rs, "trashed_at"),
 				rs.getBoolean("paper_source")), id);
 		if (rows.isEmpty()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy phiếu", null);
@@ -359,7 +356,7 @@ public class StockDocumentService {
 				    total_amount, payment_status, payment_method, idempotency_key, notes, shop_id, is_internal, paper_source)
 				VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?, ?, ?, ?, ?)
 				""",
-				code, request.documentType(), SqlDialect.bindTimestamp(sqlite, request.documentDate()),
+				code, request.documentType(), SqlDialect.bindDateTime(request.documentDate()),
 				counterparty, customerId, blank(request.issuedBy()), blank(request.receivedBy()),
 				blank(request.reason()), totals.subtotal(), totals.discount(), totals.total(),
 				blank(request.paymentMethod()), blank(request.idempotencyKey()), blank(request.notes()),
@@ -398,7 +395,7 @@ public class StockDocumentService {
 				    is_internal = ?, paper_source = COALESCE(?, paper_source)
 				WHERE id = ?
 				""",
-				SqlDialect.bindTimestamp(sqlite, request.documentDate()), counterparty, customerId,
+				SqlDialect.bindDateTime(request.documentDate()), counterparty, customerId,
 				blank(request.issuedBy()), blank(request.receivedBy()), blank(request.reason()),
 				totals.subtotal(), totals.discount(), totals.total(), blank(request.paymentMethod()),
 				blank(request.notes()), internal, request.paperSource(), id);
@@ -419,7 +416,7 @@ public class StockDocumentService {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ sửa phiếu nhập hoặc bán đã xác nhận", null);
 		}
 		LocalDateTime now = LocalDateTime.now(clock);
-		LocalDateTime confirmedAt = SqlDialect.queryDateTime(sqlite, jdbc,
+		LocalDateTime confirmedAt = SqlDialect.queryDateTime(jdbc,
 				"SELECT confirmed_at FROM stock_documents WHERE id = ?", id);
 		StockEditPolicy.requireWithin24Hours(confirmedAt, now);
 		Boolean internal = jdbc.queryForObject("SELECT is_internal FROM stock_documents WHERE id = ?", Boolean.class, id);
@@ -487,7 +484,7 @@ public class StockDocumentService {
 					quantity, item.productId(), item.categoryId());
 		}
 		jdbc.update("UPDATE stock_documents SET confirmed_at = ?, payment_status = ? WHERE id = ?",
-				SqlDialect.bindTimestamp(sqlite, confirmedAt), newTotal.signum() == 0 || paidAmount.compareTo(newTotal) == 0 ? "PAID"
+				SqlDialect.bindDateTime(confirmedAt), newTotal.signum() == 0 || paidAmount.compareTo(newTotal) == 0 ? "PAID"
 						: paidAmount.signum() > 0 ? "PARTIAL" : "UNPAID", id);
 		audit.record(CurrentAdmin.get().id(), "EDIT_CONFIRMED_" + doc.type(), "stock_documents",
 				String.valueOf(id), "Sửa phiếu " + doc.code() + " trong 24 giờ sau xác nhận");
@@ -495,7 +492,7 @@ public class StockDocumentService {
 	}
 
 	private void assertYearNotClosed(LocalDateTime date) {
-		Object day = SqlDialect.bindDate(sqlite, date.toLocalDate());
+		String day = SqlDialect.bindDate(date.toLocalDate());
 		Integer closed = jdbc.queryForObject("""
 				SELECT COUNT(*) FROM year_end_balances
 				WHERE shop_id = ? AND period_from <= ? AND period_to >= ?
@@ -520,7 +517,7 @@ public class StockDocumentService {
 		requireWorkingDate(doc.date());
 		StockConfirmationPolicy.requireDraft(doc.status());
 		jdbc.update("UPDATE stock_documents SET status = 'CANCELLED', cancelled_at = ? WHERE id = ?",
-				SqlDialect.bindTimestamp(sqlite, LocalDateTime.now(clock)), id);
+				SqlDialect.bindDateTime(LocalDateTime.now(clock)), id);
 		audit.record(CurrentAdmin.get().id(), "CANCEL_DRAFT", "stock_documents",
 				String.valueOf(id), "Hủy phiếu nháp " + doc.code());
 		return get(id);
@@ -594,9 +591,8 @@ public class StockDocumentService {
 					newQuantity = InventoryMath.applyDelta(balance.quantity(), delta);
 				} catch (BusinessException exception) {
 					if ("SALE".equals(doc.type()) && exception.getCode() == ErrorCode.INSUFFICIENT_STOCK) {
-						String productName = jdbc.queryForObject(sqlite
-								? "SELECT product_code_snapshot || ' - ' || product_name_snapshot || ' (loại ' || category_name_snapshot || ')' FROM stock_document_items WHERE id = ?"
-								: "SELECT CONCAT(product_code_snapshot, ' - ', product_name_snapshot, ' (loại ', category_name_snapshot, ')') FROM stock_document_items WHERE id = ?",
+						String productName = jdbc.queryForObject(
+								"SELECT product_code_snapshot || ' - ' || product_name_snapshot || ' (loại ' || category_name_snapshot || ')' FROM stock_document_items WHERE id = ?",
 								String.class, item.id());
 						throw new BusinessException(ErrorCode.INSUFFICIENT_STOCK,
 								"Không đủ hàng để bán hóa đơn này: " + productName + ". Tồn kho hiện còn "
@@ -656,7 +652,7 @@ public class StockDocumentService {
 					    movement_type, quantity_delta_base, unit_cost, movement_at)
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 					""", id, item.id(), item.productId(), item.categoryId(), movementType, delta, costPerBase,
-					SqlDialect.bindTimestamp(sqlite, doc.date()));
+					SqlDialect.bindDateTime(doc.date()));
 		}
 		boolean internal = Boolean.TRUE.equals(jdbc.queryForObject(
 				"SELECT is_internal FROM stock_documents WHERE id = ?", Boolean.class, id));
@@ -665,19 +661,14 @@ public class StockDocumentService {
 					UPDATE stock_documents
 					SET status = 'CONFIRMED', confirmed_at = ?, version = version + 1, payment_status = 'PAID'
 					WHERE id = ?
-					""", SqlDialect.bindTimestamp(sqlite, now), id);
+					""", SqlDialect.bindDateTime(now), id);
 		} else {
-			jdbc.update(sqlite ? """
+			jdbc.update("""
 					UPDATE stock_documents
 					SET status = 'CONFIRMED', confirmed_at = ?, version = version + 1,
 					    payment_status = CASE WHEN decimal_compare(total_amount, '0') = 0 THEN 'PAID' ELSE payment_status END
 					WHERE id = ?
-					""" : """
-					UPDATE stock_documents
-					SET status = 'CONFIRMED', confirmed_at = ?, version = version + 1,
-					    payment_status = CASE WHEN total_amount = 0 THEN 'PAID' ELSE payment_status END
-					WHERE id = ?
-					""", SqlDialect.bindTimestamp(sqlite, now), id);
+					""", SqlDialect.bindDateTime(now), id);
 		}
 		audit.record(CurrentAdmin.get().id(), "CONFIRM_" + doc.type(), "stock_documents",
 				String.valueOf(id), "Xác nhận phiếu " + doc.code());
@@ -699,18 +690,18 @@ public class StockDocumentService {
 				ORDER BY shop_id
 				""", Long.class, id, id, shops.currentId());
 		for (Long shopId : affectedShops)
-			jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR SHARE"), Long.class, shopId);
+			jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
 		List<Long> affectedDocuments = jdbc.queryForList("""
 				SELECT id FROM stock_documents WHERE id = ?
 				OR id = (SELECT internal_pair_document_id FROM stock_documents WHERE id = ? AND shop_id = ?)
 				ORDER BY id
 				""", Long.class, id, id, shops.currentId());
 		for (Long documentId : affectedDocuments)
-			jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM stock_documents WHERE id = ? FOR UPDATE"), Long.class, documentId);
+			jdbc.queryForObject("SELECT id FROM stock_documents WHERE id = ?", Long.class, documentId);
 		DocRow original = lock(id);
 		requireSupported(original.type());
 		Long pairId = jdbc.queryForObject(
-				SqlDialect.lock(sqlite, "SELECT internal_pair_document_id FROM stock_documents WHERE id = ? FOR UPDATE"), Long.class, id);
+				"SELECT internal_pair_document_id FROM stock_documents WHERE id = ?", Long.class, id);
 		Long expectedPair = affectedDocuments.stream().filter(documentId -> documentId != id).findFirst().orElse(null);
 		if (!java.util.Objects.equals(pairId, expectedPair))
 			throw new BusinessException(ErrorCode.DOCUMENT_NOT_REVERSIBLE,
@@ -777,8 +768,8 @@ public class StockDocumentService {
 				SELECT ?, ?, 'CONFIRMED', ?, counterparty_name, ?, subtotal, discount_amount, total_amount,
 				       'UNPAID', id, ?, ?, shop_id, is_internal
 				FROM stock_documents WHERE id = ?
-				""", code, reversalType, SqlDialect.bindTimestamp(sqlite, original.date()), reason.trim(),
-				SqlDialect.bindTimestamp(sqlite, now), "Đảo phiếu " + original.code(), id);
+				""", code, reversalType, SqlDialect.bindDateTime(original.date()), reason.trim(),
+				SqlDialect.bindDateTime(now), "Đảo phiếu " + original.code(), id);
 		List<StoredItem> items = storedItems(id);
 		items.sort(Comparator
 				.comparingLong(StoredItem::productId)
@@ -834,10 +825,10 @@ public class StockDocumentService {
 					    movement_type, quantity_delta_base, unit_cost, movement_at)
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 					""", reversalId, newItemId, item.productId(), item.categoryId(),
-					delta.signum() > 0 ? "IN" : "OUT", delta, itemCost, SqlDialect.bindTimestamp(sqlite, original.date()));
+					delta.signum() > 0 ? "IN" : "OUT", delta, itemCost, SqlDialect.bindDateTime(original.date()));
 		}
 		jdbc.update("UPDATE stock_documents SET status = 'CANCELLED', cancelled_at = ? WHERE id = ?",
-				SqlDialect.bindTimestamp(sqlite, now), id);
+				SqlDialect.bindDateTime(now), id);
 		audit.record(CurrentAdmin.get().id(), "REVERSE_" + original.type(), "stock_documents",
 				String.valueOf(id), "Đảo phiếu " + original.code() + " bằng " + code + ". Lý do: " + reason.trim());
 		return reversalId;
@@ -852,7 +843,7 @@ public class StockDocumentService {
 		if (lines.stream().map(StockDtos.BatchCollectionLine::documentId).distinct().count() != lines.size()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Danh sách có phiếu trùng", null);
 		}
-		jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR SHARE"), Long.class, shops.currentId());
+		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
 		var documents = lines.stream().map(line -> lock(line.documentId())).toList();
 		yearPeriods.requireWorkingDate(request.paymentDate());
 		for (var doc : documents) {
@@ -872,10 +863,10 @@ public class StockDocumentService {
 			var line = lines.get(i);
 			var doc = documents.get(i);
 			var key = "batch-" + request.receiptId() + "-" + doc.id();
-			var existing = jdbc.query(SqlDialect.lock(sqlite, """
-					SELECT amount, payment_date FROM sales_payments WHERE document_id = ? AND idempotency_key = ? FOR UPDATE
-					"""), (rs, index) -> new StockDtos.BatchCollectionItem(doc.id(), doc.code(),
-						SqlDialect.readDateTime(sqlite, rs, "payment_date"), rs.getBigDecimal("amount")), doc.id(), key);
+			var existing = jdbc.query("""
+					SELECT amount, payment_date FROM sales_payments WHERE document_id = ? AND idempotency_key = ?
+					""", (rs, index) -> new StockDtos.BatchCollectionItem(doc.id(), doc.code(),
+						SqlDialect.readDateTime(rs, "payment_date"), rs.getBigDecimal("amount")), doc.id(), key);
 			if (!existing.isEmpty()) {
 				var previous = existing.get(0);
 				if (previous.amount().compareTo(line.amount()) != 0 || !previous.documentDate().equals(request.paymentDate())) {
@@ -964,7 +955,7 @@ public class StockDocumentService {
 				    category, amount, description, reference_type, reference_id, status, idempotency_key,
 				    shop_id, is_internal)
 				VALUES (?, ?, ?, ?, ?, ?, 'STOCK_DOCUMENT', ?, 'CONFIRMED', ?, ?, ?)
-				""", financeCode, SqlDialect.bindTimestamp(sqlite, when), sale ? "INCOME" : "EXPENSE",
+				""", financeCode, SqlDialect.bindDateTime(when), sale ? "INCOME" : "EXPENSE",
 				sale ? "SALE_RECEIPT" : "PURCHASE_PAYMENT", amount, description, id, sale ? null : key,
 				shops.currentId(), false);
 		if (sale) {
@@ -972,7 +963,7 @@ public class StockDocumentService {
 					INSERT INTO sales_payments (document_id, payment_date, amount, payment_method, note,
 					    collected_by_name, financial_transaction_id, idempotency_key)
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-					""", id, SqlDialect.bindTimestamp(sqlite, when), amount, methodVi,
+					""", id, SqlDialect.bindDateTime(when), amount, methodVi,
 					userNote, collector, financeId, key);
 		}
 		BigDecimal newPaid = alreadyPaid.add(amount);
@@ -988,7 +979,7 @@ public class StockDocumentService {
 
 	@Transactional
 	public DocumentDto editPaymentDate(long id, long paymentId, LocalDate date) {
-		jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR SHARE"), Long.class, shops.currentId());
+		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
 		DocRow doc = lock(id);
 		requireSupported(doc.type());
 		if (!"CONFIRMED".equals(doc.status()) || reversedBy(id) != null || date.isBefore(doc.date().toLocalDate())
@@ -996,21 +987,21 @@ public class StockDocumentService {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ngày trả phải từ ngày lập phiếu đến hôm nay", null);
 		}
 		boolean sale = "SALE".equals(doc.type());
-		var links = jdbc.query(SqlDialect.lock(sqlite, sale ? """
+		var links = jdbc.query(sale ? """
 				SELECT f.id, f.transaction_date, p.payment_date
 				FROM sales_payments p JOIN financial_transactions f ON f.id = p.financial_transaction_id
 				WHERE p.id = ? AND f.reference_id = p.document_id
 				  AND f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = ?
 				  AND f.shop_id = ? AND f.category = 'SALE_RECEIPT' AND f.status = 'CONFIRMED'
-				  AND f.is_internal = 0 FOR UPDATE
+				  AND f.is_internal = 0
 				""" : """
 				SELECT id, transaction_date, transaction_date AS payment_date FROM financial_transactions
 				WHERE id = ? AND reference_type = 'STOCK_DOCUMENT' AND reference_id = ?
 				  AND shop_id = ? AND category = 'PURCHASE_PAYMENT' AND status = 'CONFIRMED'
-				  AND is_internal = 0 FOR UPDATE
-				"""), (rs, index) -> new PaymentLink(rs.getLong("id"),
-				SqlDialect.readDateTime(sqlite, rs, "transaction_date"),
-				SqlDialect.readDateTime(sqlite, rs, "payment_date")), paymentId, id, shops.currentId());
+				  AND is_internal = 0
+				""", (rs, index) -> new PaymentLink(rs.getLong("id"),
+				SqlDialect.readDateTime(rs, "transaction_date"),
+				SqlDialect.readDateTime(rs, "payment_date")), paymentId, id, shops.currentId());
 		if (links.isEmpty()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy khoản thanh toán hợp lệ", null);
 		}
@@ -1026,7 +1017,7 @@ public class StockDocumentService {
 			assertFactoryYearOpen(payment.financeDate());
 			assertFactoryYearOpen(date.atStartOfDay());
 		}
-		Object updated = SqlDialect.bindTimestamp(sqlite, date.atStartOfDay());
+		String updated = SqlDialect.bindDateTime(date.atStartOfDay());
 		jdbc.update("UPDATE financial_transactions SET transaction_date = ? WHERE id = ?", updated, payment.id());
 		if (sale) jdbc.update("UPDATE sales_payments SET payment_date = ? WHERE id = ?", updated, paymentId);
 		audit.record(CurrentAdmin.get().id(), "EDIT_PAYMENT_DATE", "financial_transactions",
@@ -1038,7 +1029,7 @@ public class StockDocumentService {
 
 	@Transactional(readOnly = true)
 	public List<StockBalanceDto> balances(String query, boolean onlyInStock) {
-		StringBuilder sql = new StringBuilder((sqlite ? """
+		StringBuilder sql = new StringBuilder("""
 				SELECT p.id AS product_id, c.id AS category_id, p.product_code, p.name,
 				       c.name AS category_name, p.base_unit_name,
 				       b.quantity_base, b.average_cost_per_base,
@@ -1068,36 +1059,7 @@ public class StockDocumentService {
 				LEFT JOIN distribution_inventory_count_evidence e ON e.shop_id = p.shop_id
 				  AND e.product_id = b.product_id AND e.category_id = b.category_id
 				WHERE 1 = 1
-				""" : """
-				SELECT p.id AS product_id, c.id AS category_id, p.product_code, p.name,
-				       c.name AS category_name, p.base_unit_name,
-				       b.quantity_base, b.average_cost_per_base,
-				       COALESCE(flow.purchased_kg, 0) AS purchased_kg,
-				       COALESCE(flow.purchased_value, 0) AS purchased_value,
-				       COALESCE(flow.delivered_kg, 0) AS delivered_kg,
-				       COALESCE(e.scrap_quantity_kg, 0) AS count_scrap_kg,
-				       COALESCE(e.loss_quantity_kg, 0) AS count_loss_kg
-				FROM stock_balances b
-				JOIN products p ON p.id = b.product_id
-				JOIN product_categories c ON c.id = b.category_id
-				LEFT JOIN (
-				    SELECT i.product_id, i.category_id,
-				           SUM(CASE WHEN d.document_type = 'PURCHASE' THEN i.quantity_base ELSE 0 END) AS purchased_kg,
-				           SUM(CASE WHEN d.document_type = 'PURCHASE'
-				             THEN COALESCE(i.line_total * d.total_amount / NULLIF(d.subtotal, 0), 0)
-				             ELSE 0 END) AS purchased_value,
-				           SUM(CASE WHEN d.document_type = 'SALE' THEN i.quantity_base ELSE 0 END) AS delivered_kg
-				    FROM stock_document_items i
-				    JOIN stock_documents d ON d.id = i.document_id
-				    WHERE d.status = 'CONFIRMED' AND d.document_type IN ('PURCHASE', 'SALE')
-				      AND d.reversal_of_document_id IS NULL
-				      AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				    GROUP BY i.product_id, i.category_id
-				) flow ON flow.product_id = b.product_id AND flow.category_id = b.category_id
-				LEFT JOIN distribution_inventory_count_evidence e ON e.shop_id = p.shop_id
-				  AND e.product_id = b.product_id AND e.category_id = b.category_id
-				WHERE 1 = 1
-				""") + shops.shopOnly("p"));
+				""" + shops.shopOnly("p"));
 		List<Object> args = new ArrayList<>();
 		if (query != null && !query.isBlank()) {
 			sql.append(" AND (p.product_code LIKE ? OR p.name LIKE ? OR c.name LIKE ?)");
@@ -1107,7 +1069,7 @@ public class StockDocumentService {
 			args.add(like);
 		}
 		if (onlyInStock) {
-			sql.append(sqlite ? " AND decimal_compare(b.quantity_base, '0') > 0" : " AND b.quantity_base > 0");
+			sql.append(" AND decimal_compare(b.quantity_base, '0') > 0");
 		}
 		sql.append(" ORDER BY p.product_code, c.name");
 		return jdbc.query(sql.toString(), (rs, i) -> {
@@ -1134,7 +1096,7 @@ public class StockDocumentService {
 		Integer later = jdbc.queryForObject("""
 				SELECT COUNT(*) FROM stock_movements m JOIN products p ON p.id = m.product_id
 				WHERE p.shop_id = ? AND m.movement_at >= ?
-				""", Integer.class, shops.currentId(), SqlDialect.bindTimestamp(sqlite, countDate.toLocalDate().plusDays(1).atStartOfDay()));
+				""", Integer.class, shops.currentId(), SqlDialect.bindDateTime(countDate.toLocalDate().plusDays(1).atStartOfDay()));
 		if (later != null && later > 0) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Kho đã có biến động sau ngày " + countDate.toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
@@ -1143,19 +1105,13 @@ public class StockDocumentService {
 		List<String> codes = new ArrayList<>();
 		BigDecimal shortage = BigDecimal.ZERO;
 		BigDecimal surplus = BigDecimal.ZERO;
-		String evidenceUpsert = sqlite ? """
+		String evidenceUpsert = """
 				INSERT INTO distribution_inventory_count_evidence
 				(shop_id, product_id, category_id, counted_quantity_kg, counted_at, scrap_quantity_kg, loss_quantity_kg)
 				VALUES (?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now', '+07:00'), ?, ?)
 				ON CONFLICT (shop_id, product_id, category_id) DO UPDATE SET
 				  counted_quantity_kg = excluded.counted_quantity_kg, counted_at = excluded.counted_at,
 				  scrap_quantity_kg = excluded.scrap_quantity_kg, loss_quantity_kg = excluded.loss_quantity_kg
-				""" : """
-				INSERT INTO distribution_inventory_count_evidence
-				(shop_id, product_id, category_id, counted_quantity_kg, counted_at, scrap_quantity_kg, loss_quantity_kg)
-				VALUES (?, ?, ?, ?, NOW(3), ?, ?)
-				ON DUPLICATE KEY UPDATE counted_quantity_kg = VALUES(counted_quantity_kg), counted_at = VALUES(counted_at),
-				  scrap_quantity_kg = VALUES(scrap_quantity_kg), loss_quantity_kg = VALUES(loss_quantity_kg)
 				""";
 		for (InventoryCountItemRequest item : items) {
 			String key = item.productId() + ":" + item.categoryId();
@@ -1210,9 +1166,9 @@ public class StockDocumentService {
 				    UNION ALL
 				    SELECT period_to FROM distribution_period_closings WHERE shop_id = ?
 				) closed
-				""", (rs, i) -> SqlDialect.readDate(sqlite, rs, 1),
+				""", (rs, i) -> SqlDialect.readDate(rs, 1),
 				shops.currentId(), shops.currentId());
-		BigDecimal netAdjustments = jdbc.queryForObject(sqlite ? """
+		BigDecimal netAdjustments = jdbc.queryForObject("""
 				SELECT COALESCE(decimal_sum(m.quantity_delta_base), '0')
 				FROM stock_movements m
 				JOIN stock_documents d ON d.id = m.document_id
@@ -1221,18 +1177,9 @@ public class StockDocumentService {
 				  AND d.reversal_of_document_id IS NULL
 				  AND d.status = 'CONFIRMED'
 				  AND (? IS NULL OR m.movement_at >= ?)
-				""" : """
-				SELECT COALESCE(SUM(m.quantity_delta_base), 0)
-				FROM stock_movements m
-				JOIN stock_documents d ON d.id = m.document_id
-				WHERE d.shop_id = ? AND m.product_id = ? AND m.category_id = ?
-				  AND d.document_type IN ('ADJUSTMENT_IN', 'ADJUSTMENT_OUT')
-				  AND d.reversal_of_document_id IS NULL
-				  AND d.status = 'CONFIRMED'
-				  AND (? IS NULL OR m.movement_at >= ?)
 				""", BigDecimal.class, shops.currentId(), productId, categoryId,
-				SqlDialect.bindDate(sqlite, lastClosed),
-				lastClosed == null ? null : SqlDialect.bindTimestamp(sqlite, lastClosed.plusDays(1).atStartOfDay()));
+				SqlDialect.bindDate(lastClosed),
+				lastClosed == null ? null : SqlDialect.bindDateTime(lastClosed.plusDays(1).atStartOfDay()));
 		return currentBalance.subtract(netAdjustments == null ? BigDecimal.ZERO : netAdjustments)
 				.setScale(InventoryMath.QTY_SCALE, InventoryMath.ROUNDING);
 	}
@@ -1246,7 +1193,7 @@ public class StockDocumentService {
 		if (owned == null || owned == 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy sản phẩm", null);
 		String dateFilter = from == null ? "" : " AND m.movement_at >= ? AND m.movement_at < ?";
 		Object[] arguments = from == null ? new Object[]{productId} : new Object[]{productId,
-				SqlDialect.bindDateTime(sqlite, from.atStartOfDay()), SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay())};
+				SqlDialect.bindDateTime(from.atStartOfDay()), SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())};
 		return jdbc.query("""
 				SELECT m.id, m.movement_at, d.document_code, d.is_internal, m.movement_type, m.quantity_delta_base, m.unit_cost
 				FROM stock_movements m
@@ -1256,7 +1203,7 @@ public class StockDocumentService {
 
 				ORDER BY m.movement_at DESC, m.id DESC
 				""" + (from == null ? " LIMIT 500" : ""), (rs, i) -> new MovementDto(
-				rs.getLong("id"), SqlDialect.readDateTime(sqlite, rs, "movement_at"), rs.getString("document_code"), rs.getBoolean("is_internal"),
+				rs.getLong("id"), SqlDialect.readDateTime(rs, "movement_at"), rs.getString("document_code"), rs.getBoolean("is_internal"),
 				rs.getString("movement_type"), rs.getBigDecimal("quantity_delta_base"), rs.getBigDecimal("unit_cost")),
 				arguments);
 	}
@@ -1363,7 +1310,7 @@ public class StockDocumentService {
 			BigDecimal referenceCost = null;
 			Long sourceItemId = null;
 			if (!shops.isDistribution() && "SALE".equals(request.documentType())) {
-				var prices = jdbc.query(sqlite ? """
+				var prices = jdbc.query("""
 						SELECT i.id, decimal_divide(i.line_total, i.quantity_base, 6) AS cost_per_kg
 						FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
 						WHERE i.category_id = ? AND d.shop_id = ?
@@ -1371,16 +1318,8 @@ public class StockDocumentService {
 						  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 						  AND d.document_date <= ?
 						ORDER BY d.document_date DESC, i.id DESC LIMIT 1
-						""" : """
-						SELECT i.id, i.line_total / i.quantity_base AS cost_per_kg
-						FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-						WHERE i.category_id = ? AND d.shop_id = ?
-						  AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
-						  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-						  AND d.document_date <= ?
-						ORDER BY d.document_date DESC, i.id DESC LIMIT 1
 						""", (rs, row) -> new FactoryReference(rs.getLong("id"), rs.getBigDecimal("cost_per_kg")), category.id(),
-						shops.currentId(), SqlDialect.bindTimestamp(sqlite, request.documentDate()));
+						shops.currentId(), SqlDialect.bindDateTime(request.documentDate()));
 				if (!prices.isEmpty()) {
 					sourceItemId = prices.get(0).itemId();
 					referenceCost = prices.get(0).costPerKg().setScale(6, InventoryMath.ROUNDING);
@@ -1431,38 +1370,38 @@ public class StockDocumentService {
 					""", documentId, line.product().id(), line.category().id(), line.unit().id(),
 					line.product().code(), line.product().name(), line.category().name(),
 					line.unitNameSnapshot(), line.billingUnit(),
-					sqlite ? SqlDialect.scaleQty(line.widthM()) : line.widthM(),
-					sqlite ? SqlDialect.scaleQty(line.heightM()) : line.heightM(),
-					sqlite ? SqlDialect.scaleQty(line.quantity()) : line.quantity(),
-					sqlite ? SqlDialect.scale(line.factor(), 8) : line.factor(),
-					sqlite ? SqlDialect.scaleQty(line.quantityBase()) : line.quantityBase(),
-					sqlite ? SqlDialect.scaleMoney(line.unitPrice()) : line.unitPrice(),
-					sqlite ? SqlDialect.scaleMoney(line.discount()) : line.discount(),
-					sqlite ? SqlDialect.scaleMoney(line.lineTotal()) : line.lineTotal(),
+					SqlDialect.scaleQty(line.widthM()),
+					SqlDialect.scaleQty(line.heightM()),
+					SqlDialect.scaleQty(line.quantity()),
+					SqlDialect.scale(line.factor(), 8),
+					SqlDialect.scaleQty(line.quantityBase()),
+					SqlDialect.scaleMoney(line.unitPrice()),
+					SqlDialect.scaleMoney(line.discount()),
+					SqlDialect.scaleMoney(line.lineTotal()),
 					line.factoryPurchaseItemId(),
-					sqlite ? SqlDialect.scaleQty(line.factoryReferenceCostPerKg()) : line.factoryReferenceCostPerKg(),
-					sqlite ? SqlDialect.scaleQty(line.enteredCostPerKg()) : line.enteredCostPerKg());
+					SqlDialect.scaleQty(line.factoryReferenceCostPerKg()),
+					SqlDialect.scaleQty(line.enteredCostPerKg()));
 		}
 	}
 
 	private DocRow lock(long id) {
-		return jdbc.query(SqlDialect.lock(sqlite, """
+		return jdbc.query("""
 				SELECT id, document_code, document_type, status, document_date
-				FROM stock_documents WHERE id = ? AND shop_id = ? FOR UPDATE
-				"""), (rs, i) -> new DocRow(
+				FROM stock_documents WHERE id = ? AND shop_id = ?
+				""", (rs, i) -> new DocRow(
 				rs.getLong("id"), rs.getString("document_code"), rs.getString("document_type"),
-				rs.getString("status"), SqlDialect.readDateTime(sqlite, rs, "document_date")), id, shops.currentId())
+				rs.getString("status"), SqlDialect.readDateTime(rs, "document_date")), id, shops.currentId())
 				.stream().findFirst()
 				.orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy phiếu", null));
 	}
 
 	private DocRow lockAny(long id) {
-		return jdbc.query(SqlDialect.lock(sqlite, """
+		return jdbc.query("""
 				SELECT id, document_code, document_type, status, document_date
-				FROM stock_documents WHERE id = ? FOR UPDATE
-				"""), (rs, i) -> new DocRow(
+				FROM stock_documents WHERE id = ?
+				""", (rs, i) -> new DocRow(
 				rs.getLong("id"), rs.getString("document_code"), rs.getString("document_type"),
-				rs.getString("status"), SqlDialect.readDateTime(sqlite, rs, "document_date")), id)
+				rs.getString("status"), SqlDialect.readDateTime(rs, "document_date")), id)
 				.stream().findFirst()
 				.orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy phiếu", null));
 	}
@@ -1481,10 +1420,10 @@ public class StockDocumentService {
 
 	private Balance lockBalance(long productId, long categoryId) {
 		ensureBalance(productId, categoryId);
-		return jdbc.query(SqlDialect.lock(sqlite, """
+		return jdbc.query("""
 				SELECT quantity_base, average_cost_per_base FROM stock_balances
-				WHERE product_id = ? AND category_id = ? FOR UPDATE
-				"""), (rs, i) -> new Balance(rs.getBigDecimal("quantity_base"), rs.getBigDecimal("average_cost_per_base")),
+				WHERE product_id = ? AND category_id = ?
+				""", (rs, i) -> new Balance(rs.getBigDecimal("quantity_base"), rs.getBigDecimal("average_cost_per_base")),
 				productId, categoryId).stream().findFirst()
 				.orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR, "Thiếu số dư tồn kho", null));
 	}
@@ -1533,17 +1472,12 @@ public class StockDocumentService {
 
 	private BigDecimal paid(long documentId, String type) {
 		BigDecimal value = "SALE".equals(type)
-				? jdbc.queryForObject(sqlite
-						? "SELECT COALESCE(decimal_sum(amount), '0') FROM sales_payments WHERE document_id = ?"
-						: "SELECT COALESCE(SUM(amount), 0) FROM sales_payments WHERE document_id = ?",
+				? jdbc.queryForObject(
+						"SELECT COALESCE(decimal_sum(amount), '0') FROM sales_payments WHERE document_id = ?",
 						BigDecimal.class, documentId)
 				: "PURCHASE".equals(type)
-						? jdbc.queryForObject(sqlite ? """
+						? jdbc.queryForObject("""
 								SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
-								WHERE reference_type = 'STOCK_DOCUMENT' AND reference_id = ?
-								  AND category = 'PURCHASE_PAYMENT' AND status = 'CONFIRMED'
-								""" : """
-								SELECT COALESCE(SUM(amount), 0) FROM financial_transactions
 								WHERE reference_type = 'STOCK_DOCUMENT' AND reference_id = ?
 								  AND category = 'PURCHASE_PAYMENT' AND status = 'CONFIRMED'
 								""", BigDecimal.class, documentId)
@@ -1557,7 +1491,7 @@ public class StockDocumentService {
 					SELECT id, payment_date, amount, payment_method, note, collected_by_name FROM sales_payments
 					WHERE document_id = ? ORDER BY payment_date, id
 					""", (rs, i) -> new PaymentDto(
-					rs.getLong("id"), SqlDialect.readDateTime(sqlite, rs, "payment_date"), rs.getBigDecimal("amount"),
+					rs.getLong("id"), SqlDialect.readDateTime(rs, "payment_date"), rs.getBigDecimal("amount"),
 					localizePaymentMethod(rs.getString("payment_method")), rs.getString("note"),
 					rs.getString("collected_by_name")), documentId);
 		}
@@ -1571,7 +1505,7 @@ public class StockDocumentService {
 				String description = rs.getString("description");
 				return new PaymentDto(
 						rs.getLong("id"),
-						SqlDialect.readDateTime(sqlite, rs, "transaction_date"),
+						SqlDialect.readDateTime(rs, "transaction_date"),
 						rs.getBigDecimal("amount"),
 						extractPaymentMethodFromDescription(description),
 						extractPaymentNoteFromDescription(description),
@@ -1715,7 +1649,7 @@ public class StockDocumentService {
 	}
 
 	private void assertFactoryYearOpen(LocalDateTime date) {
-		Object day = SqlDialect.bindDate(sqlite, date.toLocalDate());
+		String day = SqlDialect.bindDate(date.toLocalDate());
 		Integer closed = jdbc.queryForObject("""
 				SELECT COUNT(*) FROM factory_year_counts
 				WHERE status = 'CLOSED' AND period_from <= ? AND period_to >= ?
@@ -1846,7 +1780,7 @@ public class StockDocumentService {
 				VALUES (?, 'PURCHASE', 'CONFIRMED', ?, ?, ?, ?, ?, ?, 0, ?, 'PAID', ?, ?, 1, ?, ?)
 				""",
 				purchaseCode,
-				SqlDialect.bindTimestamp(sqlite, sale.date()),
+				SqlDialect.bindDateTime(sale.date()),
 				"Phân phối nhôm khối (nội bộ)",
 				"Phân phối",
 				"Hệ thống",
@@ -1855,7 +1789,7 @@ public class StockDocumentService {
 				subtotal,
 				null,
 				manufacturingShopId,
-				SqlDialect.bindTimestamp(sqlite, now),
+				SqlDialect.bindDateTime(now),
 				saleId);
 
 		jdbc.update("UPDATE stock_documents SET internal_pair_document_id = ? WHERE id = ?", purchaseId, saleId);
@@ -1902,7 +1836,7 @@ public class StockDocumentService {
 					    movement_type, quantity_delta_base, unit_cost, movement_at)
 					VALUES (?, ?, ?, ?, 'IN', ?, ?, ?)
 					""", purchaseId, itemId, line.product().id(), line.category().id(),
-					line.quantityBase(), costPerBase, SqlDialect.bindTimestamp(sqlite, sale.date()));
+					line.quantityBase(), costPerBase, SqlDialect.bindDateTime(sale.date()));
 		}
 		audit.record(CurrentAdmin.get().id(), "CONFIRM_PURCHASE", "stock_documents",
 				String.valueOf(purchaseId),

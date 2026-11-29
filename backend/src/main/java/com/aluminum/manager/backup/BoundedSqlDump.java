@@ -12,7 +12,7 @@ final class BoundedSqlDump {
 
     BoundedSqlDump append(Object value) throws IOException {
         String text = String.valueOf(value);
-        if (text.length() > remaining()) throw new IOException("Dữ liệu sao lưu vượt giới hạn bộ nhớ an toàn; cần sao lưu MySQL chuyên dụng cho dữ liệu lớn");
+        if (text.length() > remaining()) throw new IOException("Dữ liệu sao lưu vượt giới hạn bộ nhớ an toàn; kiểm tra kích thước dữ liệu hoặc ảnh sản phẩm");
         content.append(text);
         return this;
     }

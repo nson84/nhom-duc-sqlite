@@ -13,32 +13,21 @@ import org.springframework.stereotype.Service;
 @Service
 public class MonthlyInventoryValuation {
     private final JdbcTemplate jdbc;
-    private final boolean sqlite;
     private final ShopAccess shops;
 
     public MonthlyInventoryValuation(JdbcTemplate jdbc, ShopAccess shops) {
         this.jdbc = jdbc;
-        this.sqlite = SqlDialect.isSqlite(jdbc);
         this.shops = shops;
     }
 
     public BigDecimal rawValue(long categoryId, BigDecimal kg, LocalDate to) {
         if (kg.signum() == 0) return BigDecimal.ZERO;
-        Object cutoff = SqlDialect.bindDateTime(sqlite, to.plusDays(1).atStartOfDay());
-        var layers = jdbc.query(sqlite ? """
+        String cutoff = SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
+        var layers = jdbc.query("""
                 SELECT i.quantity_base, i.line_total
                 FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
                 WHERE d.shop_id = ? AND i.category_id = ? AND d.document_type = 'PURCHASE'
                   AND d.status = 'CONFIRMED' AND d.confirmed_at IS NOT NULL AND decimal_compare(i.quantity_base, '0') > 0
-                  AND d.document_date < ?
-                  AND NOT EXISTS (SELECT 1 FROM stock_documents r
-                      WHERE r.reversal_of_document_id = d.id AND r.document_date < ?)
-                ORDER BY d.document_date DESC, d.id DESC, i.id DESC
-                """ : """
-                SELECT i.quantity_base, i.line_total
-                FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-                WHERE d.shop_id = ? AND i.category_id = ? AND d.document_type = 'PURCHASE'
-                  AND d.status = 'CONFIRMED' AND d.confirmed_at IS NOT NULL AND i.quantity_base > 0
                   AND d.document_date < ?
                   AND NOT EXISTS (SELECT 1 FROM stock_documents r
                       WHERE r.reversal_of_document_id = d.id AND r.document_date < ?)

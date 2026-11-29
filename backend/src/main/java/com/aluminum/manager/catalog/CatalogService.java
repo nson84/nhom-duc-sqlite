@@ -13,7 +13,6 @@ import com.aluminum.manager.catalog.PurchasePriceService.ResolvedPrice;
 import com.aluminum.manager.common.BusinessException;
 import com.aluminum.manager.common.ErrorCode;
 import com.aluminum.manager.common.NameValidation;
-import com.aluminum.manager.common.SqlDialect;
 import com.aluminum.manager.security.CurrentAdmin;
 import com.aluminum.manager.shop.ShopAccess;
 import com.aluminum.manager.shop.ShopContext;
@@ -26,7 +25,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -46,25 +44,16 @@ public class CatalogService {
 	private final Clock clock;
 	private final ShopAccess shops;
 	private final ProductImages images;
-	private final boolean sqlite;
 
-	@org.springframework.beans.factory.annotation.Autowired
 	public CatalogService(
 			JdbcTemplate jdbc, AuditService audit, PurchasePriceService purchasePrices, Clock clock, ShopAccess shops,
-			ProductImages images, Environment environment) {
+			ProductImages images) {
 		this.jdbc = jdbc;
 		this.audit = audit;
 		this.purchasePrices = purchasePrices;
 		this.clock = clock;
 		this.shops = shops;
 		this.images = images;
-		this.sqlite = SqlDialect.isSqlite(jdbc) || (environment != null && environment.matchesProfiles("sqlite"));
-	}
-
-	public CatalogService(
-			JdbcTemplate jdbc, AuditService audit, PurchasePriceService purchasePrices, Clock clock, ShopAccess shops,
-			ProductImages images) {
-		this(jdbc, audit, purchasePrices, clock, shops, images, null);
 	}
 
 	/**
@@ -339,16 +328,15 @@ public class CatalogService {
 
 	@Transactional(readOnly = true)
 	public ProductDto product(long id, LocalDate asOf) {
-		String sum = sqlite ? "decimal_sum" : "SUM";
 		List<ProductDto> rows = jdbc.query("""
 			SELECT p.id, p.product_code, p.name, p.category_id, p.base_unit_name,
 				       p.image_path, p.description, p.is_active,
 				       COALESCE((
-				           SELECT %s(b.quantity_base) FROM stock_balances b WHERE b.product_id = p.id
+				           SELECT decimal_sum(b.quantity_base) FROM stock_balances b WHERE b.product_id = p.id
 				       ), 0) AS quantity_base
 				FROM products p
 				WHERE p.id = ? AND p.shop_id = ?
-				""".formatted(sum), (rs, i) -> {
+				""", (rs, i) -> {
 			long categoryId = rs.getLong("category_id");
 			Long category = rs.wasNull() ? null : categoryId;
 			return new ProductDto(
@@ -371,11 +359,9 @@ public class CatalogService {
 
 	@Transactional(readOnly = true)
 	public String nextProductCode() {
-		String codeFilter = sqlite
-				? "UPPER(product_code) GLOB 'NH-[0-9]*' AND SUBSTR(product_code, 4) NOT GLOB '*[^0-9]*'"
-				: "product_code REGEXP '^NH-[0-9]+$'";
 		List<String> codes = jdbc.queryForList(
-				"SELECT product_code FROM products WHERE shop_id = ? AND " + codeFilter, String.class, shops.currentId());
+				"SELECT product_code FROM products WHERE shop_id = ? AND UPPER(product_code) GLOB 'NH-[0-9]*' AND SUBSTR(product_code, 4) NOT GLOB '*[^0-9]*'",
+				String.class, shops.currentId());
 		int max = 0;
 		for (String c : codes) {
 			try {
@@ -676,11 +662,11 @@ public class CatalogService {
 	}
 
 	private BigDecimal storedMoney(BigDecimal value) {
-		return sqlite ? PurchasePriceService.money(value) : value;
+		return PurchasePriceService.money(value);
 	}
 
 	private BigDecimal storedFactor(BigDecimal value) {
-		return sqlite ? value.setScale(8, RoundingMode.HALF_UP) : value;
+		return value.setScale(8, RoundingMode.HALF_UP);
 	}
 
 	private record UnitRow(long id, BigDecimal factor, boolean base) {

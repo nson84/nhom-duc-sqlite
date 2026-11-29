@@ -53,7 +53,6 @@ public class BackupService {
 	private static final int LOCAL_BACKUP_LIMIT = 50;
 
 	private final JdbcTemplate jdbc;
-	private final boolean sqlite;
 	private final DataSource dataSource;
 	private final SettingsService settingsService;
 	private final AuditService audit;
@@ -82,7 +81,6 @@ public class BackupService {
 			BackupFrequencyService frequency,
 			CloudBackupService cloudBackups) {
 		this.jdbc = jdbc;
-		this.sqlite = SqlDialect.isSqlite(dataSource);
 		this.dataSource = dataSource;
 		this.settingsService = settingsService;
 		this.audit = audit;
@@ -197,7 +195,7 @@ public class BackupService {
 		if (!scheduledEnabled) return;
 		try {
 			LocalDateTime latest = jdbc.query("SELECT started_at FROM backup_logs ORDER BY started_at DESC, id DESC LIMIT 1",
-					rs -> rs.next() ? SqlDialect.readDateTime(sqlite, rs, 1) : null);
+					rs -> rs.next() ? SqlDialect.readDateTime(rs, 1) : null);
 			if (!backupDue(latest, LocalDateTime.now(clock), frequency.get(), firstScheduledTick)) {
 				firstScheduledTick = false;
 				return;
@@ -324,7 +322,7 @@ public class BackupService {
 					UPDATE backup_logs
 					SET completed_at = ?, status = 'SUCCESS', file_size_bytes = ?, checksum_sha256 = ?
 					WHERE id = ?
-					""", SqlDialect.bindTimestamp(sqlite, completed), encrypted.sizeBytes(), checksum, logId);
+					""", SqlDialect.bindDateTime(completed), encrypted.sizeBytes(), checksum, logId);
 			if (adminId != null) {
 				audit.record(adminId, "CREATE_BACKUP", "backup_logs", String.valueOf(logId),
 						"Sao lưu thành công (" + prefix + "): " + file.getFileName());
@@ -336,7 +334,7 @@ public class BackupService {
 					UPDATE backup_logs
 					SET completed_at = ?, status = 'FAILED', error_message = ?
 					WHERE id = ?
-					""", SqlDialect.bindTimestamp(sqlite, completed), ex.getMessage(), logId);
+					""", SqlDialect.bindDateTime(completed), ex.getMessage(), logId);
 		}
 		BackupLogDto result = jdbc.query("SELECT * FROM backup_logs WHERE id = ?", (rs, i) -> mapLog(rs), logId).get(0);
 		if ("SUCCESS".equals(result.status())) {
@@ -353,21 +351,15 @@ public class BackupService {
 	private void writeDatabaseDump(LocalDateTime started, BoundedDumpWriter sb) throws Exception {
 		sb.append(BACKUP_HEADER).append("\n");
 		sb.append("-- Generated at: ").append(started).append("\n");
+		// Preserved V2 archive markers for compatibility with existing .ndbak files and SqliteArchiveImport.
 		sb.append("SET FOREIGN_KEY_CHECKS = 0;\n");
 
 		try (Connection conn = dataSource.getConnection();
 				Statement stmt = conn.createStatement()) {
-			boolean sqlite = "SQLite".equals(conn.getMetaData().getDatabaseProductName());
 			boolean deferredStarted = false;
-			if (sqlite) {
-				// Use DEFERRED read snapshot instead of DataSource's IMMEDIATE write lock during read-only backup.
-				stmt.execute("BEGIN DEFERRED");
-				deferredStarted = true;
-			} else {
-				conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-				conn.setAutoCommit(false);
-				stmt.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT");
-			}
+			// Use DEFERRED read snapshot instead of DataSource's IMMEDIATE write lock during read-only backup.
+			stmt.execute("BEGIN DEFERRED");
+			deferredStarted = true;
 			try {
 			// Keep the three login identities with the encrypted business backup so recovery retains passwords.
 			try (ResultSet users = stmt.executeQuery("""
@@ -407,10 +399,8 @@ public class BackupService {
 				}
 			}
 			List<String> tables = new ArrayList<>();
-			String listTables = sqlite
-					? "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name"
-					: "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'";
-			try (ResultSet rs = stmt.executeQuery(listTables)) {
+			try (ResultSet rs = stmt.executeQuery(
+					"SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name")) {
 				while (rs.next()) if (!LOCAL_TABLES.contains(rs.getString(1))) tables.add(rs.getString(1));
 			}
 			// Product insert triggers create default units; restore products before replacing those rows.
@@ -426,25 +416,13 @@ public class BackupService {
 				}
 				List<String> writableCols = new ArrayList<>();
 				Set<String> decimalCols = new java.util.HashSet<>();
-				String columns = sqlite
-						? "SELECT name AS Field, type FROM pragma_table_xinfo('" + table + "') WHERE hidden = 0 ORDER BY cid"
-						: "SHOW COLUMNS FROM `" + table + "`";
 				if (!table.matches("[a-z_][a-z0-9_]*")) throw new IOException("Tên bảng sao lưu không hợp lệ");
-				try (ResultSet colRs = stmt.executeQuery(columns)) {
+				try (ResultSet colRs = stmt.executeQuery(
+						"SELECT name AS Field, type FROM pragma_table_xinfo('" + table + "') WHERE hidden = 0 ORDER BY cid")) {
 					while (colRs.next()) {
-						if (sqlite) {
-							String name = colRs.getString("Field");
-							writableCols.add(name);
-							if (colRs.getString("type").startsWith("DECIMAL_TEXT")) decimalCols.add(name);
-							continue;
-						}
-						String extra = colRs.getString("Extra");
-						// DEFAULT_GENERATED is a writable default (e.g. historical timestamps).
-						// Only computed columns must be omitted from INSERT statements.
-						String generation = extra == null ? "" : extra.toUpperCase(java.util.Locale.ROOT);
-						if (!generation.contains("STORED GENERATED") && !generation.contains("VIRTUAL GENERATED")) {
-							writableCols.add(colRs.getString("Field"));
-						}
+						String name = colRs.getString("Field");
+						writableCols.add(name);
+						if (colRs.getString("type").startsWith("DECIMAL_TEXT")) decimalCols.add(name);
 					}
 				}
 				String colList = String.join(", ", writableCols.stream().map(c -> "`" + c + "`").toList());
@@ -477,12 +455,8 @@ public class BackupService {
 				streamBase64(imagePath, sb);
 				sb.append('\n');
 			}
-			if (sqlite) {
-				stmt.execute("COMMIT");
-				deferredStarted = false;
-			} else {
-				conn.commit();
-			}
+			stmt.execute("COMMIT");
+			deferredStarted = false;
 			} finally {
 				if (deferredStarted) {
 					try { stmt.execute("ROLLBACK"); } catch (Exception ignored) {}
@@ -496,33 +470,7 @@ public class BackupService {
 
 	private void executeRestoreSql(String content) {
 		try (Connection conn = dataSource.getConnection()) {
-			if ("SQLite".equals(conn.getMetaData().getDatabaseProductName())) {
-				SqliteArchiveImport.importArchive(conn, content);
-				return;
-			}
-			String[] lines = content.split("\\r?\\n");
-			boolean prevAutoCommit = conn.getAutoCommit();
-			conn.setAutoCommit(false);
-			try (Statement stmt = conn.createStatement()) {
-				for (String rawLine : lines) {
-					String line = rawLine.trim();
-					if (line.isEmpty() || line.startsWith("--")) {
-						continue;
-					}
-					if (line.endsWith(";")) {
-						line = line.substring(0, line.length() - 1);
-					}
-					stmt.execute(line);
-				}
-				conn.commit();
-			} catch (Exception ex) {
-				conn.rollback();
-				throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-						"Lỗi khi phục hồi dữ liệu: " + ex.getMessage(), null);
-			} finally {
-				try (Statement reset = conn.createStatement()) { reset.execute("SET FOREIGN_KEY_CHECKS = 1"); }
-				conn.setAutoCommit(prevAutoCommit);
-			}
+			SqliteArchiveImport.importArchive(conn, content);
 		} catch (BusinessException ex) {
 			throw ex;
 		} catch (Exception ex) {
@@ -601,7 +549,7 @@ public class BackupService {
 					VALUES (?, ?, 'RUNNING')
 					""", Statement.RETURN_GENERATED_KEYS);
 			ps.setString(1, path);
-			ps.setObject(2, SqlDialect.bindTimestamp(sqlite, started));
+			ps.setObject(2, SqlDialect.bindDateTime(started));
 			return ps;
 		}, keys);
 		return keys.getKey().longValue();
@@ -611,13 +559,13 @@ public class BackupService {
 		return new BackupLogDto(
 				rs.getLong("id"),
 				rs.getString("backup_path"),
-				SqlDialect.readDateTime(sqlite, rs, "started_at"),
-				SqlDialect.readDateTime(sqlite, rs, "completed_at"),
+				SqlDialect.readDateTime(rs, "started_at"),
+				SqlDialect.readDateTime(rs, "completed_at"),
 				rs.getString("status"),
 				SqlDialect.readNullableLong(rs, "file_size_bytes"),
 				rs.getString("checksum_sha256"),
 				rs.getString("error_message"),
-				SqlDialect.readDateTime(sqlite, rs, "created_at"));
+				SqlDialect.readDateTime(rs, "created_at"));
 	}
 
 	private static String toSqlLiteral(Object val) {
@@ -710,7 +658,7 @@ public class BackupService {
 		BoundedDumpWriter append(Object value) throws IOException {
 			String text = String.valueOf(value);
 			if (text.length() > remaining()) {
-				throw new IOException("Dữ liệu sao lưu vượt giới hạn bộ nhớ an toàn; cần sao lưu MySQL chuyên dụng cho dữ liệu lớn");
+				throw new IOException("Dữ liệu sao lưu vượt giới hạn bộ nhớ an toàn; kiểm tra kích thước dữ liệu hoặc ảnh sản phẩm");
 			}
 			delegate.write(text);
 			written += text.length();

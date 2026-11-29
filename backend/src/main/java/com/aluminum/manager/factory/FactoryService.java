@@ -32,7 +32,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
@@ -48,7 +47,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class FactoryService {
 	private static final BigDecimal ZERO = BigDecimal.ZERO;
 	private final JdbcTemplate jdbc;
-	private final boolean sqlite;
 	private final ShopAccess shops;
 	private final DocumentSequenceService sequences;
 	private final AuditService audit;
@@ -58,7 +56,6 @@ public class FactoryService {
 	public FactoryService(JdbcTemplate jdbc, ShopAccess shops, DocumentSequenceService sequences,
 			AuditService audit, Clock clock, YearEndBalanceService yearEndBalances) {
 		this.jdbc = jdbc;
-		this.sqlite = SqlDialect.isSqlite(jdbc);
 		this.shops = shops;
 		this.sequences = sequences;
 		this.audit = audit;
@@ -104,7 +101,7 @@ public class FactoryService {
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 					""", Statement.RETURN_GENERATED_KEYS);
 			ps.setLong(1, shops.currentId());
-			ps.setObject(2, SqlDialect.bindTimestamp(sqlite, request.saleDate()));
+			ps.setObject(2, SqlDialect.bindDateTime(request.saleDate()));
 			ps.setString(3, request.buyerName().trim());
 			ps.setString(4, request.sellerName().trim());
 			ps.setBigDecimal(5, kg);
@@ -165,7 +162,7 @@ public class FactoryService {
 					VALUES (?, ?, 'INCOME', 'OTHER_INCOME', ?, ?, 'SCRAP_SALE', ?, 'CONFIRMED', ?, 0)
 					""", Statement.RETURN_GENERATED_KEYS);
 			ps.setString(1, code);
-			ps.setObject(2, SqlDialect.bindTimestamp(sqlite, request.paymentDate()));
+			ps.setObject(2, SqlDialect.bindDateTime(request.paymentDate()));
 			ps.setBigDecimal(3, amount);
 			ps.setString(4, "Thu bán phế liệu #" + id + " - " + sale.buyerName());
 			ps.setLong(5, id);
@@ -178,7 +175,7 @@ public class FactoryService {
 				(scrap_sale_id, payment_date, amount, payment_method, collected_by,
 				 financial_transaction_id, idempotency_key)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
-				""", id, SqlDialect.bindTimestamp(sqlite, request.paymentDate()), amount,
+				""", id, SqlDialect.bindDateTime(request.paymentDate()), amount,
 				request.paymentMethod().trim(), request.collectedBy().trim(), financeId, key);
 		audit.record(CurrentAdmin.get().id(), "PAY_SCRAP_SALE", "factory_scrap_sales",
 				String.valueOf(id), "Thu " + amount + " cho phiếu phế liệu #" + id);
@@ -233,17 +230,17 @@ public class FactoryService {
 				SELECT inventory_kg, inventory_value FROM year_end_balances
 				WHERE shop_id = ? AND period_to = ? ORDER BY year_number DESC LIMIT 1
 				""", (rs, i) -> new OpeningBalance(rs.getBigDecimal(1), rs.getBigDecimal(2)),
-				shops.currentId(), SqlDialect.bindDate(sqlite, start.minusDays(1))).stream().findFirst().orElse(null);
+				shops.currentId(), SqlDialect.bindDate(start.minusDays(1))).stream().findFirst().orElse(null);
 	}
 
 	@Transactional(readOnly = true)
 	public List<RawCountDto> rawCounts(int year) {
 		requireFactoryYear(year);
 		YearCountDto period = yearCount(year);
-		Object start = SqlDialect.bindTimestamp(sqlite, period.periodFrom().atStartOfDay());
-		Object cutoff = SqlDialect.bindTimestamp(sqlite, period.periodTo().plusDays(1).atStartOfDay());
-		Object prevDay = SqlDialect.bindDate(sqlite, period.periodFrom().minusDays(1));
-		return jdbc.query(sqlite ? """
+		String start = SqlDialect.bindDateTime(period.periodFrom().atStartOfDay());
+		String cutoff = SqlDialect.bindDateTime(period.periodTo().plusDays(1).atStartOfDay());
+		String prevDay = SqlDialect.bindDate(period.periodFrom().minusDays(1));
+		return jdbc.query("""
 				SELECT c.id, c.name, r.quantity_kg, r.value_amount,
 				       COALESCE(b.raw_kg, o.quantity_kg, '0') AS opening_kg,
 				       COALESCE((SELECT decimal_sum(i.quantity_base) FROM stock_document_items i
@@ -269,32 +266,6 @@ public class FactoryService {
 				)
 				WHERE c.shop_id = ?
 				ORDER BY c.name
-				""" : """
-				SELECT c.id, c.name, r.quantity_kg, r.value_amount,
-				       COALESCE(b.raw_kg, o.quantity_kg, 0) AS opening_kg,
-				       COALESCE((SELECT SUM(i.quantity_base) FROM stock_document_items i
-				           JOIN stock_documents d ON d.id = i.document_id
-				           WHERE d.shop_id = c.shop_id AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
-				             AND NOT EXISTS (SELECT 1 FROM stock_documents rev WHERE rev.reversal_of_document_id = d.id)
-				             AND i.category_id = c.id AND d.document_date >= ? AND d.document_date < ?), 0) AS purchased_kg,
-				       COALESCE((SELECT SUM(i.quantity_base) FROM stock_document_items i
-				           JOIN stock_documents d ON d.id = i.document_id
-				           WHERE d.shop_id = c.shop_id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
-				             AND NOT EXISTS (SELECT 1 FROM stock_documents rev WHERE rev.reversal_of_document_id = d.id)
-				             AND d.is_internal = 0 AND i.category_id = c.id AND d.document_date >= ? AND d.document_date < ?
-				             AND COALESCE(i.billing_unit, 'kg') <> 'm2'), 0) AS delivered_kg
-				FROM product_categories c
-				LEFT JOIN factory_raw_counts r ON r.category_id = c.id AND r.year_number = ?
-				LEFT JOIN year_end_inventory_categories b ON b.shop_id = c.shop_id AND b.category_id = c.id AND b.year_number = (
-				    SELECT y.year_number FROM year_end_balances y WHERE y.shop_id = c.shop_id AND y.period_to = ?
-				    ORDER BY y.year_number DESC LIMIT 1
-				)
-				LEFT JOIN factory_raw_counts o ON o.category_id = c.id AND o.year_number = (
-				    SELECT p.year_number FROM factory_year_counts p WHERE p.status = 'CLOSED' AND p.period_to = ?
-				    ORDER BY p.year_number DESC LIMIT 1
-				)
-				WHERE c.shop_id = ?
-				ORDER BY c.name
 				""", (rs, i) -> new RawCountDto(rs.getLong(1), rs.getString(2),
 				rs.getBigDecimal(3), rs.getBigDecimal(4), rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBigDecimal(7), jdbc.query("""
 					SELECT l.purchase_item_id, d.document_code, d.document_date,
@@ -305,7 +276,7 @@ public class FactoryService {
 					WHERE l.year_number = ? AND l.category_id = ?
 					ORDER BY d.document_date DESC, i.id DESC
 					""", (lr, j) -> new RawLayerDto(lr.getLong(1), lr.getString(2),
-					SqlDialect.readDateTime(sqlite, lr, 3), lr.getBigDecimal(4),
+					SqlDialect.readDateTime(lr, 3), lr.getBigDecimal(4),
 					lr.getBigDecimal(5), lr.getBigDecimal(6)), year, rs.getLong(1))),
 				start, cutoff, start, cutoff, year, prevDay, prevDay, shops.currentId());
 	}
@@ -313,7 +284,7 @@ public class FactoryService {
 	@Transactional(readOnly = true)
 	public List<PurchaseCostOption> purchaseCosts() {
 		shops.requireManufacturing();
-		return jdbc.query(sqlite ? """
+		return jdbc.query("""
 				SELECT i.id, i.category_id, c.name, d.document_code, d.document_date,
 				       i.quantity_base, decimal_divide(i.line_total, i.quantity_base, 8)
 				FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
@@ -321,23 +292,15 @@ public class FactoryService {
 				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				ORDER BY d.document_date DESC, i.id DESC
-				""" : """
-				SELECT i.id, i.category_id, c.name, d.document_code, d.document_date,
-				       i.quantity_base, i.line_total / i.quantity_base
-				FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-				JOIN product_categories c ON c.id = i.category_id
-				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
-				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				ORDER BY d.document_date DESC, i.id DESC
 				""", (rs, i) -> new PurchaseCostOption(rs.getLong(1), rs.getLong(2),
-				rs.getString(3), rs.getString(4), SqlDialect.readDateTime(sqlite, rs, 5),
+				rs.getString(3), rs.getString(4), SqlDialect.readDateTime(rs, 5),
 				rs.getBigDecimal(6), rs.getBigDecimal(7)), shops.currentId());
 	}
 
 	@Transactional(readOnly = true)
 	public SaleCostReport saleCosts(int year, Long categoryId, BigDecimal costPerKg) {
 		requireFactoryYear(year);
-		List<SaleCostRow> rows = jdbc.query(sqlite ? """
+		List<SaleCostRow> rows = jdbc.query("""
 				SELECT i.id, d.id, d.document_code, d.document_date, COALESCE(cu.name, d.counterparty_name),
 				       i.product_name_snapshot, i.category_id, i.category_name_snapshot, i.quantity_base,
 				       i.factory_reference_cost_per_kg, i.line_total, i.quantity_document, i.unit_name_snapshot, i.unit_price
@@ -349,23 +312,11 @@ public class FactoryService {
 				  AND (? IS NULL OR i.category_id = ?)
 				  AND (? IS NULL OR decimal_compare(i.factory_reference_cost_per_kg, ?) = 0)
 				ORDER BY d.document_date DESC, i.id DESC
-				""" : """
-				SELECT i.id, d.id, d.document_code, d.document_date, COALESCE(cu.name, d.counterparty_name),
-				       i.product_name_snapshot, i.category_id, i.category_name_snapshot, i.quantity_base,
-				       i.factory_reference_cost_per_kg, i.line_total, i.quantity_document, i.unit_name_snapshot, i.unit_price
-				FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-				LEFT JOIN customers cu ON cu.id = d.customer_id
-				WHERE d.shop_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
-				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				  AND d.is_internal = 0 AND d.document_date >= ? AND d.document_date < ?
-				  AND (? IS NULL OR i.category_id = ?)
-				  AND (? IS NULL OR i.factory_reference_cost_per_kg = ?)
-				ORDER BY d.document_date DESC, i.id DESC
 				""", (rs, i) -> {
 				BigDecimal cost = rs.getBigDecimal(10);
 				BigDecimal kg = rs.getBigDecimal(9);
 				return new SaleCostRow(rs.getLong(1), rs.getLong(2), rs.getString(3),
-					SqlDialect.readDateTime(sqlite, rs, 4), rs.getString(5), rs.getString(6),
+					SqlDialect.readDateTime(rs, 4), rs.getString(5), rs.getString(6),
 					rs.getLong(7), rs.getString(8), kg, cost,
 					cost == null ? null : kg.multiply(cost).setScale(4, RoundingMode.HALF_UP), rs.getBigDecimal(11),
 					rs.getBigDecimal(12), rs.getString(13), rs.getBigDecimal(14));
@@ -386,26 +337,19 @@ public class FactoryService {
 				WHERE i.id = ? AND d.shop_id = ? AND d.document_type = 'SALE'
 				  AND d.status = 'CONFIRMED' AND d.is_internal = 0
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				""", (rs, i) -> SqlDialect.readDateTime(sqlite, rs, 1), saleItemId, shops.currentId());
+				""", (rs, i) -> SqlDialect.readDateTime(rs, 1), saleItemId, shops.currentId());
 		if (saleDates.isEmpty()) throw invalid("Không tìm thấy dòng phiếu bán xưởng đang hiệu lực");
 		LocalDateTime saleDate = saleDates.get(0);
 		ensureOpen(saleDate);
-		List<BigDecimal> costs = jdbc.query(sqlite ? """
+		List<BigDecimal> costs = jdbc.query("""
 				SELECT decimal_divide(i.line_total, i.quantity_base, 8) FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				JOIN stock_document_items sale ON sale.id = ? AND sale.category_id = i.category_id
 				WHERE i.id = ? AND d.shop_id = ? AND d.document_type = 'PURCHASE'
 				  AND d.status = 'CONFIRMED' AND d.document_date <= ?
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				""" : """
-				SELECT i.line_total / i.quantity_base FROM stock_document_items i
-				JOIN stock_documents d ON d.id = i.document_id
-				JOIN stock_document_items sale ON sale.id = ? AND sale.category_id = i.category_id
-				WHERE i.id = ? AND d.shop_id = ? AND d.document_type = 'PURCHASE'
-				  AND d.status = 'CONFIRMED' AND d.document_date <= ?
-				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				""", (rs, i) -> rs.getBigDecimal(1), saleItemId, purchaseItemId,
-				shops.currentId(), SqlDialect.bindTimestamp(sqlite, saleDate));
+				shops.currentId(), SqlDialect.bindDateTime(saleDate));
 		if (costs.isEmpty()) throw invalid("Phiếu nhập không hợp lệ cho loại nhôm và ngày bán này");
 		jdbc.update("""
 				UPDATE stock_document_items
@@ -429,7 +373,7 @@ public class FactoryService {
 			var flow = flows.stream().filter(row -> row.categoryId() == input.categoryId())
 					.findFirst().orElseThrow(() -> invalid("Loại nhôm không thuộc xưởng"));
 			String name = flow.categoryName();
-			List<RawLayerDto> purchases = jdbc.query(sqlite ? """
+			List<RawLayerDto> purchases = jdbc.query("""
 					SELECT i.id, d.document_code, d.document_date, i.quantity_base,
 					       decimal_divide(i.line_total, i.quantity_base, 8) AS unit_cost, i.line_total
 					FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
@@ -437,16 +381,8 @@ public class FactoryService {
 					  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 					  AND i.category_id = ? AND d.document_date < ?
 					ORDER BY d.document_date DESC, i.id DESC
-					""" : """
-					SELECT i.id, d.document_code, d.document_date, i.quantity_base,
-					       i.line_total / i.quantity_base AS unit_cost, i.line_total
-					FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
-					WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
-					  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-					  AND i.category_id = ? AND d.document_date < ?
-					ORDER BY d.document_date DESC, i.id DESC
 					""", (rs, i) -> new RawLayerDto(rs.getLong(1), rs.getString(2),
-					SqlDialect.readDateTime(sqlite, rs, 3), rs.getBigDecimal(4),
+					SqlDialect.readDateTime(rs, 3), rs.getBigDecimal(4),
 					rs.getBigDecimal(5), rs.getBigDecimal(6)), shops.currentId(), input.categoryId(), periodEnd(year));
 			List<RawLayerDto> layers;
 			BigDecimal maxCategoryKg = flow.openingKg().add(flow.purchasedKg()).subtract(flow.deliveredKg()).max(ZERO);
@@ -466,29 +402,26 @@ public class FactoryService {
 		for (RawCountDto row : calculated) {
 			jdbc.update("INSERT INTO factory_raw_counts (year_number, category_id, quantity_kg, value_amount) VALUES (?, ?, ?, ?)",
 					year, row.categoryId(),
-					sqlite ? SqlDialect.scaleQty(row.quantityKg()) : row.quantityKg(),
-					sqlite ? SqlDialect.scaleMoney(row.valueAmount()) : row.valueAmount());
+					SqlDialect.scaleQty(row.quantityKg()),
+					SqlDialect.scaleMoney(row.valueAmount()));
 			for (RawLayerDto layer : row.layers()) jdbc.update("""
 					INSERT INTO factory_raw_count_layers
 					(year_number, category_id, purchase_item_id, quantity_kg, unit_cost_per_kg, value_amount)
 					VALUES (?, ?, ?, ?, ?, ?)
 					""", year, row.categoryId(), layer.purchaseItemId(),
-					sqlite ? SqlDialect.scaleQty(layer.quantityKg()) : layer.quantityKg(),
-					sqlite ? SqlDialect.scaleQty(layer.unitCostPerKg()) : layer.unitCostPerKg(),
-					sqlite ? SqlDialect.scaleMoney(layer.valueAmount()) : layer.valueAmount());
+					SqlDialect.scaleQty(layer.quantityKg()),
+					SqlDialect.scaleQty(layer.unitCostPerKg()),
+					SqlDialect.scaleMoney(layer.valueAmount()));
 		}
 		BigDecimal kg = calculated.stream().map(RawCountDto::quantityKg).reduce(ZERO, BigDecimal::add);
 		BigDecimal amount = calculated.stream().map(RawCountDto::valueAmount).reduce(ZERO, BigDecimal::add);
-		jdbc.update(sqlite ? """
+		jdbc.update("""
 				INSERT INTO factory_year_counts (year_number, period_from, period_to, raw_kg, raw_value, opening_kg, opening_value) VALUES (?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (year_number) DO UPDATE SET raw_kg = excluded.raw_kg, raw_value = excluded.raw_value
-				""" : """
-				INSERT INTO factory_year_counts (year_number, period_from, period_to, raw_kg, raw_value, opening_kg, opening_value) VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON DUPLICATE KEY UPDATE raw_kg = VALUES(raw_kg), raw_value = VALUES(raw_value)
-				""", year, SqlDialect.bindDate(sqlite, current.periodFrom()), SqlDialect.bindDate(sqlite, current.periodTo()),
-				sqlite ? SqlDialect.scaleQty(kg) : kg, sqlite ? SqlDialect.scaleMoney(amount) : amount,
-				sqlite ? SqlDialect.scaleQty(current.openingKg()) : current.openingKg(),
-				sqlite ? SqlDialect.scaleMoney(current.openingValue()) : current.openingValue());
+				""", year, SqlDialect.bindDate(current.periodFrom()), SqlDialect.bindDate(current.periodTo()),
+				SqlDialect.scaleQty(kg), SqlDialect.scaleMoney(amount),
+				SqlDialect.scaleQty(current.openingKg()),
+				SqlDialect.scaleMoney(current.openingValue()));
 		return rawCounts(year);
 	}
 
@@ -512,12 +445,12 @@ public class FactoryService {
 		BigDecimal openingValue = opening != null ? opening.value() : prior == null ? request.openingValue() : closingValue(prior);
 		Integer rawRows = jdbc.queryForObject("SELECT COUNT(*) FROM factory_raw_counts WHERE year_number = ?", Integer.class, year);
 		BigDecimal rawKg = rawRows != null && rawRows > 0
-				? scalar("SELECT COALESCE(SUM(quantity_kg), 0) FROM factory_raw_counts WHERE year_number = ?", year)
+				? scalar("SELECT COALESCE(decimal_sum(quantity_kg), '0') FROM factory_raw_counts WHERE year_number = ?", year)
 				: existing.rawKg();
 		BigDecimal rawValue = rawRows != null && rawRows > 0
-				? scalar("SELECT COALESCE(SUM(value_amount), 0) FROM factory_raw_counts WHERE year_number = ?", year)
+				? scalar("SELECT COALESCE(decimal_sum(value_amount), '0') FROM factory_raw_counts WHERE year_number = ?", year)
 				: existing.rawValue();
-		jdbc.update(sqlite ? """
+		jdbc.update("""
 				INSERT INTO factory_year_counts
 				(year_number, period_from, period_to, opening_kg, opening_value, raw_kg, raw_value, scrap_kg, scrap_value,
 				 work_in_progress_kg, work_in_progress_value, finished_kg, finished_value, notes)
@@ -529,29 +462,17 @@ public class FactoryService {
 				 work_in_progress_kg = excluded.work_in_progress_kg,
 				 work_in_progress_value = excluded.work_in_progress_value,
 				 finished_kg = excluded.finished_kg, finished_value = excluded.finished_value, notes = excluded.notes
-				""" : """
-				INSERT INTO factory_year_counts
-				(year_number, period_from, period_to, opening_kg, opening_value, raw_kg, raw_value, scrap_kg, scrap_value,
-				 work_in_progress_kg, work_in_progress_value, finished_kg, finished_value, notes)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				ON DUPLICATE KEY UPDATE opening_kg = VALUES(opening_kg), opening_value = VALUES(opening_value),
-				 period_from = VALUES(period_from), period_to = VALUES(period_to),
-				 raw_kg = VALUES(raw_kg), raw_value = VALUES(raw_value),
-				 scrap_kg = VALUES(scrap_kg), scrap_value = VALUES(scrap_value),
-				 work_in_progress_kg = VALUES(work_in_progress_kg),
-				 work_in_progress_value = VALUES(work_in_progress_value),
-				 finished_kg = VALUES(finished_kg), finished_value = VALUES(finished_value), notes = VALUES(notes)
-				""", year, SqlDialect.bindDate(sqlite, periodFrom), SqlDialect.bindDate(sqlite, periodTo),
-				sqlite ? SqlDialect.scaleQty(openingKg) : openingKg,
-				sqlite ? SqlDialect.scaleMoney(openingValue) : openingValue,
-				sqlite ? SqlDialect.scaleQty(rawKg) : rawKg,
-				sqlite ? SqlDialect.scaleMoney(rawValue) : rawValue,
-				sqlite ? SqlDialect.scaleQty(request.scrapKg()) : request.scrapKg(),
-				sqlite ? SqlDialect.scaleMoney(request.scrapValue()) : request.scrapValue(),
-				sqlite ? SqlDialect.scaleQty(request.workInProgressKg()) : request.workInProgressKg(),
-				sqlite ? SqlDialect.scaleMoney(request.workInProgressValue()) : request.workInProgressValue(),
-				sqlite ? SqlDialect.scaleQty(request.finishedKg()) : request.finishedKg(),
-				sqlite ? SqlDialect.scaleMoney(request.finishedValue()) : request.finishedValue(),
+				""", year, SqlDialect.bindDate(periodFrom), SqlDialect.bindDate(periodTo),
+				SqlDialect.scaleQty(openingKg),
+				SqlDialect.scaleMoney(openingValue),
+				SqlDialect.scaleQty(rawKg),
+				SqlDialect.scaleMoney(rawValue),
+				SqlDialect.scaleQty(request.scrapKg()),
+				SqlDialect.scaleMoney(request.scrapValue()),
+				SqlDialect.scaleQty(request.workInProgressKg()),
+				SqlDialect.scaleMoney(request.workInProgressValue()),
+				SqlDialect.scaleQty(request.finishedKg()),
+				SqlDialect.scaleMoney(request.finishedValue()),
 				blank(request.notes()));
 		audit.record(CurrentAdmin.get().id(), "SAVE_FACTORY_YEAR_COUNT", "factory_year_counts",
 				String.valueOf(year), "Lưu kiểm kê cuối năm " + year);
@@ -560,7 +481,7 @@ public class FactoryService {
 
 	@Transactional
 	public YearCountDto saveInventory(int year, FactoryDtos.InventorySaveRequest request, boolean close) {
-		if (close) jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shops.currentId());
+		if (close) jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
 		saveYearCount(year, request.count());
 		saveRawCounts(year, new RawCountRequest(request.items()));
 		YearCountDto savedCount = saveYearCount(year, request.count());
@@ -576,7 +497,7 @@ public class FactoryService {
 
 	@Transactional
 	public YearCountDto closeYear(int year) {
-		jdbc.queryForObject(SqlDialect.lock(sqlite, "SELECT id FROM shops WHERE id = ? FOR UPDATE"), Long.class, shops.currentId());
+		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
 		YearCountDto count = yearCount(year);
 		if (count.periodTo().isAfter(LocalDate.now(clock))) throw invalid("Không thể chốt ngày tương lai");
 		if ("MISSING".equals(count.status())) throw invalid("Lưu kiểm kê trước khi chốt năm");
@@ -609,15 +530,15 @@ public class FactoryService {
 			throw invalid("Năm có phiếu m² cũ; cần đối chiếu kg nhôm thực giao trước khi chốt");
 		}
 		jdbc.update("UPDATE factory_year_counts SET status = 'CLOSED', closed_at = ?, closed_payroll_cost = ? WHERE year_number = ?",
-				SqlDialect.bindTimestamp(sqlite, LocalDateTime.now(clock)),
-				sqlite ? SqlDialect.scaleMoney(report.payrollCost()) : report.payrollCost(), year);
+				SqlDialect.bindDateTime(LocalDateTime.now(clock)),
+				SqlDialect.scaleMoney(report.payrollCost()), year);
 		yearEndBalances.save(year, count.periodFrom(), count.periodTo(), closingKg(count), closingValue(count), report.estimatedProfit());
 		jdbc.update("""
 				UPDATE factory_year_counts SET opening_kg = ?, opening_value = ?
 				WHERE year_number > ? AND status = 'DRAFT' AND period_from = ?
-				""", sqlite ? SqlDialect.scaleQty(closingKg(count)) : closingKg(count),
-				sqlite ? SqlDialect.scaleMoney(closingValue(count)) : closingValue(count),
-				year, SqlDialect.bindDate(sqlite, count.periodTo().plusDays(1)));
+				""", SqlDialect.scaleQty(closingKg(count)),
+				SqlDialect.scaleMoney(closingValue(count)),
+				year, SqlDialect.bindDate(count.periodTo().plusDays(1)));
 		audit.record(CurrentAdmin.get().id(), "CLOSE_FACTORY_YEAR", "factory_year_counts",
 				String.valueOf(year), "Chốt kiểm kê năm " + year);
 		return yearCount(year);
@@ -626,23 +547,23 @@ public class FactoryService {
 	@Transactional(readOnly = true)
 	public YearReportDto yearReport(int year) {
 		YearCountDto count = yearCount(year);
-		Object stockFrom = SqlDialect.bindTimestamp(sqlite, count.periodFrom().atStartOfDay());
-		Object stockTo = SqlDialect.bindTimestamp(sqlite, count.periodTo().plusDays(1).atStartOfDay());
+		String stockFrom = SqlDialect.bindDateTime(count.periodFrom().atStartOfDay());
+		String stockTo = SqlDialect.bindDateTime(count.periodTo().plusDays(1).atStartOfDay());
 		BigDecimal purchasedKg = scalar("""
-				SELECT COALESCE(SUM(i.quantity_base), 0) FROM stock_document_items i
+				SELECT COALESCE(decimal_sum(i.quantity_base), '0') FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				  AND d.document_date >= ? AND d.document_date < ?
 				""", shops.currentId(), stockFrom, stockTo);
 		BigDecimal purchaseValue = scalar("""
-				SELECT COALESCE(SUM(d.total_amount), 0) FROM stock_documents d
+				SELECT COALESCE(decimal_sum(d.total_amount), '0') FROM stock_documents d
 				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				  AND d.document_date >= ? AND d.document_date < ?
 				""", shops.currentId(), stockFrom, stockTo);
 		BigDecimal finishedSoldKg = scalar("""
-				SELECT COALESCE(SUM(i.quantity_base), 0) FROM stock_document_items i
+				SELECT COALESCE(decimal_sum(i.quantity_base), '0') FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				WHERE d.shop_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
@@ -650,65 +571,58 @@ public class FactoryService {
 				  AND COALESCE(i.billing_unit, 'kg') <> 'm2'
 				""", shops.currentId(), stockFrom, stockTo);
 		BigDecimal finishedRevenue = scalar("""
-				SELECT COALESCE(SUM(d.total_amount), 0) FROM stock_documents d
+				SELECT COALESCE(decimal_sum(d.total_amount), '0') FROM stock_documents d
 				WHERE d.shop_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				  AND d.is_internal = 0 AND d.document_date >= ? AND d.document_date < ?
 				""", shops.currentId(), stockFrom, stockTo);
 		BigDecimal scrapSoldKg = scalar("""
-				SELECT COALESCE(SUM(quantity_kg), 0) FROM factory_scrap_sales
+				SELECT COALESCE(decimal_sum(quantity_kg), '0') FROM factory_scrap_sales
 				WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?
 				""", shops.currentId(), periodStart(year), periodEnd(year));
 		BigDecimal scrapRevenue = scalar("""
-				SELECT COALESCE(SUM(total_amount), 0) FROM factory_scrap_sales
+				SELECT COALESCE(decimal_sum(total_amount), '0') FROM factory_scrap_sales
 				WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?
 				""", shops.currentId(), periodStart(year), periodEnd(year));
 		BigDecimal expenses = scalar("""
-				SELECT COALESCE(SUM(amount), 0) FROM financial_transactions
+				SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
 				WHERE shop_id = ? AND transaction_type = 'EXPENSE' AND status = 'CONFIRMED'
 				  AND (category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'OTHER_EXPENSE')
 				      OR (category = 'PAYROLL' AND reference_type = 'MANUAL'))
 				  AND transaction_date >= ? AND transaction_date < ?
 				""", shops.currentId(), periodStart(year), periodEnd(year));
-		String payrollMonthEnd = SqlDialect.monthEndExpr(sqlite, "pp.period_year", "pp.period_month");
-		BigDecimal payrollCost = scalar((sqlite ? """
+		String payrollMonthEnd = SqlDialect.monthEndExpr("pp.period_year", "pp.period_month");
+		BigDecimal payrollCost = scalar("""
 				SELECT COALESCE(decimal_sum(decimal_subtract(decimal_max(decimal_subtract(decimal_add(decimal_add(decimal_add(pd.base_pay, pd.overtime_pay), pd.bonus_pay), pd.allowances), pd.deductions), '0'),
 				                    pd.holiday_bonus_pay)), '0') FROM payroll_details pd
 				JOIN payroll_periods pp ON pp.id = pd.payroll_period_id
 				JOIN employees e ON e.id = pd.employee_id
 				WHERE e.shop_id = ?
 				  AND
-				""" : """
-				SELECT COALESCE(SUM(GREATEST(pd.base_pay + pd.overtime_pay + pd.bonus_pay + pd.allowances - pd.deductions, 0)
-				                    - pd.holiday_bonus_pay), 0) FROM payroll_details pd
-				JOIN payroll_periods pp ON pp.id = pd.payroll_period_id
-				JOIN employees e ON e.id = pd.employee_id
-				WHERE e.shop_id = ?
-				  AND
-				""") + " " + payrollMonthEnd + " >= ? AND " + payrollMonthEnd + " < ?",
-				shops.currentId(), SqlDialect.bindDate(sqlite, count.periodFrom()),
-				SqlDialect.bindDate(sqlite, count.periodTo().plusDays(1))).add(scalar("""
-				SELECT COALESCE(SUM(h.bonus_amount), 0)
+				""" + " " + payrollMonthEnd + " >= ? AND " + payrollMonthEnd + " < ?",
+				shops.currentId(), SqlDialect.bindDate(count.periodFrom()),
+				SqlDialect.bindDate(count.periodTo().plusDays(1))).add(scalar("""
+				SELECT COALESCE(decimal_sum(h.bonus_amount), '0')
 				FROM holiday_employee_bonuses b
 				JOIN holidays h ON h.id = b.holiday_id
 				JOIN employees e ON e.id = b.employee_id
 				WHERE e.shop_id = ? AND h.holiday_date >= ? AND h.holiday_date < ?
 				""", shops.currentId(),
-				sqlite ? SqlDialect.bindDate(sqlite, count.periodFrom()) : periodStart(year),
-				sqlite ? SqlDialect.bindDate(sqlite, count.periodTo().plusDays(1)) : periodEnd(year)));
+				SqlDialect.bindDate(count.periodFrom()),
+				SqlDialect.bindDate(count.periodTo().plusDays(1))));
 		if ("CLOSED".equals(count.status())) {
 			BigDecimal snapshot = jdbc.queryForObject("SELECT closed_payroll_cost FROM factory_year_counts WHERE year_number = ?",
 					BigDecimal.class, year);
 			if (snapshot != null) payrollCost = snapshot;
 		}
 		BigDecimal finishedCash = scalar("""
-				SELECT COALESCE(SUM(p.amount), 0) FROM sales_payments p
+				SELECT COALESCE(decimal_sum(p.amount), '0') FROM sales_payments p
 				JOIN stock_documents d ON d.id = p.document_id
 				WHERE d.shop_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
 				  AND d.is_internal = 0 AND p.payment_date >= ? AND p.payment_date < ?
 				""", shops.currentId(), periodStart(year), periodEnd(year));
 		BigDecimal scrapCash = scalar("""
-				SELECT COALESCE(SUM(p.amount), 0) FROM factory_scrap_payments p
+				SELECT COALESCE(decimal_sum(p.amount), '0') FROM factory_scrap_payments p
 				JOIN factory_scrap_sales s ON s.id = p.scrap_sale_id
 				WHERE s.shop_id = ? AND s.status = 'CONFIRMED'
 				  AND p.payment_date >= ? AND p.payment_date < ?
@@ -738,7 +652,7 @@ public class FactoryService {
 				SELECT name FROM customers WHERE id = ? AND shop_id = ?
 				""", (rs, i) -> rs.getString(1), customerId, shops.currentId());
 		if (names.isEmpty()) throw invalid("Không tìm thấy khách hàng xưởng");
-		List<CustomerYearRow> rows = jdbc.query(sqlite ? """
+		List<CustomerYearRow> rows = jdbc.query("""
 				SELECT d.id AS document_id, d.document_code, d.document_date, d.issued_by,
 				       d.total_amount, COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p
 				           WHERE p.document_id = d.id AND p.payment_date < ?), '0') AS paid_amount,
@@ -750,20 +664,8 @@ public class FactoryService {
 				  AND d.document_date >= ? AND d.document_date < ?
 				  AND COALESCE(i.billing_unit, 'kg') <> 'm2'
 				ORDER BY d.document_date DESC, d.id DESC, i.id
-				""" : """
-				SELECT d.id AS document_id, d.document_code, d.document_date, d.issued_by,
-				       d.total_amount, COALESCE((SELECT SUM(p.amount) FROM sales_payments p
-				           WHERE p.document_id = d.id AND p.payment_date < ?), 0) AS paid_amount,
-				       i.product_name_snapshot, i.unit_name_snapshot, i.quantity_base, i.unit_price, i.line_total
-				FROM stock_documents d
-				JOIN stock_document_items i ON i.document_id = d.id
-				WHERE d.customer_id = ? AND d.shop_id = ? AND d.document_type = 'SALE'
-				  AND d.status = 'CONFIRMED' AND d.is_internal = 0
-				  AND d.document_date >= ? AND d.document_date < ?
-				  AND COALESCE(i.billing_unit, 'kg') <> 'm2'
-				ORDER BY d.document_date DESC, d.id DESC, i.id
 				""", (rs, i) -> new CustomerYearRow(rs.getLong("document_id"),
-					rs.getString("document_code"), SqlDialect.readDateTime(sqlite, rs, "document_date"),
+					rs.getString("document_code"), SqlDialect.readDateTime(rs, "document_date"),
 					rs.getString("product_name_snapshot"), rs.getString("unit_name_snapshot"),
 					rs.getBigDecimal("quantity_base"),
 					rs.getBigDecimal("unit_price"), rs.getBigDecimal("line_total"),
@@ -772,13 +674,13 @@ public class FactoryService {
 				periodEnd(year), customerId, shops.currentId(), periodStart(year), periodEnd(year));
 		BigDecimal kg = rows.stream().map(CustomerYearRow::quantityKg).reduce(ZERO, BigDecimal::add);
 		BigDecimal revenue = scalar("""
-				SELECT COALESCE(SUM(total_amount), 0) FROM stock_documents
+				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
 				WHERE customer_id = ? AND shop_id = ? AND document_type = 'SALE'
 				  AND status = 'CONFIRMED' AND is_internal = 0
 				  AND document_date >= ? AND document_date < ?
 				""", customerId, shops.currentId(), periodStart(year), periodEnd(year));
 		BigDecimal paid = scalar("""
-				SELECT COALESCE(SUM(p.amount), 0) FROM sales_payments p
+				SELECT COALESCE(decimal_sum(p.amount), '0') FROM sales_payments p
 				JOIN stock_documents d ON d.id = p.document_id
 				WHERE d.customer_id = ? AND d.shop_id = ? AND d.document_type = 'SALE'
 				  AND d.status = 'CONFIRMED' AND d.is_internal = 0
@@ -809,8 +711,8 @@ public class FactoryService {
 		LocalDateTime from = monthFrom.isBefore(periodFrom) ? periodFrom : monthFrom;
 		LocalDateTime to = monthTo.isAfter(periodTo) ? periodTo : monthTo;
 		if (!from.isBefore(to)) throw invalid("Tháng không thuộc kỳ quyết toán");
-		Object fromTs = SqlDialect.bindTimestamp(sqlite, from);
-		Object toTs = SqlDialect.bindTimestamp(sqlite, to);
+		String fromTs = SqlDialect.bindDateTime(from);
+		String toTs = SqlDialect.bindDateTime(to);
 		List<CustomerSettlementRow> rows = new ArrayList<>();
 		List<CustomerRef> customers = jdbc.query("""
 				SELECT id, name FROM customers WHERE shop_id = ? ORDER BY name
@@ -828,7 +730,7 @@ public class FactoryService {
 			if (opening.signum() == 0 && sales.signum() == 0 && receipts.signum() == 0 && closing.signum() == 0) {
 				continue;
 			}
-			List<SettlementInvoiceRow> invoices = jdbc.query(sqlite ? """
+			List<SettlementInvoiceRow> invoices = jdbc.query("""
 					SELECT d.id, d.document_code, d.document_date, d.issued_by, d.total_amount,
 					       COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p
 					          WHERE p.document_id = d.id AND p.payment_date < ?), '0') AS paid_amount,
@@ -844,27 +746,11 @@ public class FactoryService {
 					      OR EXISTS (SELECT 1 FROM sales_payments p WHERE p.document_id = d.id
 					          AND p.payment_date >= ? AND p.payment_date < ?))
 					ORDER BY d.document_date, d.id
-					""" : """
-					SELECT d.id, d.document_code, d.document_date, d.issued_by, d.total_amount,
-					       COALESCE((SELECT SUM(p.amount) FROM sales_payments p
-					          WHERE p.document_id = d.id AND p.payment_date < ?), 0) AS paid_amount,
-					       COALESCE((SELECT SUM(i.quantity_base) FROM stock_document_items i
-					          WHERE i.document_id = d.id AND COALESCE(i.billing_unit, 'kg') <> 'm2'), 0) AS quantity_kg,
-					       COALESCE((SELECT GROUP_CONCAT(DISTINCT i.product_name_snapshot SEPARATOR ', ')
-					          FROM stock_document_items i WHERE i.document_id = d.id), '') AS products
-					FROM stock_documents d
-					WHERE d.customer_id = ? AND d.shop_id = ? AND d.document_type = 'SALE'
-					  AND d.status = 'CONFIRMED' AND d.is_internal = 0 AND d.document_date < ?
-					  AND (d.document_date >= ? OR d.total_amount > COALESCE((SELECT SUM(p.amount)
-					      FROM sales_payments p WHERE p.document_id = d.id AND p.payment_date < ?), 0)
-					      OR EXISTS (SELECT 1 FROM sales_payments p WHERE p.document_id = d.id
-					          AND p.payment_date >= ? AND p.payment_date < ?))
-					ORDER BY d.document_date, d.id
 					""", (rs, i) -> {
 					BigDecimal total = rs.getBigDecimal("total_amount");
 					BigDecimal paid = rs.getBigDecimal("paid_amount");
 					return new SettlementInvoiceRow(rs.getLong("id"), rs.getString("document_code"),
-							SqlDialect.readDateTime(sqlite, rs, "document_date"), rs.getString("products"),
+							SqlDialect.readDateTime(rs, "document_date"), rs.getString("products"),
 							rs.getString("issued_by"), rs.getBigDecimal("quantity_kg"), total, paid,
 							total.subtract(paid));
 				}, toTs, id, shops.currentId(), toTs, fromTs, toTs, fromTs, toTs);
@@ -881,11 +767,11 @@ public class FactoryService {
 				  AND status = 'CONFIRMED' AND is_internal = 0 AND document_date < ?
 				""", Integer.class, shops.currentId(), toTs);
 		BigDecimal unlinkedValue = scalar("""
-				SELECT COALESCE(SUM(total_amount), 0) FROM stock_documents
+				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
 				WHERE shop_id = ? AND customer_id IS NULL AND document_type = 'SALE'
 				  AND status = 'CONFIRMED' AND is_internal = 0 AND document_date < ?
 				""", shops.currentId(), toTs);
-		var supplier = jdbc.queryForObject(sqlite ? """
+		var supplier = jdbc.queryForObject("""
 				SELECT decimal_subtract(COALESCE(decimal_sum(CASE WHEN d.document_date < ? THEN d.total_amount ELSE '0' END), '0'),
 				           COALESCE(decimal_sum(p.paid_before), '0')) AS opening_debt,
 				       COALESCE(decimal_sum(CASE WHEN d.document_date >= ? THEN d.total_amount ELSE '0' END), '0') AS purchases,
@@ -904,24 +790,6 @@ public class FactoryService {
 				) p ON p.reference_id = d.id
 				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 				  AND d.is_internal = 0 AND d.document_date < ?
-				""" : """
-				SELECT COALESCE(SUM(CASE WHEN d.document_date < ? THEN d.total_amount ELSE 0 END), 0)
-				           - COALESCE(SUM(p.paid_before), 0) AS opening_debt,
-				       COALESCE(SUM(CASE WHEN d.document_date >= ? THEN d.total_amount ELSE 0 END), 0) AS purchases,
-				       COALESCE(SUM(p.paid_in_period), 0) AS payments,
-				       COALESCE(SUM(d.total_amount), 0) - COALESCE(SUM(p.paid_total), 0) AS closing_debt
-				FROM stock_documents d
-				LEFT JOIN (
-				    SELECT reference_id, SUM(CASE WHEN transaction_date < ? THEN amount ELSE 0 END) AS paid_before,
-				           SUM(CASE WHEN transaction_date >= ? THEN amount ELSE 0 END) AS paid_in_period,
-				           SUM(amount) AS paid_total
-				    FROM financial_transactions
-				    WHERE shop_id = ? AND reference_type = 'STOCK_DOCUMENT' AND category = 'PURCHASE_PAYMENT'
-				      AND status = 'CONFIRMED' AND transaction_date < ?
-				    GROUP BY reference_id
-				) p ON p.reference_id = d.id
-				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
-				  AND d.is_internal = 0 AND d.document_date < ?
 				""", (rs, i) -> new FactoryDtos.SupplierSettlement(rs.getBigDecimal("opening_debt"),
 				rs.getBigDecimal("purchases"), rs.getBigDecimal("payments"), rs.getBigDecimal("closing_debt")),
 				fromTs, fromTs, fromTs, fromTs, shops.currentId(), toTs, shops.currentId(), toTs);
@@ -930,17 +798,17 @@ public class FactoryService {
 				unlinkedValue, rows, supplier);
 	}
 
-	private BigDecimal customerSalesBefore(long customerId, Object cutoff) {
+	private BigDecimal customerSalesBefore(long customerId, String cutoff) {
 		return scalar("""
-				SELECT COALESCE(SUM(total_amount), 0) FROM stock_documents
+				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
 				WHERE customer_id = ? AND shop_id = ? AND document_type = 'SALE'
 				  AND status = 'CONFIRMED' AND is_internal = 0 AND document_date < ?
 				""", customerId, shops.currentId(), cutoff);
 	}
 
-	private BigDecimal customerPaymentsBefore(long customerId, Object cutoff) {
+	private BigDecimal customerPaymentsBefore(long customerId, String cutoff) {
 		return scalar("""
-				SELECT COALESCE(SUM(p.amount), 0) FROM sales_payments p
+				SELECT COALESCE(decimal_sum(p.amount), '0') FROM sales_payments p
 				JOIN stock_documents d ON d.id = p.document_id
 				WHERE d.customer_id = ? AND d.shop_id = ? AND d.document_type = 'SALE'
 				  AND d.status = 'CONFIRMED' AND d.is_internal = 0
@@ -956,10 +824,10 @@ public class FactoryService {
 		List<ScrapPaymentDto> payments = jdbc.query("""
 				SELECT * FROM factory_scrap_payments WHERE scrap_sale_id = ? ORDER BY payment_date, id
 				""", (pr, i) -> new ScrapPaymentDto(pr.getLong("id"),
-					SqlDialect.readDateTime(sqlite, pr, "payment_date"), pr.getBigDecimal("amount"),
+					SqlDialect.readDateTime(pr, "payment_date"), pr.getBigDecimal("amount"),
 					pr.getString("payment_method"), pr.getString("collected_by")), id);
 		BigDecimal paid = payments.stream().map(ScrapPaymentDto::amount).reduce(ZERO, BigDecimal::add);
-		return new ScrapSaleDto(id, SqlDialect.readDateTime(sqlite, rs, "sale_date"),
+		return new ScrapSaleDto(id, SqlDialect.readDateTime(rs, "sale_date"),
 				rs.getString("buyer_name"), rs.getString("seller_name"),
 				rs.getBigDecimal("quantity_kg"), rs.getBigDecimal("unit_price"),
 				rs.getBigDecimal("total_amount"), paid, rs.getString("status"),
@@ -975,14 +843,14 @@ public class FactoryService {
 	}
 
 	private YearCountDto countDto(ResultSet rs) throws SQLException {
-		return new YearCountDto(rs.getInt("year_number"), SqlDialect.readDate(sqlite, rs, "period_from"),
-				SqlDialect.readDate(sqlite, rs, "period_to"), rs.getBigDecimal("opening_kg"),
+		return new YearCountDto(rs.getInt("year_number"), SqlDialect.readDate(rs, "period_from"),
+				SqlDialect.readDate(rs, "period_to"), rs.getBigDecimal("opening_kg"),
 				rs.getBigDecimal("opening_value"), rs.getBigDecimal("raw_kg"),
 				rs.getBigDecimal("raw_value"), rs.getBigDecimal("scrap_kg"),
 				rs.getBigDecimal("scrap_value"), rs.getBigDecimal("work_in_progress_kg"),
 				rs.getBigDecimal("work_in_progress_value"), rs.getBigDecimal("finished_kg"),
 				rs.getBigDecimal("finished_value"), rs.getString("status"), rs.getString("notes"),
-				SqlDialect.readDateTime(sqlite, rs, "closed_at"));
+				SqlDialect.readDateTime(rs, "closed_at"));
 	}
 
 	private static BigDecimal closingKg(YearCountDto c) {
@@ -994,8 +862,7 @@ public class FactoryService {
 	}
 
 	private BigDecimal scalar(String sql, Object... args) {
-		String adapted = sqlite ? sql.replace("COALESCE(SUM(", "COALESCE(decimal_sum(").replace("), 0)", "), '0')") : sql;
-		BigDecimal value = jdbc.queryForObject(adapted, BigDecimal.class, args);
+		BigDecimal value = jdbc.queryForObject(sql, BigDecimal.class, args);
 		return value == null ? ZERO : value;
 	}
 
@@ -1006,7 +873,7 @@ public class FactoryService {
 
 	private void ensureOpen(LocalDateTime date) {
 		yearEndBalances.requireWorkingDate(date);
-		Object day = SqlDialect.bindDate(sqlite, date.toLocalDate());
+		String day = SqlDialect.bindDate(date.toLocalDate());
 		Integer closed = jdbc.queryForObject("""
 				SELECT COUNT(*) FROM factory_year_counts
 				WHERE status = 'CLOSED' AND period_from <= ? AND period_to >= ?
@@ -1014,16 +881,16 @@ public class FactoryService {
 		if (closed != null && closed > 0) throw invalid("Năm đã chốt kiểm kê; không ghi thêm phiếu vào năm này");
 	}
 
-	private Object periodStart(int year) {
-		return SqlDialect.bindTimestamp(sqlite, yearCount(year).periodFrom().atStartOfDay());
+	private String periodStart(int year) {
+		return SqlDialect.bindDateTime(yearCount(year).periodFrom().atStartOfDay());
 	}
 
-	private Object periodEnd(int year) {
-		return SqlDialect.bindTimestamp(sqlite, yearCount(year).periodTo().plusDays(1).atStartOfDay());
+	private String periodEnd(int year) {
+		return SqlDialect.bindDateTime(yearCount(year).periodTo().plusDays(1).atStartOfDay());
 	}
 
 	private int periodYear(LocalDate date) {
-		Object day = SqlDialect.bindDate(sqlite, date);
+		String day = SqlDialect.bindDate(date);
 		return jdbc.query("""
 				SELECT year_number FROM factory_year_counts
 				WHERE period_from <= ? AND period_to >= ? ORDER BY year_number DESC LIMIT 1
