@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +47,16 @@ public class GlobalExceptionHandler {
 		return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
 				.body(ApiResponse.fail(ErrorCode.VALIDATION_ERROR,
 						"Dữ liệu phải gửi dạng JSON (Content-Type: application/json)", null));
+	}
+
+	@ExceptionHandler(ConcurrencyFailureException.class)
+	public ResponseEntity<ApiResponse<Void>> databaseBusy(ConcurrencyFailureException ex) {
+		log.warn("Database busy or lock contention", ex);
+		return ResponseEntity.status(ErrorCode.DATABASE_BUSY.status())
+				.body(ApiResponse.fail(
+						ErrorCode.DATABASE_BUSY,
+						"Cơ sở dữ liệu đang bận xử lý thao tác khác. Vui lòng thử lại sau vài giây.",
+						null));
 	}
 
 	@ExceptionHandler(DataIntegrityViolationException.class)
