@@ -1218,6 +1218,7 @@ public class StockDocumentService {
 				JOIN stock_documents d ON d.id = m.document_id
 				WHERE d.shop_id = ? AND m.product_id = ? AND m.category_id = ?
 				  AND d.document_type IN ('ADJUSTMENT_IN', 'ADJUSTMENT_OUT')
+				  AND d.reversal_of_document_id IS NULL
 				  AND d.status = 'CONFIRMED'
 				  AND (? IS NULL OR m.movement_at >= ?)
 				""" : """
@@ -1226,6 +1227,7 @@ public class StockDocumentService {
 				JOIN stock_documents d ON d.id = m.document_id
 				WHERE d.shop_id = ? AND m.product_id = ? AND m.category_id = ?
 				  AND d.document_type IN ('ADJUSTMENT_IN', 'ADJUSTMENT_OUT')
+				  AND d.reversal_of_document_id IS NULL
 				  AND d.status = 'CONFIRMED'
 				  AND (? IS NULL OR m.movement_at >= ?)
 				""", BigDecimal.class, shops.currentId(), productId, categoryId,

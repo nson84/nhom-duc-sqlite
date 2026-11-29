@@ -779,7 +779,10 @@ public class FinanceService {
 			args.add(categoryId);
 		}
 		sql.append(shops.scope("d"));
-		sql.append("""
+		sql.append(sqlite ? """
+				 GROUP BY p.id, p.product_code, p.name, c.name, p.base_unit_name
+				 ORDER BY revenue COLLATE decimal_text DESC, p.product_code ASC
+				""" : """
 				 GROUP BY p.id, p.product_code, p.name, c.name, p.base_unit_name
 				 ORDER BY revenue DESC, p.product_code ASC
 				""");
