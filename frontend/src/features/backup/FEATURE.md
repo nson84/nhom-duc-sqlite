@@ -37,3 +37,7 @@ Xem `docs/audit-progress-20261119.md` để biết thay đổi và giới hạn 
 Bản desktop hỗ trợ Dùng dữ liệu này khi backend dev mặc định đã bật bàn giao. App xác minh backend, giữ đường dẫn ảnh gốc, chờ backend dev sao lưu và nhường cổng rồi tự mở database phục hồi. Quay lại kiểm tra tên database trước khi báo thành công.
 
 Khi đang dùng DB phục hồi, lần dựng tiếp theo vẫn ghi hồ sơ vào `restore-staging` chính để desktop xác minh và chuyển DB.
+
+## Cập nhật audit SQLite 29/11/2026
+
+- Hiển thị rõ engine và tên cơ sở dữ liệu đang chạy (`SQLite cục bộ` hoặc `MySQL cục bộ`), nhận diện đúng `aluminum_app_sqlite` là cơ sở dữ liệu mặc định khi quay lại sau phục hồi, hiển thị thông báo rõ ràng khi bản sao đã lưu trên máy nhưng đang chờ đồng bộ đám mây, khóa nút chống bấm trùng khi kiểm tra/tải/dựng thử và không hiện ô tài khoản MySQL trong chế độ SQLite.

@@ -63,3 +63,8 @@ Bộ lọc internal-history chỉ truy vấn phiếu nhập nội bộ đã xác
 Danh sách chứng từ thường lấy giao giữa ngày lọc và kỳ đã chọn, kể cả chứng từ điều chỉnh dùng trong báo cáo hao hụt.
 
 Profile `sqlite`: `StockDocumentService`, `DocumentSequenceService` và `StockController` hỗ trợ chạy trực tiếp trên SQLite (`INSERT OR IGNORE`, `ON CONFLICT (...) DO UPDATE`, bỏ khóa hàng `FOR UPDATE`/`FOR SHARE`, phép tính thập phân chính xác qua `decimal_*`, và ghi đúng scale cho cột `DECIMAL_TEXT`).
+
+## Cập nhật audit SQLite 29/11/2026
+
+- `StockDocumentService.preCountQuantity`: bổ sung điều kiện `d.reversal_of_document_id IS NULL` khi trừ các điều chỉnh kiểm kê trước đó, tránh việc phiếu đảo bán (`ADJUSTMENT_IN`) làm giảm sai tồn cơ sở khi kiểm kê Phân phối.
+- `GlobalExceptionHandler`: ánh xạ `ConcurrencyFailureException` (`CannotAcquireLockException` từ `SQLITE_BUSY`/`SQLITE_LOCKED`) sang HTTP `503 DATABASE_BUSY` với thông báo tiếng Việt rõ ràng thay vì HTTP 500. Có ca kiểm thử `SqliteConcurrencyAndIdempotencyTest`.

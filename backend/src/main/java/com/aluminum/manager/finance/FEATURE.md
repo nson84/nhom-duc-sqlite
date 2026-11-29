@@ -54,3 +54,8 @@ Khoản chi tổng hợp tháng dùng mốc phân kỳ nội bộ, hiển thị 
 Báo cáo nhập – xuất – tồn Phân phối tính giá trị cuối khoảng xem từ lớp phiếu nhập mới nhất theo cặp sản phẩm–loại. Thiếu lớp trả null và CSV để trống giá trị.
 
 Profile `sqlite`: `FinanceService` và `AnnualBookService` hỗ trợ SQLite bằng các hàm thập phân `decimal_*`, tính giá trị tồn Phân phối LIFO chính xác bằng `BigDecimal`, chuẩn hóa ngày/giờ và biểu thức cuối tháng qua `SqlDialect`.
+
+## Cập nhật audit SQLite 29/11/2026
+
+- `FinanceService.salesByProduct`: bổ sung `ORDER BY revenue COLLATE decimal_text DESC` trên SQLite để sắp xếp doanh thu theo giá trị số học thay vì thứ tự chuỗi.
+- `FinanceService.voidTransaction`: kiểm tra thêm `isDateInClosedMonthlyBook` tương đương `updateManualExpense` để không hủy phiếu chi thuộc tháng đã chốt sổ tháng, trong khi giữ nguyên khả năng lập phiếu mới ở tháng còn mở. Có ca kiểm thử `SqliteDecimalAccuracyTest` và `SqlitePeriodLocksMatrixTest`.

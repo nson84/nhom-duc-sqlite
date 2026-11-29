@@ -59,3 +59,9 @@ Backend local chạy bằng dev-backend.ps1 với cấu hình MySQL mặc địn
 `StagedRestoreService` dùng `ALUMINUM_RESTORE_STAGING_DIR` (hoặc cấu hình `aluminum.restore.staging-dir`) do desktop hoặc launcher truyền để ghi hồ sơ và ảnh vào thư mục dựng DB chính, kể cả khi backend có runtime riêng.
 
 Profile `sqlite`: `BackupService` xuất `.ndbak` V2 từ SQLite giữ đúng số thập phân `DECIMAL_TEXT`, `StagedRestoreService` dựng DB thử SQLite riêng qua Flyway `db/sqlite` và `SqliteArchiveImport` (xác minh khóa ngoại và `PRAGMA integrity_check`), còn `DesktopBackupControl`/`RecoveryKeyService`/`R2CloudService` hỗ trợ ghi đè đường dẫn tệp cục bộ cho môi trường kiểm thử tách biệt.
+
+## Cập nhật audit SQLite 29/11/2026
+
+- **Streaming & RAM**: `BackupService` xuất SQL và ảnh Base64 theo luồng trực tiếp qua `EncryptedBackupCodec.encryptStream` (tính SHA-256 trên đường ghi, không tạo bản sao `StringBuilder` + `byte[]` + `Files.readAllBytes`), và dùng giao dịch đọc `BEGIN DEFERRED` trên SQLite thay vì khóa ghi `IMMEDIATE`. `verifiedArchive` và `pruneLocalBackups` tính SHA-256 theo luồng.
+- **Độ an toàn dựng thử & chống trùng tên**: `StagedRestoreService.prepare` tự dọn thư mục staging mới tạo khi dựng thử thất bại giữa chừng (không đụng DB đang chạy hay bản dựng đã xác minh trước đó); `BackupService` tự tăng mốc mili-giây nếu trùng tên tệp `.ndbak` trong các lần sao lưu liên tiếp.
+- **Kiểm thử đa nền tảng**: giữ nguyên Windows DPAPI cho production, bổ sung `TestSecretProtectorConfiguration` (AES-256-GCM trong test scope cho Linux CI), `WindowsSecretProtectorTest` chạy DPAPI thật trên Windows runner, và tắt `DesktopShutdownBackup` stdin listener trong test scope (`aluminum.desktop-backup.stdin-shutdown-enabled=false`) để loại bỏ cảnh báo treo JVM Surefire 30 giây.

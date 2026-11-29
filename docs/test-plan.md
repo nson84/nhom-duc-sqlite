@@ -1,5 +1,18 @@
 # Kiểm thử đã khóa và phần còn lại
 
+## Audit & ổn định hóa SQLite (29/11/2026 — nhánh `audit/sqlite-stabilization`)
+
+- **Phase 1 (Linux CI & Surefire hang)**: `WindowsSecretProtectorTest` (DPAPI thật trên Windows + AES-256-GCM test scope), `TestSecretProtectorConfiguration` dùng trên Linux CI, tắt `DesktopShutdownBackup` stdin reader trong test scope (`aluminum.desktop-backup.stdin-shutdown-enabled=false`) loại bỏ cảnh báo Surefire 30s JVM kill.
+- **Phase 2 (Kỳ công tháng bị chia)**: `FactorySplitMonthPayrollTest` xác minh tháng 02/2026 chia giữa Kỳ A (`01/01–14/02`) và Kỳ B (`15/02–31/05`) không cắt mất chấm công/tăng ca nửa đầu tháng, khóa đúng phạm vi khi mở lại kỳ công, không chặn chốt sổ tháng nửa đầu Kỳ A.
+- **Phase 3 (Độ chính xác thập phân SQLite)**: `SqliteDecimalAccuracyTest` xác minh `salesByProduct` sắp xếp theo số (`COLLATE decimal_text`), số nhỏ `0.001 kg`, số tiền lớn `90.000.000.000,1000`, cộng nhiều dòng thập phân, quy đổi `kg`/`tạ`/`tấn`, thu/trả nợ nhiều đợt, nợ chuyển kỳ, chuyển nội bộ, hủy/đảo phiếu (và sửa `preCountQuantity` loại phiếu đảo), lương/tăng ca/ứng/phụ cấp, giá nhập nhiều lần cùng ngày.
+- **Phase 4 (Khóa kỳ & sửa/hủy phiếu)**: `SqlitePeriodLocksMatrixTest` kiểm tra toàn bộ ma trận tháng mở, tháng khóa, chốt sổ tháng tùy chọn (`voidTransaction` chặn hủy trong tháng đã chốt sổ tháng), mở lại tháng, chốt năm, thu nợ chuyển kỳ qua khóa tháng và hai kỳ chia chung một tháng dương lịch.
+- **Phase 5 & 8 (Sao lưu, dựng thử & retention)**: `SqliteBackupRestoreAuditTest` và `BackupRetentionAuditTest` xác minh round-trip SQLite → SQLite, fixture MySQL cũ → SQLite, chuỗi tiếng Việt có dấu nháy đơn/ký tự đặc biệt, ảnh PNG, checksum hỏng, khóa sai, tự dọn staging lỗi giữa chừng không đụng DB đang chạy hay staging đã xác minh, giữ 50 bản local (`PRUNED`), giữ nguyên file ngoài thư mục/file `.sql`/file lệch checksum và giữ bản local khi R2 lỗi mạng.
+- **Phase 6 (Hiệu năng & RAM)**: `SqlitePerformanceBenchmarkTest` đo 201 phiếu kho trước/sau streaming backup + `BEGIN DEFERRED`: thời gian sao lưu giảm từ `205 ms → 87 ms`, xác minh `9 ms → 5 ms`, dựng thử `516 ms → 291 ms`, biến động heap khi sao lưu giảm từ `11.397 KB → 4.817 KB`.
+- **Phase 7 (Giao dịch, đồng thời & idempotency)**: `SqliteConcurrencyAndIdempotencyTest` xác minh bán vượt tồn đồng thời, xác nhận trùng, thanh toán trùng `idempotency_key`, sao lưu song song ghi phiếu, chốt tháng song song tạo nháp, rollback lỗi giữa chừng và ánh xạ `CannotAcquireLockException` → HTTP `503 DATABASE_BUSY`.
+- **Phase 9 (Bảo mật)**: `SqliteSecurityAuditTest` kiểm tra phân quyền Admin/Phân phối/Xưởng, chặn giả mạo `X-Shop-Code`/`scope=all`, không lộ R2 secret, `Cache-Control: no-store` cho khóa phục hồi, chặn path traversal `ProductImages`, bảo toàn mã HTTP của `ResponseStatusException`.
+- **Phase 10 (Giao diện)**: `frontend/tests/error-and-sqlite-ui.test.mjs` + `npm run build` (`tsc --noEmit && vite build`).
+- **Hạng mục `NOT_VERIFIED` tại môi trường hiện tại**: `*MysqlIT` (không có MySQL 8 trong môi trường này), `R2LiveRecoveryIT` / R2 thật (không có cấu hình R2 thật trong sandbox), kiểm thử cài đặt/gỡ bỏ NSIS và chuyển DB trực tiếp trên Windows sạch.
+
 ## Kỳ làm việc giao nhau trong một tháng
 
 Ca hồi quy SQLite V50 chặn hai kỳ mở chồng ngày dù mã kỳ không liên tiếp, cho mở và khóa riêng hai phần của cùng tháng, đối chiếu phiếu ngay hai phía nửa đêm, nợ đầu kỳ 90 / thu trong kỳ 20 / còn cuối kỳ 70, và tồn đầu kỳ 10.123456 kg. Lịch sử có 501 dòng mới hơn vẫn phải tìm được dòng thuộc tháng cũ. Diễn tập nâng cấp V49 lên V50 giữ nguyên thời gian mở, khóa và nội dung bản chốt tháng cũ.

@@ -1,6 +1,6 @@
 # Quản lý hàng hóa nhôm
 
-Ứng dụng desktop một máy cho cửa hàng nhôm: React + Vite + Tauri, Spring Boot và MySQL.
+Ứng dụng desktop một máy cho cửa hàng nhôm: React + Vite + Tauri, Spring Boot và SQLite mặc định (giữ tương thích MySQL 8 qua profile `mysql`).
 
 Ứng dụng có hai sổ Xưởng sản xuất và Phân phối nhôm khối; các vai trò Admin, Xưởng và Phân phối có quyền khác nhau. Các màn hình sản phẩm, phiếu nhập/bán, khách mua, thu chi, báo cáo, quyết toán xưởng và nhân sự xưởng đã được nối với backend. Tra cứu chức năng theo màn hình và module tại [docs/feature.md](docs/feature.md); quy tắc đọc/cập nhật tài liệu nằm trong [AGENTS.md](AGENTS.md).
 
@@ -8,10 +8,9 @@
 
 - JDK 17
 - Node.js 20
-- MySQL 8, chỉ lắng nghe máy local
+- SQLite được nhúng sẵn trong backend (`spring.profiles.default: sqlite`), không cần cài đặt database riêng cho bản desktop mặc định
+- MySQL 8 (tùy chọn, chỉ cần khi chạy chế độ tương thích `SPRING_PROFILES_ACTIVE=mysql` / `ALUMINUM_DESKTOP_SQLITE=0`, chỉ lắng nghe máy local)
 - Rust và Cargo khi đóng gói cửa sổ Tauri
-
-Máy phát triển hiện có JDK 17 và Node.js. MySQL và Rust chưa có trong `PATH`.
 
 ## Tạo database
 

@@ -47,3 +47,7 @@ V43 đồng bộ CHECK chk_payroll_total với công thức thực lĩnh hiện 
 PayrollMigrationMysqlIT kiểm thử6 fixture nâng V42→V43, gồm kỳ mở/chốt/đã trả và dữ liệu có ứng không khớp. Dòng lệch bị từ chối, CHECK cũ và các số tiền giữ nguyên; không sửa migration đã có. scripts/v43-preflight.sql chỉ SELECT số liệu đối chiếu trên bản sao; không tự UPDATE/repair lịch sử.
 
 Profile `sqlite`: `AttendanceService` hỗ trợ đầy đủ chấm công, tăng ca, thưởng lễ (`ON CONFLICT (idempotency_key) DO UPDATE`), kỳ lương và ứng lương trên SQLite với phép tính thập phân chính xác và chuẩn hóa `DATE`/`TIME`/`DATETIME` qua `SqlDialect`.
+
+## Cập nhật audit SQLite 29/11/2026
+
+- Tháng bị chia giữa hai kỳ làm việc: `calculatePayroll` tổng hợp đủ chấm công, tăng ca và thưởng công cả tháng dương lịch (không cắt mất nửa đầu tháng khi tính trong Kỳ B); `reopenPeriod` giữ khóa `attendance_records.is_locked = 1` cho các ngày thuộc Kỳ A đã chốt năm; `addPayRate` dùng `DISTINCT` tránh tính lại trùng; `MonthlyBookController.close` chỉ yêu cầu chốt kỳ công tháng khi phần tháng chứa ngày cuối tháng. Có ca kiểm thử hồi quy `FactorySplitMonthPayrollTest`.
