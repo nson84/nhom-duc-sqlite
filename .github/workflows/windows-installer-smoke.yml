@@ -38,22 +38,12 @@ jobs:
           pattern: aluminum-windows-*
           path: .runtime/installer-smoke/artifacts
           merge-multiple: true
-      - name: Download signed MySQL test runtime
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'mysql-8.0.46-winx64.zip'
-          Invoke-WebRequest 'https://cdn.mysql.com/Downloads/MySQL-8.0/mysql-8.0.46-winx64.zip' -OutFile $archive
-          $destination = Join-Path $env:RUNNER_TEMP 'mysql-smoke-runtime'
-          Expand-Archive -LiteralPath $archive -DestinationPath $destination
-          $mysql = Join-Path $destination 'mysql-8.0.46-winx64'
-          if ((Get-AuthenticodeSignature (Join-Path $mysql 'bin/mysqld.exe')).Status -ne 'Valid') { throw 'Invalid MySQL signature' }
-          "SMOKE_MYSQL_DIRECTORY=$mysql" | Out-File -FilePath $env:GITHUB_ENV -Append
-      - name: Install, run and uninstall the packaged app
+      - name: Install, run and uninstall the packaged SQLite app
         shell: pwsh
         run: |
           $candidates = @(Get-ChildItem '.runtime/installer-smoke/artifacts' -Filter '*.exe' -Recurse)
           if ($candidates.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
-          ./scripts/test-installed-desktop.ps1 -InstallerPath $candidates[0].FullName -MysqlDirectory $env:SMOKE_MYSQL_DIRECTORY -ExpectedRevision $env:INSTALLER_REVISION -ResultDirectory (Join-Path $pwd '.runtime/installer-smoke/results')
+          ./scripts/test-installed-desktop.ps1 -InstallerPath $candidates[0].FullName -ExpectedRevision $env:INSTALLER_REVISION -ResultDirectory (Join-Path $pwd '.runtime/installer-smoke/results')
       - uses: actions/upload-artifact@v4
         if: always()
         with:
