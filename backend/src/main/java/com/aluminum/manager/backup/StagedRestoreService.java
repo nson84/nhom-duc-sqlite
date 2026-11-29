@@ -70,36 +70,65 @@ public class StagedRestoreService {
 				? Path.of(System.getenv().getOrDefault("APPDATA", System.getProperty("user.home")),
 						"AluminumManager", "restore-staging")
 				: Path.of(stagingDirectory);
-		Path imageDirectory = stagingRoot.resolve(database).resolve("image");
+		Path stageDir = stagingRoot.resolve(database);
+		Path imageDirectory = stageDir.resolve("image");
 		Files.createDirectories(imageDirectory);
-		R2CloudService.setOwnerOnly(imageDirectory.getParent());
-		R2CloudService.setOwnerOnly(imageDirectory);
-		writeImages(sql, imageDirectory);
-		String stageUrl;
-		int statements;
-		if (sqlite) {
-			Path databaseFile = imageDirectory.getParent().resolve(database + ".sqlite").toAbsolutePath();
-			var source = SqliteDatabase.at(databaseFile);
-			stageUrl = source.getUrl();
-			try {
-				Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
-				R2CloudService.setOwnerOnly(databaseFile);
-				try (var connection = source.getConnection(); var query = connection.createStatement()) {
-					statements = SqliteArchiveImport.importArchive(connection, sql);
-					verifyProductImages(query, imageDirectory);
+		boolean completed = false;
+		try {
+			R2CloudService.setOwnerOnly(stageDir);
+			R2CloudService.setOwnerOnly(imageDirectory);
+			writeImages(sql, imageDirectory);
+			String stageUrl;
+			int statements;
+			if (sqlite) {
+				Path databaseFile = stageDir.resolve(database + ".sqlite").toAbsolutePath();
+				var source = SqliteDatabase.at(databaseFile);
+				stageUrl = source.getUrl();
+				try {
+					Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
+					R2CloudService.setOwnerOnly(databaseFile);
+					try (var connection = source.getConnection(); var query = connection.createStatement()) {
+						statements = SqliteArchiveImport.importArchive(connection, sql);
+						verifyProductImages(query, imageDirectory);
+					}
+				} catch (Exception e) {
+					throw new IOException("Khôi phục thử trên SQLite riêng thất bại: " + database, e);
 				}
-			} catch (Exception e) {
-				throw new IOException("Khôi phục thử trên SQLite riêng thất bại: " + database, e);
+			} else {
+				stageUrl = stagingUrl(activeUrl, database);
+				statements = restoreMysql(stageUrl, restoreUsername, restorePassword, sql, expectedRows, database, imageDirectory);
 			}
-		} else {
-			stageUrl = stagingUrl(activeUrl, database);
-			statements = restoreMysql(stageUrl, restoreUsername, restorePassword, sql, expectedRows, database, imageDirectory);
+			Path profile = stageDir.resolve("verified-recovery.json");
+			Files.writeString(profile, new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+					"databaseName", database, "jdbcUrl", stageUrl, "imageDirectory", imageDirectory.toString(), "verified", true)), StandardCharsets.UTF_8);
+			R2CloudService.setOwnerOnly(profile);
+			completed = true;
+			return new Prepared(database, statements, images, imageDirectory.toString(), profile.toString());
+		} finally {
+			if (!completed) {
+				cleanupFailedStaging(stagingRoot, stageDir, database);
+			}
 		}
-		Path profile = imageDirectory.getParent().resolve("verified-recovery.json");
-		Files.writeString(profile, new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
-				"databaseName", database, "jdbcUrl", stageUrl, "imageDirectory", imageDirectory.toString(), "verified", true)), StandardCharsets.UTF_8);
-		R2CloudService.setOwnerOnly(profile);
-		return new Prepared(database, statements, images, imageDirectory.toString(), profile.toString());
+	}
+
+	private static void cleanupFailedStaging(Path stagingRoot, Path stageDir, String database) {
+		try {
+			Path normalizedRoot = stagingRoot.toAbsolutePath().normalize();
+			Path normalizedStage = stageDir.toAbsolutePath().normalize();
+			if (!normalizedStage.startsWith(normalizedRoot)
+					|| !normalizedRoot.equals(normalizedStage.getParent())
+					|| !database.startsWith("aluminum_restore_")
+					|| !Files.exists(normalizedStage)) {
+				return;
+			}
+			try (var walk = Files.walk(normalizedStage)) {
+				for (Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+					Files.deleteIfExists(path);
+				}
+			}
+		} catch (IOException ignored) {
+			// Best-effort cleanup of the newly created, unactivated staging directory only.
+		}
 	}
 
 	private static int restoreMysql(String stageUrl, String restoreUsername, String restorePassword, String sql,

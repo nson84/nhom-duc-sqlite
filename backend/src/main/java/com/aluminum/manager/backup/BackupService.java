@@ -284,6 +284,11 @@ public class BackupService {
 		LocalDateTime started = LocalDateTime.now(clock);
 		String filename = "aluminum-" + prefix + "-" + started.format(FILE_TS) + ".ndbak";
 		Path file = dir.resolve(filename);
+		while (Files.exists(file)) {
+			started = started.plusNanos(1_000_000L);
+			filename = "aluminum-" + prefix + "-" + started.format(FILE_TS) + ".ndbak";
+			file = dir.resolve(filename);
+		}
 
 		long logId = insertLog(file.toAbsolutePath().toString(), started);
 		try {
