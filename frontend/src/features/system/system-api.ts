@@ -1,6 +1,6 @@
 import axios from "axios";
 
-export const runningBackend = { version: "Đang kiểm tra", revision: "unversioned", schemaVersion: "—", databaseEngine: "" };
+export const runningBackend = { version: "Đang kiểm tra", revision: "unversioned", schemaVersion: "—", databaseEngine: "", databaseName: "" };
 
 export async function waitUntilReady(signal: AbortSignal): Promise<void> {
   const started = Date.now();
@@ -10,7 +10,7 @@ export async function waitUntilReady(signal: AbortSignal): Promise<void> {
       throw new DOMException("Aborted", "AbortError");
     }
     try {
-      const response = await axios.get<{ success: boolean; data?: { status?: string; database?: string; application?: string; version?: string; revision?: string; schemaVersion?: string; databaseEngine?: string } }>(
+      const response = await axios.get<{ success: boolean; data?: { status?: string; database?: string; application?: string; version?: string; revision?: string; schemaVersion?: string; databaseEngine?: string; databaseName?: string } }>(
         `${import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8080"}/api/v1/system/ready`,
         { timeout: 2500, signal },
       );
@@ -20,6 +20,7 @@ export async function waitUntilReady(signal: AbortSignal): Promise<void> {
         runningBackend.revision = response.data.data.revision ?? "unversioned";
         runningBackend.schemaVersion = response.data.data.schemaVersion ?? "—";
         runningBackend.databaseEngine = response.data.data.databaseEngine ?? "";
+        runningBackend.databaseName = response.data.data.databaseName ?? "";
         return;
       }
       lastError = response.data.data?.application === "aluminum-manager"

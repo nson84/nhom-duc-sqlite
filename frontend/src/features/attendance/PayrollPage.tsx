@@ -130,8 +130,12 @@ export function PayrollPage() {
                     okText: "Chốt kỳ công",
                     cancelText: "Hủy",
                     onOk: async () => {
-                      setPeriod(await closePayrollPeriod(period.id));
-                      message.success("Đã chốt kỳ công");
+                      try {
+                        setPeriod(await closePayrollPeriod(period.id));
+                        message.success("Đã chốt kỳ công");
+                      } catch (error) {
+                        message.error(toApiError(error).message);
+                      }
                     },
                   })
                 }
@@ -157,6 +161,18 @@ export function PayrollPage() {
     >
       {monthStatus !== "OPEN" && <Alert type="info" showIcon style={{ marginBottom: 12 }}
         message={monthStatus === "CLOSED" ? "Tháng đã khóa; chỉ xem tiền công" : "Hãy mở tháng ở Tổng quan trước khi lập tiền công"} />}
+      {workingPeriod?.started && (
+        monthPicker.startOf("month").isBefore(dayjs(workingPeriod.periodFrom), "day")
+        || monthPicker.endOf("month").isAfter(dayjs(workingPeriod.plannedEnd || workingPeriod.periodTo), "day")
+      ) ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`Tháng ${monthPicker.format("MM/YYYY")} chia giữa hai kỳ làm việc`}
+          description={`Kỳ hiện tại (${dayjs(workingPeriod.periodFrom).format("DD/MM/YYYY")} – ${dayjs(workingPeriod.plannedEnd || workingPeriod.periodTo).format("DD/MM/YYYY")}). Tiền công được tổng hợp trọn tháng dương lịch ${monthPicker.format("MM/YYYY")} và hạch toán vào kỳ chứa ngày cuối tháng.`}
+        />
+      ) : null}
       {period ? (
         <>
           <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>

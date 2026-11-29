@@ -70,6 +70,8 @@ export function BackupsPage() {
   const [preparedRecoveryKey, setPreparedRecoveryKey] = useState("");
   const [activeDatabase, setActiveDatabase] = useState<string | null>(null);
   const [switchingDatabase, setSwitchingDatabase] = useState(false);
+  const [verifyingLocalId, setVerifyingLocalId] = useState<number | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,7 +96,9 @@ export function BackupsPage() {
   }, [load]);
 
   const showSwitched = (databaseName: string, firstRunCredentials: string | null) => {
-    setActiveDatabase(databaseName === "aluminum_app" ? null : databaseName);
+    setActiveDatabase(
+      databaseName === "aluminum_app" || databaseName === "aluminum_app_sqlite" ? null : databaseName,
+    );
     setPrepared(null);
     setPreparedMysql(null);
     setPreparedRecoveryKey("");
@@ -214,6 +218,14 @@ export function BackupsPage() {
 
       {status ? (
         <Descriptions bordered size="small" column={{ xs: 1, md: 2 }} style={{ marginBottom: 16 }}>
+          <Descriptions.Item label="Cơ sở dữ liệu">
+            {runningBackend.databaseEngine === "sqlite"
+              ? "SQLite cục bộ"
+              : runningBackend.databaseEngine === "mysql"
+                ? "MySQL cục bộ"
+                : "Đang kiểm tra"}
+            {runningBackend.databaseName ? ` (${runningBackend.databaseName})` : ""}
+          </Descriptions.Item>
           <Descriptions.Item label="Tần suất sao lưu">Mỗi {status.frequencyHours} giờ</Descriptions.Item>
           <Descriptions.Item label="Dự kiến lần tiếp theo">{dayjs(status.nextBackupAt).format("DD/MM/YYYY HH:mm")}</Descriptions.Item>
           <Descriptions.Item label="Giới hạn trên máy">50 bản mới nhất</Descriptions.Item>
@@ -222,7 +234,7 @@ export function BackupsPage() {
           </Descriptions.Item>
           <Descriptions.Item label="Lần sao lưu gần nhất" span={2}>
             {status.latestBackup
-              ? `${dayjs(status.latestBackup.startedAt).format("DD/MM/YYYY HH:mm:ss")} — ${status.latestBackup.status}`
+              ? `${dayjs(status.latestBackup.startedAt).format("DD/MM/YYYY HH:mm:ss")} — ${status.latestBackup.status === "SUCCESS" ? "Thành công" : status.latestBackup.status === "FAILED" ? "Thất bại" : status.latestBackup.status === "PRUNED" ? "Đã dọn bản cũ" : "Đang chạy"}`
               : "Chưa có bản sao lưu nào"}
           </Descriptions.Item>
         </Descriptions>
@@ -242,9 +254,14 @@ export function BackupsPage() {
         </Space>} />
 
       {cloudStatus ? <Descriptions bordered size="small" column={{ xs: 1, md: 2 }} style={{ marginBottom: 16 }}>
-        <Descriptions.Item label="Bản chờ đồng bộ">{cloudStatus.pending}</Descriptions.Item>
-        <Descriptions.Item label="Bản cloud gần nhất">{cloudStatus.latestKey || "Chưa có"}</Descriptions.Item>
-        {cloudStatus.lastError ? <Descriptions.Item label="Đồng bộ" span={2}>{cloudStatus.lastError}</Descriptions.Item> : null}
+        <Descriptions.Item label="Bản chờ đồng bộ">
+          {cloudStatus.pending}
+          {cloud?.configured && cloudStatus.pending > 0 ? (
+            <Tag color="orange" style={{ marginLeft: 8 }}>Đã lưu trên máy, chưa đồng bộ lên đám mây</Tag>
+          ) : null}
+        </Descriptions.Item>
+        <Descriptions.Item label="Bản đám mây gần nhất">{cloudStatus.latestKey || "Chưa có"}</Descriptions.Item>
+        {cloudStatus.lastError ? <Descriptions.Item label="Trạng thái đồng bộ" span={2}>{cloudStatus.lastError}</Descriptions.Item> : null}
       </Descriptions> : null}
       {cloud?.configured ? <Button loading={syncingCloud} style={{ marginBottom: 16 }} onClick={async () => {
         setSyncingCloud(true);
@@ -259,12 +276,14 @@ export function BackupsPage() {
           { title: "Tải lên", dataIndex: "uploadedAt", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm") },
           { title: "Kích thước", dataIndex: "size", render: (v: number) => formatBytes(v) },
           { title: "Thao tác", render: (_, item) => <Space wrap>
-            <Button onClick={async () => {
+            <Button loading={downloadingKey === item.key} disabled={downloadingKey !== null || checkingBackup || switchingDatabase} onClick={async () => {
+              setDownloadingKey(item.key);
               try { const path = await downloadCloud(item.key); message.success(`Đã tải về: ${path}`); }
               catch (error) { message.error(toApiError(error).message); }
+              finally { setDownloadingKey(null); }
             }}>Tải về máy</Button>
-            <Button onClick={() => { setPrepareMode(false); setVerifyingObject(item); }}>Kiểm tra</Button>
-            <Button onClick={() => { setPrepareMode(true); setVerifyingObject(item); }}>Dựng DB từ R2</Button>
+            <Button disabled={checkingBackup || switchingDatabase} onClick={() => { setPrepareMode(false); setVerifyingObject(item); }}>Kiểm tra</Button>
+            <Button disabled={checkingBackup || switchingDatabase} onClick={() => { setPrepareMode(true); setVerifyingObject(item); }}>Dựng cơ sở dữ liệu từ R2</Button>
           </Space> },
         ]} /> : null}
 
@@ -317,12 +336,14 @@ export function BackupsPage() {
           },
           {
             title: "Thao tác",
-            width: 120,
+            width: 240,
             render: (_, log) => log.status === "SUCCESS" && log.backupPath?.endsWith(".ndbak")
-              ? <Space><Button onClick={async () => {
+              ? <Space><Button loading={verifyingLocalId === log.id} disabled={verifyingLocalId !== null || checkingBackup || switchingDatabase} onClick={async () => {
+                  setVerifyingLocalId(log.id);
                   try { await verifyLocal(log.id); message.success("Bản sao lưu hợp lệ"); }
                   catch (error) { message.error(toApiError(error).message); }
-                }}>Kiểm tra</Button><Button onClick={() => setPreparingLocal(log)}>Dựng DB từ máy này</Button></Space> : <span>Tạm khóa</span>,
+                  finally { setVerifyingLocalId(null); }
+                }}>Kiểm tra</Button><Button disabled={checkingBackup || switchingDatabase} onClick={() => setPreparingLocal(log)}>Dựng cơ sở dữ liệu từ máy này</Button></Space> : <span>Tạm khóa</span>,
           },
         ]}
       />
@@ -366,7 +387,7 @@ export function BackupsPage() {
         okText={prepareMode ? "Dựng DB riêng" : "Tải và kiểm tra"}
         onCancel={() => { setVerifyingObject(null); setEnteredRecoveryKey(""); setDatabasePassword(""); }}
         onOk={async () => {
-          if (!verifyingObject) return;
+          if (!verifyingObject || checkingBackup) return;
           setCheckingBackup(true);
           try {
             if (prepareMode) {
@@ -394,7 +415,7 @@ export function BackupsPage() {
         confirmLoading={checkingBackup} closable={!checkingBackup} maskClosable={!checkingBackup} cancelButtonProps={{ disabled: checkingBackup }}
         onCancel={() => { setPreparingLocal(null); setDatabasePassword(""); }}
         onOk={async () => {
-          if (!preparingLocal) return;
+          if (!preparingLocal || checkingBackup) return;
           setCheckingBackup(true);
           try { const result = await prepareLocal(preparingLocal.id, databaseUsername, databasePassword);
             setPrepared(result);
@@ -405,11 +426,15 @@ export function BackupsPage() {
           catch (error) { message.error(toApiError(error).message); }
           finally { setCheckingBackup(false); }
         }}>
-        {runningBackend.databaseEngine !== "sqlite" && <>
-          <p>Nhập tài khoản MySQL có quyền tạo database thử. Mật khẩu chỉ dùng cho thao tác này và không được lưu.</p>
-          <MysqlRestoreFields username={databaseUsername} password={databasePassword}
-            onUsername={setDatabaseUsername} onPassword={setDatabasePassword} />
-        </>}
+        {runningBackend.databaseEngine === "sqlite" ? (
+          <p>Bản sao lưu sẽ được giải mã và dựng sang một tệp cơ sở dữ liệu SQLite kiểm tra riêng. Dữ liệu đang sử dụng không bị thay đổi.</p>
+        ) : (
+          <>
+            <p>Nhập tài khoản MySQL có quyền tạo cơ sở dữ liệu thử. Mật khẩu chỉ dùng cho thao tác này và không được lưu.</p>
+            <MysqlRestoreFields username={databaseUsername} password={databasePassword}
+              onUsername={setDatabaseUsername} onPassword={setDatabasePassword} />
+          </>
+        )}
       </Modal>
       <Modal open={importingRecoveryKey} title="Nhập khóa phục hồi từ máy cũ" okText="Lưu khóa"
         onCancel={() => { setImportingRecoveryKey(false); setEnteredRecoveryKey(""); }}
