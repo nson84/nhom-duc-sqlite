@@ -147,7 +147,7 @@ function paymentMethodLabel(raw: string | null | undefined): string {
 
 /** Cột dòng phiếu nhập — ô đơn giá / thành tiền rộng để số lớn + hậu tố đ không tràn. */
 const purchaseLineColumns =
-  "minmax(160px, 1fr) minmax(140px, 0.8fr) 88px 96px minmax(190px, 1.1fr) minmax(200px, 1.1fr) 56px";
+  "minmax(210px, 1.35fr) minmax(135px, 0.75fr) 84px 96px minmax(180px, 1fr) minmax(185px, 1fr) 52px";
 
 export function DocumentsPage({ kind }: { kind: Kind }) {
   const canWrite = useCanWrite();
@@ -1370,7 +1370,7 @@ function EditorModal({
                             onChange={(value) => onProductChange(field.name, value)}
                             options={products.map((p) => ({
                               value: p.id,
-                              label: `${p.productCode} - ${p.name}`,
+                              label: p.name,
                             }))}
                           />
                         </Form.Item>
@@ -1464,7 +1464,7 @@ function EditorModal({
                           onChange={(value) => onProductChange(field.name, value)}
                           options={products.map((p) => ({
                             value: p.id,
-                            label: `${p.productCode} - ${p.name}`,
+                            label: p.name,
                           }))}
                         />
                       </Form.Item>

@@ -598,7 +598,7 @@ export function ReportsPage() {
                     style={{ width: 280 }}
                     value={productId}
                     onChange={setProductId}
-                    options={products.map((p) => ({ value: p.id, label: `${p.productCode} - ${p.name}` }))}
+                    options={products.map((p) => ({ value: p.id, label: p.name }))}
                   />
                 </Space>
                 <PagedTable<ProductSalesRow>

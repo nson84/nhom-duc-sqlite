@@ -62,7 +62,7 @@ Phân phối hiển thị năm thẻ tổng hợp doanh thu và công nợ theo 
 **Tabs**
 1. **Doanh thu & lợi nhuận** — doanh thu, COGS, lãi gộp, LN thuần dự kiến, đã thu từ các hóa đơn lập trong kỳ (cộng cả lần trả sau ngày lập phiếu), chưa thu, nhập kỳ, lãi theo giá chuẩn, chênh lệch giá nhập; bảng theo ngày lập phiếu xếp ngày mới nhất trước. Cột số phiếu bán đếm cả phiếu chuyển nội bộ; doanh thu và đã thu loại chuyển nội bộ. Chi tiết phiếu nội bộ vẫn có trong tab lãi gộp hóa đơn với lãi bằng 0.
 2. **Chênh lệch giá nhập** — thực tế vs chuẩn theo SP/phiếu
-3. **Bán theo sản phẩm** — mỗi cặp sản phẩm và loại nhôm trên phiếu là một dòng.
+3. **Bán theo sản phẩm** — mỗi cặp sản phẩm và loại nhôm trên phiếu là một dòng; bộ lọc sản phẩm chỉ hiển thị tên sản phẩm (không kèm mã sản phẩm).
 4. **Tồn / biến động kho** — mỗi cặp sản phẩm và loại nhôm trong kho là một dòng.
 5. **Hao hụt Phân phối** — tổng hao hụt và thừa kiểm kê hiển thị theo tấn trong hai thẻ cùng kích thước, kèm phiếu điều chỉnh trong khoảng ngày và liên kết đến Tồn kho để nhập số cân thực tế.
 6. **Tiền công** — Admin + Xưởng; theo năm

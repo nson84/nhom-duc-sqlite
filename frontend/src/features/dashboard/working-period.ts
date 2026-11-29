@@ -38,7 +38,28 @@ export function visiblePeriod(period: YearPeriod, month?: string): YearPeriod | 
   if (!start.isValid()) return period;
   const from = dayjs(period.periodFrom).isAfter(start) ? dayjs(period.periodFrom) : start;
   const endOfMonth = start.endOf("month");
-  const to = dayjs(period.periodTo).isBefore(endOfMonth) ? dayjs(period.periodTo) : endOfMonth;
+  const periodEnd = period.closed
+    ? dayjs(period.periodTo)
+    : (period.endSaved && period.plannedEnd && dayjs(period.plannedEnd).isBefore(dayjs(period.periodTo), "day")
+      ? dayjs(period.plannedEnd)
+      : dayjs(period.periodTo));
+  const to = periodEnd.isBefore(endOfMonth) ? periodEnd : endOfMonth;
   if (from.isAfter(to, "day")) return null;
   return { ...period, periodFrom: from.format("YYYY-MM-DD"), periodTo: to.format("YYYY-MM-DD") };
+}
+
+export function formatMonthSliceLabel(period: YearPeriod | null | undefined, month?: string): string {
+  if (!month) return "";
+  const start = dayjs(`${month}-01`);
+  if (!start.isValid()) return month;
+  const base = start.format("MM/YYYY");
+  if (!period?.started) return base;
+  const shown = visiblePeriod(period, month);
+  if (!shown) return base;
+  const fullFrom = start.format("YYYY-MM-DD");
+  const fullTo = start.endOf("month").format("YYYY-MM-DD");
+  if (shown.periodFrom !== fullFrom || shown.periodTo !== fullTo) {
+    return `${base} (${dayjs(shown.periodFrom).format("DD/MM")} – ${dayjs(shown.periodTo).format("DD/MM")})`;
+  }
+  return base;
 }

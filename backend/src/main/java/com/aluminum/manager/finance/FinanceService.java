@@ -189,12 +189,8 @@ public class FinanceService {
 			assertFactoryYearOpen(previous.transactionDate());
 			assertFactoryYearOpen(when);
 		}
-		Boolean monthBooked = jdbc.queryForObject("""
-				SELECT EXISTS(SELECT 1 FROM monthly_books WHERE shop_id = ? AND month_start IN (?, ?))
-				""", Boolean.class, shopId,
-				SqlDialect.bindDate(sqlite, previous.transactionDate().toLocalDate().withDayOfMonth(1)),
-				SqlDialect.bindDate(sqlite, when.toLocalDate().withDayOfMonth(1)));
-		if (Boolean.TRUE.equals(monthBooked))
+		if (isDateInClosedMonthlyBook(shopId, previous.transactionDate().toLocalDate())
+				|| isDateInClosedMonthlyBook(shopId, when.toLocalDate()))
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không sửa phiếu thuộc tháng đã chốt sổ", null);
 		BigDecimal amount = InventoryMath.snapshotMoney(request.amount());
 		jdbc.update("""
@@ -205,6 +201,18 @@ public class FinanceService {
 		audit.record(CurrentAdmin.get().id(), "EDIT_MANUAL_EXPENSE", "financial_transactions", String.valueOf(id),
 				previous.transactionCode() + ": " + previous.transactionDate() + " / " + previous.amount() + " → " + when + " / " + amount);
 		return getTransaction(id);
+	}
+
+	private boolean isDateInClosedMonthlyBook(long shopId, LocalDate date) {
+		var owner = yearPeriods.periodAt(date);
+		if (owner != null) {
+			return Boolean.TRUE.equals(jdbc.queryForObject("""
+					SELECT EXISTS(SELECT 1 FROM monthly_books WHERE shop_id = ? AND period_year = ? AND month_start = ?)
+					""", Boolean.class, shopId, owner.year(), SqlDialect.bindDate(sqlite, date.withDayOfMonth(1))));
+		}
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS(SELECT 1 FROM monthly_books WHERE shop_id = ? AND month_start = ?)
+				""", Boolean.class, shopId, SqlDialect.bindDate(sqlite, date.withDayOfMonth(1))));
 	}
 
 	@Transactional

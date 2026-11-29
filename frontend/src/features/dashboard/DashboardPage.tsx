@@ -23,7 +23,7 @@ import { AppActionButton } from "../../components/AppButtons";
 import { CheckOutlined, DeleteOutlined, UnlockOutlined, PlayCircleOutlined, SaveOutlined } from "@ant-design/icons";
 import { useWorkingYear, workingYearStore } from "./working-year";
 import { closeDistribution, closeMonth, deleteYearPeriod, getMonthStatus, openMonth, reopenMonth, reopenYear, getCharts, getSummary, getYearPeriod, listYearPeriods, saveYearPeriod, saveYearStart, type DashboardSummary, type MonthStatus, type YearPeriod } from "./dashboard-api";
-import { formatPeriodLabel, visiblePeriod } from "./working-period";
+import { formatMonthSliceLabel, formatPeriodLabel, visiblePeriod } from "./working-period";
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 
 const compactAxis = (value: number) => {
@@ -130,7 +130,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
   const summaryFrom = summaryMode === "period" && period?.started ? period.periodFrom : monthFrom;
   const summaryTo = summaryMode === "period" && period?.started ? period.periodTo : monthTo;
   const summaryLabel = summaryMode === "period" ? "từ đầu kỳ"
-    : workingYear.month ? `tháng ${dayjs(`${workingYear.month}-01`).format("MM/YYYY")}` : "theo tháng";
+    : workingYear.month ? `tháng ${formatMonthSliceLabel(period, workingYear.month)}` : "theo tháng";
 
   useEffect(() => {
     if (annualOnly || !summaryFrom || !summaryTo) return;
