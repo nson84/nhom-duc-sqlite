@@ -313,3 +313,5 @@ Tại tháng giao hai kỳ, đối chiếu danh sách nhập/bán và hao hụt 
 - Hồi quy script phục hồi local: `scripts/test-restore-script.ps1` (được gọi bởi `scripts/test-recovered-backend.ps1`) giả lập HTTP để xác nhận chỉ gọi login và `/backups/{id}/prepare`, không gọi restore trực tiếp; từ chối lỗi đăng nhập và phản hồi không có hồ sơ staging. Kiểm thử này không thay thế diễn tập với backend và tệp SQLite thật.
 
 - `CloudBackupServiceTest` kiểm tra marker V2 qua luồng giải mã: dữ liệu Unicode, khoảng trắng cuối hợp lệ, marker thiếu, dữ liệu thừa sau marker và archive bị sửa authentication tag. Không thay thế kiểm thử dung lượng staging.
+
+Bài kiểm thử bộ cài Windows xác nhận backend desktop tự khởi động và tắt theo ứng dụng trên cổng loopback 18080. Test frontend xác nhận bản web mặc định gọi cổng 8080.

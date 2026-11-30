@@ -22,6 +22,8 @@ Màn xác nhận mật khẩu sau lần đầu hoặc reset cho phép dùng lạ
 
 Khi chạy dev bằng `scripts/dev-backend.ps1`, ba tài khoản vận hành mới dùng mật khẩu thử `123456` và có thể đăng nhập ngay. Khi phục hồi bản sao lưu có đủ tài khoản, giữ mật khẩu và cờ đổi mật khẩu theo bản sao lưu.
 
+Desktop dùng backend loopback tại 127.0.0.1:18080. Web dev mặc định dùng 127.0.0.1:8080.
+
 Mỗi lần mở desktop, sau khoảng 30 giây tạo một bản backup kể cả khi backend đã chạy sẵn. Khi desktop đóng bình thường, tạo một bản cuối và đợi thử đồng bộ R2; backend dùng chung được giữ chạy. Ngoài ra backend tự sao lưu theo tần suất đã cấu hình. Lỗi mạng giữ bản local và được thử lại khi backend còn chạy hoặc lần chạy sau.
 
 Bản SQLite-only không cung cấp script reset dữ liệu nghiệp vụ cũ. Không chạy các lệnh reset trên cơ sở dữ liệu đang sử dụng; kiểm thử với database riêng.

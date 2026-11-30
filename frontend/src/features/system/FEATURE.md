@@ -6,7 +6,7 @@ Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cậ
 
 ## Bổ sung theo code hiện tại
 
-`system-api.ts` gọi API trạng thái sẵn sàng; không có màn hình nghiệp vụ riêng.
+`system-api.ts` gọi API trạng thái sẵn sàng; không có màn hình nghiệp vụ riêng. Bản desktop dùng 127.0.0.1:18080 cho cả kiểm tra trạng thái và API. Bản web mặc định dùng 127.0.0.1:8080 và hỗ trợ VITE_API_BASE_URL.
 
 Chỉ cho qua ReadyGate khi success=true, status=UP, database=UP và application=aluminum-manager. Dịch vụ khác cùng cổng hoặc response thiếu identity bị từ chối. tests/system-readiness.test.mjs kiểm thử hàm polling thật với Axios và đồng hồ giả; chạy node --test tests/system-readiness.test.mjs, không thêm dependency.
 

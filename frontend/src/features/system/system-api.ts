@@ -1,4 +1,5 @@
 import axios from "axios";
+import { apiBaseUrl } from "../../services/api-base-url";
 
 export const runningBackend = { version: "Đang kiểm tra", revision: "unversioned", schemaVersion: "—", databaseEngine: "", databaseName: "" };
 
@@ -11,7 +12,7 @@ export async function waitUntilReady(signal: AbortSignal): Promise<void> {
     }
     try {
       const response = await axios.get<{ success: boolean; data?: { status?: string; database?: string; application?: string; version?: string; revision?: string; schemaVersion?: string; databaseEngine?: string; databaseName?: string } }>(
-        `${import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8080"}/api/v1/system/ready`,
+        `${apiBaseUrl}/api/v1/system/ready`,
         { timeout: 2500, signal },
       );
       if (response.data.success && response.data.data?.status === "UP"

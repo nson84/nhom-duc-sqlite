@@ -1,11 +1,11 @@
-﻿param(
+param(
     [Parameter(Mandatory)][string]$InstallerPath,
     [Parameter(Mandatory)][string]$ExpectedRevision,
     [Parameter(Mandatory)][string]$ResultDirectory
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') { throw 'Installer lifecycle testing is restricted to a disposable Windows runner' }
-if (Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue) { throw 'Required test port 8080 is already occupied' }
+if (Get-NetTCPConnection -State Listen -LocalPort 18080 -ErrorAction SilentlyContinue) { throw 'Required test port 18080 is already occupied' }
 $root = Join-Path $env:RUNNER_TEMP ('aluminum-desktop-smoke-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 New-Item -ItemType Directory -Path $ResultDirectory -Force | Out-Null
@@ -53,20 +53,20 @@ try {
     $env:LOCALAPPDATA = Join-Path $root 'profile/Local'
     $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root 'webview'
     $env:ALUMINUM_BACKUP_SCHEDULED_ENABLED = 'false'
-    $env:ALUMINUM_API_PORT = '8080'
+    Remove-Item Env:ALUMINUM_API_PORT -ErrorAction SilentlyContinue
     Remove-Item Env:ALUMINUM_DEV_BOOTSTRAP_PASSWORD -ErrorAction SilentlyContinue
     $app = Start-Process -FilePath $executable -WindowStyle Hidden -PassThru
     Write-Host 'Launched installed app; waiting for its owned SQLite backend...'
     $ready = $null
     for ($i=0; $i -lt 120; $i++) {
         if ($app.HasExited) { throw 'Packaged desktop exited before becoming ready' }
-        try { $ready = Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/system/ready' -TimeoutSec 2; if ($ready.data.database -eq 'UP') { break } } catch {}
+        try { $ready = Invoke-RestMethod 'http://127.0.0.1:18080/api/v1/system/ready' -TimeoutSec 2; if ($ready.data.database -eq 'UP') { break } } catch {}
         Start-Sleep -Seconds 1
     }
     if ($ready.data.application -ne 'aluminum-manager' -or $ready.data.databaseEngine -ne 'sqlite' -or
         $ready.data.databaseName -ne 'aluminum_app_sqlite' -or $ready.data.schemaVersion -ne [string]$expectedSchema -or
         -not $ready.data.revision.StartsWith($ExpectedRevision.Substring(0,12))) { throw 'Installed SQLite backend identity/schema/revision did not match the artifact' }
-    $backendProcessId = (Get-NetTCPConnection -State Listen -LocalPort 8080).OwningProcess | Select-Object -First 1
+    $backendProcessId = (Get-NetTCPConnection -State Listen -LocalPort 18080).OwningProcess | Select-Object -First 1
     $window = [DesktopSmokeWindow]::Find($app.Id)
     if ($window -eq [IntPtr]::Zero) { throw 'Packaged native window was not created' }
     Write-Host 'Backend identity/schema verified; inspecting the packaged window...'
@@ -78,16 +78,16 @@ try {
     $credentialDir = Join-Path $env:APPDATA 'AluminumManagerSqlite/AluminumManager/credentials'
     $credentialFile = Get-ChildItem $credentialDir -Filter '*.txt' | Select-Object -First 1
     $line = Get-Content -LiteralPath $credentialFile.FullName | Where-Object { $_.StartsWith('admin: ') }
-    $login = Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/auth/login' -Method Post -ContentType 'application/json' -Body (@{username='admin';password=$line.Substring(7)} | ConvertTo-Json)
+    $login = Invoke-RestMethod 'http://127.0.0.1:18080/api/v1/auth/login' -Method Post -ContentType 'application/json' -Body (@{username='admin';password=$line.Substring(7)} | ConvertTo-Json)
     if ($login.data.role -ne 'ADMIN' -or -not $login.data.mustChangePassword) { throw 'Packaged first-run login did not enforce the password change' }
     Write-Host 'First-run authentication verified; closing the desktop window...'
     [DesktopSmokeWindow]::PostMessage($window,0x0010,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
     if (-not $app.WaitForExit(30000)) { throw 'Packaged app did not close' }
     for ($i=0; $i -lt 30; $i++) {
-        if (-not (Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue)) { break }
+        if (-not (Get-NetTCPConnection -State Listen -LocalPort 18080 -ErrorAction SilentlyContinue)) { break }
         Start-Sleep -Seconds 1
     }
-    if (Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue) { throw 'Owned backend remained alive after closing the desktop' }
+    if (Get-NetTCPConnection -State Listen -LocalPort 18080 -ErrorAction SilentlyContinue) { throw 'Owned backend remained alive after closing the desktop' }
     $uninstaller = Get-ChildItem -LiteralPath $installDirectory -Filter '*uninstall*.exe' | Select-Object -First 1
     if (-not $uninstaller) { throw 'Installed uninstaller is missing' }
     Write-Host 'Owned backend stopped; uninstalling candidate...'

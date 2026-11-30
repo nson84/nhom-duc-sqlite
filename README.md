@@ -32,7 +32,7 @@ Khi sửa Java, Spring Boot DevTools tự khởi động lại backend sau khi c
 
 Ảnh sản phẩm lưu trong thư mục `image` ở gốc dự án khi chạy bằng `dev-backend.ps1` (trên bản đóng gói desktop lưu tại `%APPDATA%\AluminumManagerSqlite\AluminumManager\image`). Sao lưu thư mục này cùng cơ sở dữ liệu (hoặc dùng bản `.ndbak` đã gộp ảnh) để giữ ảnh khi chuyển máy. Có thể đặt `ALUMINUM_IMAGE_DIR` để dùng thư mục khác.
 
-Backend mặc định lắng nghe `127.0.0.1:8080`. Flyway tự chạy migration lúc khởi động. Khi chạy bằng script dev, tài khoản mới `admin`, `phanphoi`, `xuong` dùng mật khẩu thử nghiệm `123456` và đăng nhập được ngay. Bản đóng gói tạo mật khẩu ngẫu nhiên riêng cho từng tài khoản mới; đọc tệp `first-run-credentials-*.txt` trong `%APPDATA%\AluminumManagerSqlite\AluminumManager\credentials`, đăng nhập, đổi mật khẩu rồi xóa tệp. Nếu đã có tài khoản, backend giữ nguyên mật khẩu và trạng thái. Backup `.ndbak` giữ hash của ba tài khoản trong archive mã hóa để phục hồi vẫn dùng mật khẩu cũ; backup lịch sử cũ hơn vẫn cần mật khẩu lần đầu. Form không tự điền mật khẩu khởi tạo. Các biến cấu hình chính khai báo trong `application.yml`:
+Backend chạy riêng cho web dev mặc định lắng nghe `127.0.0.1:8080`. Flyway tự chạy migration lúc khởi động. Khi chạy bằng script dev, tài khoản mới `admin`, `phanphoi`, `xuong` dùng mật khẩu thử nghiệm `123456` và đăng nhập được ngay. Bản đóng gói tạo mật khẩu ngẫu nhiên riêng cho từng tài khoản mới; đọc tệp `first-run-credentials-*.txt` trong `%APPDATA%\AluminumManagerSqlite\AluminumManager\credentials`, đăng nhập, đổi mật khẩu rồi xóa tệp. Nếu đã có tài khoản, backend giữ nguyên mật khẩu và trạng thái. Backup `.ndbak` giữ hash của ba tài khoản trong archive mã hóa để phục hồi vẫn dùng mật khẩu cũ; backup lịch sử cũ hơn vẫn cần mật khẩu lần đầu. Form không tự điền mật khẩu khởi tạo. Các biến cấu hình chính khai báo trong `application.yml`:
 
 - `ALUMINUM_SQLITE_PATH` (đường dẫn tệp SQLite)
 - `ALUMINUM_JWT_SECRET` (ít nhất 32 byte) hoặc `ALUMINUM_JWT_SECRET_FILE`
@@ -118,7 +118,7 @@ cd frontend
 npm run tauri dev
 ```
 
-Tauri kiểm tra cổng 8080. Nếu backend chưa chạy và có file JAR, Tauri tự khởi động Java với tệp SQLite mặc định rồi dừng tiến trình đó khi đóng cửa sổ. Nhật ký nằm ở `%APPDATA%\AluminumManagerSqlite\AluminumManager\backend.log`.
+Tauri dùng cổng loopback 18080 cho giao diện desktop và backend đi kèm. Nếu backend chưa chạy và có file JAR, Tauri tự khởi động Java với tệp SQLite mặc định rồi dừng tiến trình đó khi đóng cửa sổ. Nhật ký nằm ở `%APPDATA%\AluminumManagerSqlite\AluminumManager\backend.log`.
 Backend tạo một bản sao lưu sau khoảng 30 giây từ lúc khởi động nếu bản gần nhất đã cách ít nhất 5 phút; sau đó theo lịch đã cấu hình (mặc định 4 giờ) khi ứng dụng còn chạy. Khi desktop đóng bình thường, backend tạo thêm một bản cuối và thử đồng bộ R2 trước khi thoát (chờ tối đa 90 giây). Tắt máy cưỡng bức hoặc ứng dụng lỗi có thể bỏ lỡ bản cuối; kiểm tra `backend.log` và bản trên R2 sau lần mở tiếp theo.
 ### Sao lưu Cloudflare R2
 
@@ -136,4 +136,4 @@ Sau khi có artifact, chạy **Test installed Windows candidate** với run ID �
 Mở tháng cần nhập, lập phiếu và chọn Ghi từ sổ. Dùng ngày gốc cho phiếu và thanh toán. Thu chi cho nhập tổng tháng khi giấy không lưu từng ngày. Báo cáo → Lãi gộp hóa đơn / tháng xem lãi sau chi phí tạm tính. Xem quy tắc và giới hạn trong [yêu cầu](docs/requirements.md).
 
 
-Bản desktop có thể bàn giao backend dev mặc định khi dùng bản build mới của cả backend và desktop. [Quy trình chuyển dữ liệu](docs/recovery-runbook.md).
+Bản desktop và backend web dev chạy mặc định trên hai cổng riêng. Khi cần bàn giao backend dev, cấu hình backend đó dùng cổng 18080. [Quy trình chuyển dữ liệu](docs/recovery-runbook.md).

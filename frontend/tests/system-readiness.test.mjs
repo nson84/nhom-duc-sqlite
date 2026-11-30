@@ -6,16 +6,17 @@ import ts from 'typescript';
 
 // Run the real polling function with an Axios double and deterministic time, without a browser or extra dependencies.
 function loadReadyGate(payload, networkFailure = false) {
-  const source = readFileSync(new URL('../src/features/system/system-api.ts', import.meta.url), 'utf8')
-    .replaceAll('import.meta.env.VITE_API_BASE_URL', 'undefined');
+  const source = readFileSync(new URL('../src/features/system/system-api.ts', import.meta.url), 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   const exports = {};
   let ticks = 0;
   vm.runInNewContext(js, {
     exports,
     require(name) {
+      if (name === '../../services/api-base-url') return { apiBaseUrl: 'http://127.0.0.1:18080' };
       assert.equal(name, 'axios');
-      return { __esModule: true, default: { async get() {
+      return { __esModule: true, default: { async get(url) {
+        assert.equal(url, 'http://127.0.0.1:18080/api/v1/system/ready');
         if (networkFailure) throw new Error('Test network failure');
         return { data: payload };
       } } };

@@ -24,15 +24,15 @@ function loadErrorHandler() {
 }
 
 function loadSystemApi(payload) {
-  const source = readFileSync(new URL('../src/features/system/system-api.ts', import.meta.url), 'utf8')
-    .replaceAll('import.meta.env.VITE_API_BASE_URL', 'undefined');
+  const source = readFileSync(new URL('../src/features/system/system-api.ts', import.meta.url), 'utf8');
   const js = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
   const exports = {};
   vm.runInNewContext(js, {
     exports,
-    require() {
+    require(name) {
+      if (name === '../../services/api-base-url') return { apiBaseUrl: 'http://127.0.0.1:18080' };
       return { __esModule: true, default: { async get() { return { data: payload }; } } };
     },
     Date: { now: () => 0 },

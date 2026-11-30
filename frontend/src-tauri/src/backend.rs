@@ -35,6 +35,7 @@ pub struct ActivationResult {
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static SWITCHING: AtomicBool = AtomicBool::new(false);
+const DESKTOP_API_PORT: u16 = 18080;
 const SQLITE_DEFAULT_NAME: &str = "aluminum_app_sqlite";
 
 // Windows canonicalize() may produce verbatim paths (\\\\?\\C:\\...). The Windows
@@ -188,7 +189,7 @@ mod recovery_profile_tests {
 
 pub fn ensure_started() -> Result<(), String> {
     let active = read_active_recovery()?;
-    let port = std::env::var("ALUMINUM_API_PORT").unwrap_or_else(|_| "8080".to_string());
+    let port = DESKTOP_API_PORT;
     let addr = format!("127.0.0.1:{port}")
         .parse::<SocketAddr>()
         .map_err(|err| err.to_string())?;
@@ -249,6 +250,8 @@ fn start_backend(active: Option<&ActiveRecovery>) -> Result<(), String> {
     command
         .arg("-jar")
         .arg(&jar)
+        .arg(format!("--server.port={DESKTOP_API_PORT}"))
+        .arg("--server.address=127.0.0.1")
         .current_dir(&data_dir)
         .env("ALUMINUM_SQLITE_PATH", java_compatible_path(&sqlite_path))
         .env("APPDATA", java_compatible_path(app_data_root))
@@ -365,7 +368,7 @@ fn stop_owned(child: &mut Child) -> Result<(), String> {
 }
 
 fn ready_database() -> Result<Option<String>, String> {
-    let port = std::env::var("ALUMINUM_API_PORT").unwrap_or_else(|_| "8080".to_string());
+    let port = DESKTOP_API_PORT;
     let addr = format!("127.0.0.1:{port}").parse::<SocketAddr>().map_err(|err| err.to_string())?;
     let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_millis(500)) {
         Ok(stream) => stream, Err(_) => return Ok(None),
@@ -520,7 +523,7 @@ fn handoff_dev_backend() -> Result<(), String> {
     let saved_image = serde_json::to_string(&image).map_err(|err| err.to_string())?;
     fs::write(app_data_dir().join("dev-original-image.json"), saved_image).map_err(|err| err.to_string())?;
     desktop_control("dev-handoff")?;
-    let port = std::env::var("ALUMINUM_API_PORT").unwrap_or_else(|_| "8080".to_string());
+    let port = DESKTOP_API_PORT;
     let addr = format!("127.0.0.1:{port}").parse::<SocketAddr>().map_err(|err| err.to_string())?;
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while std::time::Instant::now() < deadline {
@@ -537,7 +540,7 @@ fn desktop_control(reason: &str) -> Result<String, String> {
     }).transpose()?.unwrap_or_else(app_data_dir);
     let token = fs::read_to_string(token_dir.join("desktop-backup-token"))
         .map_err(|err| format!("Không đọc được mã điều khiển backup: {err}"))?;
-    let port = std::env::var("ALUMINUM_API_PORT").unwrap_or_else(|_| "8080".to_string());
+    let port = DESKTOP_API_PORT;
     let addr = format!("127.0.0.1:{port}").parse::<SocketAddr>().map_err(|err| err.to_string())?;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
         .map_err(|err| format!("Không kết nối được backend: {err}"))?;
