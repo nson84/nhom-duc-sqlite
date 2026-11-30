@@ -2,6 +2,8 @@
 
 Trạng thái mở hoặc khóa tháng cập nhật khi chọn kỳ khác trong cùng tháng.
 
+Phân phối hiển thị **Tiền nhập sau chuyển nội bộ**, kèm **Mua từ NCC** và **Chuyển Xưởng**. Xưởng hiển thị **Nhôm nhận nội bộ** và **Mua từ NCC**. Khi quay lại trang, Tổng quan gọi lại API theo sổ và khoảng ngày đang chọn.
+
 Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cập nhật cùng thay đổi. Xem [mục lục](../../../../docs/feature.md) và [quy tắc chung](../../../../docs/requirements.md).
 
 ### `/` — Tổng quan (Dashboard)
@@ -14,6 +16,7 @@ Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cậ
 
 **Chức năng**
 - Bảy thẻ số liệu Tổng quan xếp 4 thẻ hàng trên và 3 thẻ hàng dưới trên màn hình rộng. Mỗi hàng lấp đầy chiều ngang. Màn hình hẹp tự giảm xuống 2 hoặc 1 cột.
+- Các thẻ cùng hàng căn chung vị trí tiêu đề, giá trị và dòng chi tiết. Tiêu đề dài tự xuống dòng và vẫn hiển thị đầy đủ.
 
 Trong thẻ **Số dư chốt kỳ chuyển sang kỳ sau**, hai ô hàng dưới chia đều toàn bộ chiều ngang, bằng tổng bề rộng của hàng ba ô phía trên trên màn hình rộng.
 - Chọn tên năm để xem đúng kỳ của năm đó; ngày bắt đầu/kết thúc hiện cạnh bộ lọc.

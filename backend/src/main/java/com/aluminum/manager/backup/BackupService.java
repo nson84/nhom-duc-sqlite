@@ -144,8 +144,16 @@ public class BackupService {
 	}
 
 	public BackupLogDto createManualBackup() {
+		return createRequiredBackup("manual");
+	}
+
+	public BackupLogDto createBeforeBlankRestore() {
+		return createRequiredBackup("before-blank-restore");
+	}
+
+	private BackupLogDto createRequiredBackup(String prefix) {
 		Long adminId = CurrentAdmin.get().id();
-		BackupLogDto result = performBackup("manual", adminId);
+		BackupLogDto result = performBackup(prefix, adminId);
 		if ("FAILED".equals(result.status())) {
 			throw new BusinessException(ErrorCode.INTERNAL_ERROR,
 					"Sao lưu thất bại: " + result.errorMessage(), null);
@@ -166,7 +174,7 @@ public class BackupService {
 
 	public BackupLogDto createDesktopBackup(String reason) {
 		if (!scheduledEnabled) throw new IllegalStateException("Sao lưu tự động đang tắt");
-		if (!"startup".equals(reason) && !"shutdown".equals(reason))
+		if (!"startup".equals(reason) && !"shutdown".equals(reason) && !"handoff".equals(reason))
 			throw new IllegalArgumentException("Thời điểm sao lưu không hợp lệ");
 		BackupLogDto result = performBackup(reason, null);
 		if ("shutdown".equals(reason) && "SUCCESS".equals(result.status())) cloudBackups.syncPending();
@@ -343,7 +351,9 @@ public class BackupService {
 			} catch (Exception ex) {
 				log.warn("Không dọn hết được bản sao lưu cũ", ex);
 			}
-			cloudBackups.syncAfterBackup();
+			if (!"before-blank-restore".equals(prefix) && !"handoff".equals(prefix)) {
+				cloudBackups.syncAfterBackup();
+			}
 		}
 		return result;
 	}

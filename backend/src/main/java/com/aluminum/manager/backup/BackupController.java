@@ -160,6 +160,25 @@ public class BackupController {
 		return ApiResponse.ok(service.createManualBackup(), "Đã sao lưu dữ liệu thành công");
 	}
 
+	public record BlankRestoreRequest(boolean confirmed) {}
+	public record PreparedBlank(StagedRestoreService.Prepared prepared, String protectionPath) {}
+
+	@PostMapping("/blank/prepare")
+	public ApiResponse<PreparedBlank> prepareBlank(@RequestBody BlankRestoreRequest request) {
+		if (!request.confirmed()) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Cần xác nhận khôi phục về bản trống", null);
+		}
+		BackupLogDto protection = service.createBeforeBlankRestore();
+		try {
+			service.verifyLocal(protection.id());
+			return ApiResponse.ok(new PreparedBlank(stagedRestore.prepareBlank(protection), protection.backupPath()), null);
+		} catch (IOException | BusinessException e) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+					"Không dựng được bản trống. Ứng dụng vẫn dùng dữ liệu hiện tại. Bản sao lưu bảo vệ: "
+							+ protection.backupPath(), null);
+		}
+	}
+
 	@GetMapping("/status")
 	public ApiResponse<BackupStatusDto> status() {
 		return ApiResponse.ok(service.status(), null);

@@ -1,6 +1,7 @@
 package com.aluminum.manager.backup;
 
 import com.aluminum.manager.config.SqliteDatabase;
+import com.aluminum.manager.common.SqlDialect;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +44,14 @@ public class StagedRestoreService {
 			BackupSqlPolicy.validate(validationLines.next().trim());
 		}
 		int images = verifyImages(sql);
+		return stage(sql, images, null);
+	}
+
+	public Prepared prepareBlank(BackupDtos.BackupLogDto protection) throws IOException {
+		return stage(null, 0, protection);
+	}
+
+	private Prepared stage(String sql, int images, BackupDtos.BackupLogDto protection) throws IOException {
 		String database = "aluminum_restore_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
 		String stagingDirectory = configuredStagingDir != null && !configuredStagingDir.isBlank()
 				? configuredStagingDir
@@ -58,16 +67,39 @@ public class StagedRestoreService {
 		try {
 			R2CloudService.setOwnerOnly(stageDir);
 			R2CloudService.setOwnerOnly(imageDirectory);
-			writeImages(sql, imageDirectory);
+			if (sql != null) {
+				writeImages(sql, imageDirectory);
+			}
 			Path databaseFile = stageDir.resolve(database + ".sqlite").toAbsolutePath();
 			var source = SqliteDatabase.at(databaseFile);
 			String stageUrl = source.getUrl();
-			int statements;
+			int statements = 0;
 			try {
 				Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
 				R2CloudService.setOwnerOnly(databaseFile);
 				try (var connection = source.getConnection(); var query = connection.createStatement()) {
-					statements = SqliteArchiveImport.importArchive(connection, sql);
+					if (sql != null) {
+						statements = SqliteArchiveImport.importArchive(connection, sql);
+					} else {
+						try (var check = query.executeQuery("PRAGMA integrity_check")) {
+							if (!check.next() || !"ok".equals(check.getString(1)) || check.next()) {
+								throw new IOException("SQLite trống không vượt qua kiểm tra toàn vẹn");
+							}
+						}
+						// Carry only the verified protection archive's catalog entry across the switch.
+						try (var insert = connection.prepareStatement("""
+								INSERT INTO backup_logs
+								    (backup_path, started_at, completed_at, status, file_size_bytes, checksum_sha256)
+								VALUES (?, ?, ?, 'SUCCESS', ?, ?)
+								""")) {
+							insert.setString(1, protection.backupPath());
+							insert.setObject(2, SqlDialect.bindDateTime(protection.startedAt()));
+							insert.setObject(3, SqlDialect.bindDateTime(protection.completedAt()));
+							insert.setLong(4, protection.fileSizeBytes());
+							insert.setString(5, protection.checksumSha256());
+							insert.executeUpdate();
+						}
+					}
 					verifyProductImages(query, imageDirectory);
 				}
 			} catch (Exception e) {

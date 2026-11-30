@@ -22,7 +22,7 @@ Hai API tăng ca nhận thêm `payUnit: HOUR | SESSION` (thiếu thì mặc đ�
 | PUT | `/bank-accounts/{id}` | Sửa tài khoản / ảnh QR |
 | POST | `/bank-accounts/{id}/default` | Đặt mặc định |
 | DELETE | `/bank-accounts/{id}` | Xóa tài khoản QR |
-| GET | `/dashboard/summary?from&to` | Doanh thu, tiền thu, lãi gộp, chi phí, tồn, tiền công, kg nhập (`purchaseKg`) và kg giao |
+| GET | `/dashboard/summary?from&to` | Doanh thu, tiền thu, lãi gộp, chi phí, tồn, tiền công, kg nhập và kg giao. Trả thêm `externalPurchaseAmount`, `internalTransferAmount` và `purchaseAfterInternalTransfer` (riêng Phân phối) |
 | POST | `/dashboard/distribution-close?from&to&annual=true&year=2026` | Chốt năm Phân phối theo khoảng ngày tự chọn; `year` là tên kỳ. Kỳ liền sau phải bắt đầu ngày tiếp theo. |
 | GET | `/dashboard/year-end?year` | Bản số dư chốt năm theo sổ đang chọn; `data: null` nếu chưa chốt. Gồm `periodFrom`, `periodTo`, `inventoryKg`, `inventoryValue`, `customerDebt`, `supplierDebt`, `profit`, `closedAt` |
 | GET | `/dashboard/year-periods` | Danh sách kỳ đã lưu của sổ hiện tại theo thứ tự ngày bắt đầu. Trả cùng cấu trúc với `/dashboard/year-period`. `year` là mã tra cứu nội bộ. |
@@ -123,6 +123,7 @@ Mục lục [feature.md](feature.md) dẫn tới tài liệu từng module và m
 | POST | `/backups` | Tạo `.ndbak` nén GZIP và mã hóa AES-256-GCM, dọn bản trên máy vượt giới hạn 50 sau khi xác minh, rồi bắt đầu đồng bộ nền. Nhật ký bản đã dọn có trạng thái `PRUNED`. |
 | POST | `/backups/{id}/verify` | Kiểm tra SHA-256 và giải mã bản local |
 | POST | `/backups/{id}/prepare` | Dựng database khôi phục thử, không thay dữ liệu hiện hành |
+| POST | `/backups/blank/prepare` | Admin gửi `{"confirmed":true}` để tạo và xác minh bản sao bảo vệ cục bộ, rồi dựng SQLite trống. Trả `prepared` và `protectionPath` để desktop thực hiện chuyển |
 | GET/PUT | `/backups/cloud` | Xem/lưu R2 endpoint, bucket, Access Key ID; Secret Access Key chỉ nhận khi ghi |
 | POST | `/backups/cloud/test` | Kiểm tra kết nối R2 |
 | GET | `/backups/cloud/status`, `/backups/cloud/objects` | Trạng thái đồng bộ và danh sách object trên R2 |

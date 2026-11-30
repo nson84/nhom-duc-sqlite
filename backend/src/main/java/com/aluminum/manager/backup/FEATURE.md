@@ -1,5 +1,7 @@
 # Sao lưu và phục hồi
 
+`POST /api/v1/backups/blank/prepare` yêu cầu Admin xác nhận, tạo và xác minh một bản `.ndbak` bảo vệ cục bộ bằng snapshot đọc SQLite, rồi chạy Flyway trên tệp mới. Kiểm tra toàn vẹn trước khi viết hồ sơ chuyển. SQLite mới chỉ có dữ liệu migration và mục nhật ký của bản sao bảo vệ. Bootstrap desktop tạo tài khoản khi mở lần đầu. Bàn giao giữa các SQLite dùng sao lưu cục bộ để việc chuyển không phụ thuộc R2. Bản trống được dựng theo yêu cầu, ngoài lịch và chính sách lưu trữ `.ndbak`.
+
 Sau khi xác minh bản mới thành công, `BackupService` giữ 50 bản `.ndbak` mới nhất được ghi nhận bởi database hiện tại trong thư mục sao lưu đang cấu hình. Bản vượt giới hạn chỉ bị xóa nếu checksum còn khớp. Nhật ký giữ trạng thái `PRUNED` (V47). Tệp ngoài thư mục, bản SQL cũ và bản trên R2 không nằm trong chính sách này. Lỗi dọn tệp được ghi log và không đổi bản mới thành thất bại.
 
 21/11: launcher `scripts/start-recovered-backend.ps1` được đóng gói cạnh `aluminum-manager.jar` trong tài nguyên Tauri; tự tìm JAR cùng thư mục khi chạy từ bộ cài. Luồng tải R2, xác minh, dựng DB riêng và giữ DB cũ không đổi. Xem `docs/backup-recovery-guide.md` cho các bước trên máy mới.

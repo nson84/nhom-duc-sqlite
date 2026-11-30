@@ -4,6 +4,7 @@ import com.aluminum.manager.common.BusinessException;
 import com.aluminum.manager.common.ErrorCode;
 import com.aluminum.manager.common.SqlDialect;
 import com.aluminum.manager.shop.ShopAccess;
+import com.aluminum.manager.shop.ShopContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -50,6 +51,12 @@ public class DashboardService {
 				WHERE document_type = 'PURCHASE' AND status = 'CONFIRMED'
 				  AND document_date >= ? AND document_date < ?
 				""", range);
+		BigDecimal externalPurchaseAmount = money("""
+				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
+				WHERE document_type = 'PURCHASE' AND status = 'CONFIRMED' AND is_internal = 0
+				  AND document_date >= ? AND document_date < ?
+				""", range);
+		BigDecimal internalTransferAmount = internalTransferAmount(range, shops.idOf(ShopContext.DISTRIBUTION));
 		BigDecimal deliveredKg = money("""
 				SELECT COALESCE(decimal_sum(i.quantity_base), '0')
 				FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
@@ -119,6 +126,9 @@ public class DashboardService {
 				shops.isDistribution() ? cashExpenses(range) : null,
 				shops.isDistribution() ? closing(range) : null,
 				purchaseAmount,
+				externalPurchaseAmount,
+				internalTransferAmount,
+				shops.isDistribution() ? externalPurchaseAmount.subtract(internalTransferAmount) : null,
 				purchaseKg,
 				deliveredKg);
 	}
@@ -207,11 +217,7 @@ public class DashboardService {
 				  AND document_date >= ? AND document_date < ?
 				""", range);
 		DashboardSummary summary = summary(from, to);
-		BigDecimal internalOut = money("""
-				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
-				WHERE document_type = 'SALE' AND is_internal = 1 AND status = 'CONFIRMED'
-				  AND document_date >= ? AND document_date < ?
-				""", range);
+		BigDecimal internalOut = internalTransferAmount(range, shops.currentId());
 		BigDecimal profit = summary.revenue().subtract(opening.value()).subtract(purchases)
 				.add(internalOut).add(ending.value()).subtract(summary.operatingExpenses());
 		jdbc.update("""
@@ -323,11 +329,7 @@ public class DashboardService {
 				WHERE document_type = 'PURCHASE' AND status = 'CONFIRMED'
 				  AND document_date >= ? AND document_date < ?
 				""", range);
-		BigDecimal internalOut = money("""
-				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
-				WHERE document_type = 'SALE' AND is_internal = 1 AND status = 'CONFIRMED'
-				  AND document_date >= ? AND document_date < ?
-				""", range);
+		BigDecimal internalOut = internalTransferAmount(range, shops.currentId());
 		Valuation opening = safeValuation(range.from());
 		BigDecimal openingVal = opening != null ? opening.value() : BigDecimal.ZERO;
 		if (period.closed()) {
@@ -446,6 +448,17 @@ public class DashboardService {
 				point.cogs,
 				point.cogs == null ? null : point.revenue.subtract(point.cogs).setScale(MONEY_SCALE, ROUNDING))));
 		return result;
+	}
+
+	private BigDecimal internalTransferAmount(DateRange range, long shopId) {
+		return scale(jdbc.queryForObject("""
+				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
+				WHERE document_type = 'SALE' AND is_internal = 1 AND status = 'CONFIRMED'
+				  AND document_date >= ? AND document_date < ? AND shop_id = ?
+				""", BigDecimal.class,
+				SqlDialect.bindDateTime(range.from().atStartOfDay()),
+				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()),
+				shopId));
 	}
 
 	private BigDecimal money(String sql, DateRange range) {

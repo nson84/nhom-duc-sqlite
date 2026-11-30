@@ -6,6 +6,9 @@ export type DashboardSummary = {
   revenue: string;
   cashCollected: string;
   purchaseAmount: string;
+  externalPurchaseAmount: string;
+  internalTransferAmount: string;
+  purchaseAfterInternalTransfer: string | null;
   deliveredKg: string;
   purchaseKg: string;
   cogs: string;

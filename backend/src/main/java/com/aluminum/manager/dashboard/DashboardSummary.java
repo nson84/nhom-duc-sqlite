@@ -18,6 +18,9 @@ public record DashboardSummary(
 		BigDecimal cashExpenses,
 		Closing closing,
 		BigDecimal purchaseAmount,
+		BigDecimal externalPurchaseAmount,
+		BigDecimal internalTransferAmount,
+		BigDecimal purchaseAfterInternalTransfer,
 		BigDecimal purchaseKg,
 		BigDecimal deliveredKg
 ) {

@@ -23,6 +23,7 @@ import {
   verifyLocal,
   prepareCloud,
   prepareLocal,
+  prepareBlankRestore,
   getRecoveryKey,
   importRecoveryKey,
   type CloudSettings,
@@ -69,6 +70,7 @@ export function BackupsPage() {
   const [switchingDatabase, setSwitchingDatabase] = useState(false);
   const [verifyingLocalId, setVerifyingLocalId] = useState<number | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [confirmingBlank, setConfirmingBlank] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -149,6 +151,50 @@ export function BackupsPage() {
         </Space>
       }
     >
+      <Card size="small" title="Bản dữ liệu trống" style={{ marginBottom: 16 }}>
+        <Space direction="vertical">
+          <Typography.Text strong>Bản trống — Không có dữ liệu kinh doanh</Typography.Text>
+          <Button danger disabled={!isTauri() || switchingDatabase || backingUp}
+            onClick={() => setConfirmingBlank(true)}>
+            Khôi phục về bản trống
+          </Button>
+          {!isTauri() && <Typography.Text type="secondary">Mở ứng dụng desktop để khôi phục.</Typography.Text>}
+        </Space>
+      </Card>
+      <Modal open={confirmingBlank} title="Khôi phục về bản trống"
+        okText="Xác nhận khôi phục về bản trống" cancelText="Hủy"
+        okButtonProps={{ danger: true }} cancelButtonProps={{ disabled: switchingDatabase }}
+        confirmLoading={switchingDatabase} closable={!switchingDatabase}
+        maskClosable={!switchingDatabase} keyboard={!switchingDatabase}
+        onCancel={() => setConfirmingBlank(false)}
+        onOk={async () => {
+          setSwitchingDatabase(true);
+          let protectionPath = "";
+          try {
+            const recoveryKey = await getRecoveryKey();
+            const blank = await prepareBlankRestore();
+            protectionPath = blank.protectionPath;
+            const result = await invoke<{ databaseName: string; firstRunCredentials: string | null }>("activate_recovery", {
+              profilePath: blank.prepared.profilePath,
+              recoveryKey,
+            });
+            setConfirmingBlank(false);
+            showSwitched(result.databaseName, result.firstRunCredentials);
+          } catch (error) {
+            setConfirmingBlank(false);
+            Modal.error({
+              title: "Khôi phục về bản trống chưa hoàn tất",
+              content: protectionPath
+                ? <><p>{String(error)}</p><p>Bản sao lưu bảo vệ nằm tại {protectionPath}</p></>
+                : toApiError(error).message,
+            });
+            void load();
+          } finally {
+            setSwitchingDatabase(false);
+          }
+        }}>
+        Khôi phục về bản trống sẽ thay thế toàn bộ dữ liệu đang sử dụng, gồm hàng hóa, giao dịch, tồn kho và công nợ. Phần mềm sẽ tạo một bản sao lưu trước khi tiếp tục.
+      </Modal>
       {prepared && <Alert type="success" showIcon style={{ marginBottom: 16 }}
         message="Đã kiểm tra và dựng bản phục hồi riêng"
         description={<>
@@ -321,7 +367,9 @@ export function BackupsPage() {
           },
           {
             title: "Đường dẫn / Thông báo",
-            render: (_, log) => log.errorMessage || log.backupPath || "—",
+            render: (_, log) => log.errorMessage || (/(^|[\\/])aluminum-before-blank-restore-/.test(log.backupPath ?? "")
+              ? <><Typography.Text strong>Trước khi khôi phục về bản trống</Typography.Text><br />{log.backupPath}</>
+              : log.backupPath || "—"),
           },
           {
             title: "Thao tác",

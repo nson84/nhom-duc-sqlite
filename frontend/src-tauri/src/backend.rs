@@ -354,7 +354,7 @@ pub fn stop() {
 
 fn stop_owned(child: &mut Child) -> Result<(), String> {
     let mut input = child.stdin.take().ok_or("Không điều khiển được backend hiện tại")?;
-    input.write_all(b"BACKUP_AND_EXIT\n").map_err(|err| err.to_string())?;
+    input.write_all(b"BACKUP_LOCAL_AND_EXIT\n").map_err(|err| err.to_string())?;
     input.flush().map_err(|err| err.to_string())?;
     let deadline = std::time::Instant::now() + Duration::from_secs(90);
     while std::time::Instant::now() < deadline {

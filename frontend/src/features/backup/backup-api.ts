@@ -102,6 +102,12 @@ export async function listBackups(): Promise<BackupLog[]> {
   return (await api.get<Envelope<BackupLog[]>>("/api/v1/backups")).data.data;
 }
 
+export async function prepareBlankRestore(): Promise<{ prepared: PreparedBackup; protectionPath: string }> {
+  return (await api.post<Envelope<{ prepared: PreparedBackup; protectionPath: string }>>(
+    "/api/v1/backups/blank/prepare", { confirmed: true },
+  )).data.data;
+}
+
 export async function getBackupStatus(): Promise<BackupStatus> {
   return (await api.get<Envelope<BackupStatus>>("/api/v1/backups/status")).data.data;
 }

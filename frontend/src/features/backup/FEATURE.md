@@ -1,5 +1,7 @@
 # Chức năng backup
 
+Mục **Bản dữ liệu trống** có một thao tác **Khôi phục về bản trống** trên desktop. Xác nhận tạo bản sao cục bộ **Trước khi khôi phục về bản trống**, dựng SQLite mới rồi chuyển qua Tauri. Sau khi đăng nhập bằng tài khoản mới, bản sao bảo vệ xuất hiện trong danh sách có thời gian tạo và có thể dùng **Dựng DB từ máy này**.
+
 Sau khi dựng DB thử, ứng dụng desktop hiện nút **Dùng dữ liệu này**. Nút yêu cầu Tauri tự dừng backend đang sở hữu, mở DB đã xác minh, kiểm tra tên DB từ `/system/ready` và lưu lựa chọn. Backup mới giữ mật khẩu cũ của ba tài khoản; backup cũ hiện mật khẩu đăng nhập lần đầu khi bootstrap tạo tài khoản thiếu. Nếu không mở được, thử quay lại DB trước. Nút **Quay lại database trước** có trên trang Sao lưu sau khi chuyển. Trình duyệt ngoài desktop chỉ xem kết quả dựng thử.
 
 21/11: màn Sao lưu có hướng dẫn mất máy ngay trên trang: tạo R2 token mới, tìm object `backups/*.ndbak`, dùng Dựng DB thử, đối chiếu rồi chạy launcher bằng hồ sơ đã xác minh. Tệp tải trực tiếp từ Cloudflare Dashboard chưa được nhập từ đường dẫn local vào ứng dụng. Bản nháp trình duyệt không nằm trong backup. Bộ cài mới mang launcher trong `resources` cùng JAR.

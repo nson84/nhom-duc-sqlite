@@ -1306,6 +1306,32 @@ body,
   margin-bottom: 16px;
 }
 
+@supports (grid-template-rows: subgrid) {
+  .dashboard-stat-grid {
+    grid-auto-rows: auto;
+  }
+
+  @media (min-width: 576px) {
+    .dashboard-stat-grid > .ant-card,
+    .dashboard-stat-grid > .ant-card > .ant-card-body,
+    .dashboard-stat-grid > .ant-card > .ant-card-body > .ant-statistic {
+      display: grid;
+      grid-template-rows: subgrid;
+      row-gap: 4px;
+      align-items: start;
+    }
+
+    .dashboard-stat-grid > .ant-card,
+    .dashboard-stat-grid > .ant-card > .ant-card-body {
+      grid-row: span 3;
+    }
+
+    .dashboard-stat-grid > .ant-card > .ant-card-body > .ant-statistic {
+      grid-row: span 2;
+    }
+  }
+}
+
 @media (min-width: 992px) {
   .dashboard-stat-grid {
     grid-template-columns: repeat(12, minmax(0, 1fr));

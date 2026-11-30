@@ -135,7 +135,18 @@ class SqliteBackupRestoreAuditTest {
 		actAs("admin", UserRole.ADMIN, null);
 		var b1 = backups.createManualBackup();
 		var b2 = backups.createManualBackup();
-		var b3 = backups.createManualBackup();
+		BackupDtos.BackupLogDto b3;
+		try (var wal = jdbc.getDataSource().getConnection(); var sql = wal.createStatement()) {
+			try (var mode = sql.executeQuery("PRAGMA journal_mode=WAL")) {
+				assertTrue(mode.next());
+				assertEquals("wal", mode.getString(1));
+			}
+			sql.execute("PRAGMA wal_autocheckpoint=0");
+			sql.executeUpdate("UPDATE customers SET phone = '0912345678' WHERE id = " + cust.id());
+			String databaseFile = jdbc.queryForObject("SELECT file FROM pragma_database_list WHERE name = 'main'", String.class);
+			assertTrue(Files.size(Path.of(databaseFile + "-wal")) > 32);
+			b3 = backups.createManualBackup();
+		}
 		assertEquals("SUCCESS", b1.status());
 		assertEquals("SUCCESS", b2.status());
 		assertEquals("SUCCESS", b3.status());
@@ -155,6 +166,7 @@ class SqliteBackupRestoreAuditTest {
 		// Verify Vietnamese text with single quotes, backslashes, newlines survived identically
 		assertEquals(specialCustomerName,
 				restoredJdbc.queryForObject("SELECT name FROM customers WHERE id = ?", String.class, cust.id()));
+		assertEquals("0912345678", restoredJdbc.queryForObject("SELECT phone FROM customers WHERE id = ?", String.class, cust.id()));
 		assertEquals("Ghi chú\nnhiều dòng",
 				restoredJdbc.queryForObject("SELECT note FROM customers WHERE id = ?", String.class, cust.id()));
 		assertEquals("Ghi chú \\ 'test'\nDòng 2",
@@ -243,9 +255,20 @@ class SqliteBackupRestoreAuditTest {
 		assertEquals("ok", legacyJdbc.queryForObject("PRAGMA integrity_check", String.class));
 
 		// 7. Missing image file on disk during backup -> fails cleanly with FAILED log, active DB intact
+		var protection = backups.createBeforeBlankRestore();
+		var blank = stagedRestore.prepareBlank(protection);
+		Path blankDb = Path.of(blank.profilePath()).resolveSibling(blank.databaseName() + ".sqlite");
+		var blankJdbc = new JdbcTemplate(SqliteDatabase.at(blankDb));
+		assertEquals(0, blankJdbc.queryForObject("SELECT count(*) FROM customers", Integer.class));
+		assertEquals(protection.backupPath(), blankJdbc.queryForObject("SELECT backup_path FROM backup_logs", String.class));
+		var recovered = stagedRestore.prepare(backups.verifiedArchive(protection.id()), null);
+		Path recoveredDb = Path.of(recovered.profilePath()).resolveSibling(recovered.databaseName() + ".sqlite");
+		assertEquals(specialCustomerName, new JdbcTemplate(SqliteDatabase.at(recoveredDb))
+				.queryForObject("SELECT name FROM customers WHERE id = ?", String.class, cust.id()));
+
 		Path activeImg = imageDir.resolve(imageRef.substring("product-image:".length()));
 		Files.delete(activeImg);
-		assertThrows(BusinessException.class, () -> backups.createManualBackup());
+		assertThrows(BusinessException.class, () -> backups.createBeforeBlankRestore());
 		assertEquals("FAILED", backups.listBackups().get(0).status());
 
 		// Restore image so active DB remains consistent

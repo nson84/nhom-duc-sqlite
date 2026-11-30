@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.UUID;
@@ -26,6 +27,23 @@ class StagedRestoreServiceTest {
 		var service = new StagedRestoreService(new EncryptedBackupCodec(), recovery);
 		ReflectionTestUtils.setField(service, "configuredStagingDir", directory.resolve("staging").toString());
 		return service;
+	}
+
+	@Test
+	void stagesFreshSchemaWithOnlyTheProtectionArchiveInTheBackupCatalog() throws Exception {
+		var time = LocalDateTime.of(2025, 2, 18, 10, 30);
+		String backup = directory.resolve("aluminum-before-blank-restore-test.ndbak").toString();
+		var protection = new BackupDtos.BackupLogDto(42L, backup, time, time, "SUCCESS", 123L, "checksum", null, time);
+		var result = service(new byte[32]).prepareBlank(protection);
+		Path sqlite = Path.of(result.profilePath()).resolveSibling(result.databaseName() + ".sqlite");
+		var jdbc = new JdbcTemplate(SqliteDatabase.at(sqlite));
+		for (String table : java.util.List.of("admin_users", "customers", "products", "product_categories",
+				"stock_documents", "stock_balances", "stock_movements", "sales_payments", "financial_transactions")) {
+			assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class), table);
+		}
+		assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM shops", Integer.class));
+		assertEquals(backup, jdbc.queryForObject("SELECT backup_path FROM backup_logs", String.class));
+		assertEquals(0, result.imagesVerified());
 	}
 
 	@Test

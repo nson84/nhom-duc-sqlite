@@ -63,7 +63,7 @@ class DesktopBackupControl {
     void handoff(@RequestHeader(value = "X-Desktop-Backup-Token", required = false) String supplied,
                  HttpServletRequest request, HttpServletResponse response) throws IOException {
         requireDevHandoff(supplied, request);
-        checkedBackup("shutdown");
+        checkedBackup("handoff");
         response.setStatus(200);
         response.setContentLength(0);
         response.flushBuffer();

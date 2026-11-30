@@ -20,6 +20,8 @@ Khi mở tháng, tháng còn trạng thái mở thuộc kỳ năm đã chốt kh
 
 `summary.purchaseKg` cộng kg từ phiếu nhập đã xác nhận trong đúng cửa hàng và khoảng ngày yêu cầu, gồm các phiếu nhập nội bộ.
 
+`summary.purchaseAmount` giữ tổng phiếu nhập gốc. `externalPurchaseAmount` chỉ cộng phiếu nhập ngoài đã xác nhận của sổ hiện tại. Cả hai sổ đọc `internalTransferAmount` từ `stock_documents.total_amount` của phiếu xuất nội bộ Phân phối đã xác nhận theo `document_date`. Phiếu nhận liên kết có cùng ngày. Khi đảo, phiếu gốc chuyển sang `CANCELLED`. `purchaseAfterInternalTransfer` lấy mua ngoài trừ chuyển nội bộ cho Phân phối. Quyết toán Phân phối dùng chung truy vấn tiền chuyển và giữ công thức hiện hành.
+
 Tổng quan và biểu đồ theo kỳ gom tiền đã thu về **ngày lập phiếu bán** trong kỳ (mọi khoản trả đã ghi cho phiếu ấy); phần còn phải thu chỉ tính trên các phiếu bán trong kỳ, không kéo nợ kỳ khác vào. Phiếu nội bộ không tạo doanh thu/công nợ nhưng vẫn tính kg đã giao. `YearEndBalanceService` giữ bản chụp công nợ tại ngày chốt, còn Sổ Thu chi giữ ngày thực nhận tiền.
 
 `YearEndBalanceService` lưu bản chụp tồn kho, phải thu, phải trả và lãi khi chốt năm. Công nợ chỉ gồm phiếu ngoài, tính đến trước ngày đầu năm sau; thanh toán nợ cũ sau đó không tính lãi lần hai.

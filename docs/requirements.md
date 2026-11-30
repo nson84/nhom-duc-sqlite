@@ -10,6 +10,10 @@ Trong cùng một sổ, tra tên khách và kiểm tra trùng tên dùng cùng q
 
 Tổng quan có chế độ theo tháng và từ ngày bắt đầu kỳ đến hôm nay hoặc tới ngày chốt với kỳ đã đóng. Bảng lãi gộp hóa đơn ở hai sổ nhóm theo ngày lập phiếu hoặc tháng, tính doanh thu bán ngoài trừ giá vốn vật tư trước các khoản chi hoạt động và tiền công.
 
+Tổng quan Phân phối lấy tiền nhập từ NCC trừ tiền chuyển Xưởng trong khoảng lọc, kể cả khi chênh lệch âm. Xưởng hiển thị tiền nhận nội bộ và mua từ NCC riêng. Hai sổ dùng giá trị phiếu xuất nội bộ Phân phối đã xác nhận và ngày lập phiếu. Khi đảo, cặp phiếu gốc bị hủy và chỉ tiêu về lại kỳ gốc.
+
+Admin có thể khôi phục về bản trống trên desktop sau khi xác nhận. Thao tác cần bản sao bảo vệ cục bộ hợp lệ và SQLite mới từ các migration hiện hành.
+
 Thu chi và Báo cáo cho phép xem toàn bộ khoảng ngày của kỳ đang mở, kể cả khi kỳ kéo dài quá 400 ngày.
 
 Một máy Windows, hai sổ Xưởng và Phân phối; các vai trò Admin, Xưởng và Phân phối. Phần mềm quản lý sản phẩm, phiếu nhập/bán, khách mua, nhân sự xưởng, thu chi, báo cáo và sao lưu. Admin chỉ quản lý Sao lưu và Cài đặt; phân phối do chủ quản lý, không có nhân viên hay tiền công.

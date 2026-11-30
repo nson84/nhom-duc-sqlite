@@ -27,3 +27,7 @@ Cloudflare xác nhận có thể tải object từ R2 Dashboard hoặc S3 API: [
 - Restore trực tiếp vào DB đang chạy vẫn khóa. Không xóa DB cũ hoặc object R2 cuối cùng.
 - Nếu mất cả khóa phục hồi, không thể giải mã bản `.ndbak`. Nếu chưa từng đồng bộ thành công lên R2, dữ liệu chỉ trên máy cũ không thể lấy từ R2.
 - Kiểm thử tự động trên một máy không thay thế diễn tập trên một máy Windows sạch. Chưa có bằng chứng cho một lần khôi phục sau khi mất máy vật lý thật.
+
+## Khôi phục về bản dữ liệu trống
+
+Trong ứng dụng desktop, vào **Sao lưu → Bản dữ liệu trống → Khôi phục về bản trống**. Sau khi xác nhận, desktop tạo bản sao bảo vệ trên máy, mở SQLite mới và chuyển sang luồng thiết lập tài khoản lần đầu. Có thể thực hiện khi mất mạng. Sau khi đăng nhập, dùng bản **Trước khi khôi phục về bản trống** trong danh sách sao lưu để phục hồi dữ liệu trước đó.

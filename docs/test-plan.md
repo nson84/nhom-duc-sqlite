@@ -1,5 +1,10 @@
 # Kiểm thử đã khóa và phần còn lại
 
+## Tổng quan chuyển nội bộ và khôi phục dữ liệu trống
+
+- `DashboardInternalTransferTest` dùng SQLite tạm để đối chiếu mua ngoài, phiếu nháp/hủy, phiếu xuất và nhận liên kết, nhiều giao dịch, số âm và ranh giới tháng/năm theo ngày lập phiếu.
+- `BackupControllerTest`, `SqliteBackupRestoreAuditTest` và `StagedRestoreServiceTest` kiểm tra xác nhận, lỗi tạo bản sao bảo vệ, bản cũ, snapshot WAL, SQLite mới từ Flyway và phục hồi bản sao bảo vệ.
+
 ## Refactor dự án sang SQLite duy nhất (29/11/2026 — nhánh `refactor/sqlite-only`)
 
 - **Loại bỏ hoàn toàn MySQL runtime/config/CI**: gỡ `mysql-connector-j` và `flyway-mysql` khỏi `backend/pom.xml`, gộp cấu hình SQLite duy nhất vào `application.yml`, xóa `application-sqlite.yml` và `db/migration/`, đơn giản hóa `SqlDialect` cùng toàn bộ service, `StagedRestoreService`, `BackupController`, Tauri Rust (`backend.rs`, `credentials.rs`), `BackupsPage.tsx`, scripts và `.github/workflows/verify.yml` / `windows-installer-smoke.yml`.
