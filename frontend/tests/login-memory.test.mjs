@@ -33,9 +33,24 @@ test('invalid saved account falls back and changing password drops stale secret'
   const memory = load(new Map([['aluminum.last-login', 'unknown']]));
   assert.equal(memory.getLastLogin().username, 'admin');
   memory.rememberLogin('phanphoi', 'old-secret');
-  memory.forgetLoginPassword();
+  memory.forgetLoginPassword('phanphoi');
   assert.equal(memory.getLastLogin().username, 'phanphoi');
   assert.equal(memory.getLastLogin().password, '');
+});
+
+test('switching accounts restores each successful password from this tab', () => {
+  const memory = load();
+  memory.rememberLogin('xuong', 'factory-secret');
+  memory.rememberLogin('phanphoi', 'distribution-secret');
+
+  assert.equal(memory.getLastLogin().username, 'phanphoi');
+  assert.equal(memory.passwordForAccount('xuong'), 'factory-secret');
+  assert.equal(memory.passwordForAccount('phanphoi'), 'distribution-secret');
+  assert.equal(memory.passwordForAccount('admin'), '');
+
+  memory.forgetLoginPassword('phanphoi');
+  assert.equal(memory.passwordForAccount('phanphoi'), '');
+  assert.equal(memory.passwordForAccount('xuong'), 'factory-secret');
 });
 
 test('an existing factory session stays selected after logout without a new login', () => {

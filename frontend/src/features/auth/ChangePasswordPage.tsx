@@ -65,7 +65,7 @@ function AuthenticatedChangePassword() {
     setError(null);
     try {
       const result = await changePassword(values.currentPassword, values.newPassword);
-      forgetLoginPassword();
+      forgetLoginPassword(result.username);
       await savePassword(result.username, values.newPassword).catch(() => undefined);
       authStore.set({
         token: result.token,

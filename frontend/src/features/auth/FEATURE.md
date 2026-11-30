@@ -37,3 +37,5 @@ Giao diện đăng nhập dùng ảnh nền phủ tối, điểm nhấn champagn
 Sau đăng nhập thành công, ghi nhớ tài khoản gần nhất trong localStorage. Trên desktop Windows, mật khẩu đã đăng nhập thành công được lưu riêng theo tài khoản trong Windows Credential Manager để tự điền khi chọn tài khoản ở lần mở sau; đổi mật khẩu thành công cập nhật mục đã lưu. Bản web chỉ giữ mật khẩu trong RAM của tab và đề nghị trình quản lý mật khẩu lưu thông tin sau đăng nhập thành công nếu trình duyệt hỗ trợ. Chấp nhận lưu hoặc cập nhật để tự điền khi mở lại. Không lưu mật khẩu rõ vào localStorage/sessionStorage hoặc backup/R2; backend lưu hash trong bản backup mã hóa. Hồi quy: tests/login-memory.test.mjs.
 
 Ghi nhớ tài khoản cũng lấy từ phiên đang tồn tại khi khởi động, cập nhật phiên và trước khi clear/logout; áp dụng cả phiên được tạo trước bản sửa giao diện. Không cần đăng nhập lại để chuyển phiên cũ sang cơ chế nhớ tài khoản.
+
+Trong cùng tab web, sau khi đăng xuất, chọn tài khoản từng đăng nhập thành công để tự điền đúng mật khẩu của tài khoản đó. Tải lại hoặc đóng tab sẽ xóa bộ nhớ này. Khi đổi mật khẩu, chỉ mục cũ của tài khoản vừa đổi bị xóa khỏi bộ nhớ.
