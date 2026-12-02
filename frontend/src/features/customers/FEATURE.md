@@ -63,3 +63,15 @@ Xem `docs/audit-progress-20261119.md` để biết thay đổi và giới hạn 
 
 
 Trong chi tiết hóa đơn, app hiện nguồn phiếu, ngày và các lần đã trả. Nút Sửa cạnh ngày thanh toán có nền cam, dùng DD/MM/YYYY và không yêu cầu lý do. Bản in công nợ dùng ngày thanh toán đã lưu sau sửa.
+
+Trong chi tiết khách, **Chốt công nợ theo khoảng ngày** lọc phiếu bán ngoài đã xác nhận còn nợ theo ngày giao qua nhiều tháng. Tích phiếu để cộng kg, tiền hàng, đã trả và còn nợ, xem các lần đã trả theo ngày thực nhận, và mở form thu hết các phiếu đã chọn nếu có quyền ghi sổ.
+
+Bảng chi tiết phiếu bán của khách hàng ẩn cột Loại nhôm.
+
+Số điện thoại hiển thị trong chi tiết khách hàng. Danh sách khách mua ẩn cột SĐT.
+
+Chi tiết khách mặc định xem cả kỳ đang chọn. Bộ chọn Tháng đang chọn lọc theo tháng ở Tổng quan. Việc xem gồm cả các tháng đã khóa. Khi thu nợ, khoản thu ghi theo ngày thực nhận và gắn với hóa đơn gốc.
+
+Chi tiết khách ẩn dòng khối lượng theo loại khi chỉ có Nhôm chung, vì số này đã hiện trong tổng đã giao.
+
+Thẻ khối lượng đã giao trên danh sách khách mua ẩn dòng Nhôm chung khi đây là loại duy nhất.

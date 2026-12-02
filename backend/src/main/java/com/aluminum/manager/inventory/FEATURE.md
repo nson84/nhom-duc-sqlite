@@ -78,3 +78,9 @@ Danh mục nhà cung cấp theo shop cho phép gắn nhà cung cấp đã lưu t
 Hồ sơ nhà cung cấp cho sửa tên, điện thoại, ghi chú trong cùng cửa hàng và giữ liên kết theo ID. Chi tiết phiếu của nhà cung cấp trả khối lượng cơ sở theo kg.
 
 Dòng phiếu nhập có pricingBasis LINE lấy số tiền hàng từ giá trị yêu cầu, lưu thành tiền chính xác và tính đơn giá theo kg riêng. Cước không tham gia phép tính.
+
+API nhập bán theo tháng lưu tất cả dòng trong một giao dịch. Các phiếu cùng khách, cùng tháng và dùng ngày giao riêng. Phân phối xác nhận cả đợt, Xưởng lưu ở trạng thái nháp.
+
+Phiếu bán ngoài Xưởng dùng đơn vị giá KG có thể nhập đơn giá riêng từng dòng. Thành tiền tính theo kg của dòng nhân đơn giá đã nhập.
+
+Xác nhận nhiều phiếu bán nháp dùng quy tắc xác nhận từng phiếu trong cùng một giao dịch. Nếu một phiếu không hợp lệ, cả đợt không được ghi.

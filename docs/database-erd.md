@@ -72,3 +72,5 @@ V54 thêm stock_documents.freight_amount mặc định 0 và chỉ mục bảo �
 V55 thêm suppliers theo shop với khóa duy nhất trên tên chuẩn hóa và stock_documents.supplier_id để liên kết phiếu nhập. Phần tên đã ghi trên chứng từ được giữ để đối chiếu.
 
 V56 thêm financial_transactions.paper_source mặc định 0. Phiếu tổng tháng cũ vẫn được nhận diện bằng monthly_summary.
+
+SQLite V57 thêm `factory_raw_counts.unit_price_per_kg` cho giá tồn nhập tay của Xưởng. Đơn giá chốt tháng được lưu trong JSON bản chốt.

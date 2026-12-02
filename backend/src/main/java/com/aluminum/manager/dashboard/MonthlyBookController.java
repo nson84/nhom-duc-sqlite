@@ -44,7 +44,11 @@ public class MonthlyBookController {
     }
 
     public record Count(long categoryId, String category, @NotNull @DecimalMin("0") BigDecimal rawKg,
-                        @DecimalMin("0") BigDecimal scrapKg, @DecimalMin("0") BigDecimal scrapValue, BigDecimal rawValue) {}
+                        @DecimalMin("0") BigDecimal scrapKg, @DecimalMin("0") BigDecimal scrapValue, BigDecimal rawValue, @DecimalMin("0") BigDecimal unitPricePerKg) {
+        public Count(long categoryId, String category, BigDecimal rawKg, BigDecimal scrapKg, BigDecimal scrapValue, BigDecimal rawValue) {
+            this(categoryId, category, rawKg, scrapKg, scrapValue, rawValue, null);
+        }
+    }
     public record Snapshot(int year, String month, LocalDate from, LocalDate to, List<Count> counts,
                            BigDecimal sales, BigDecimal purchases, BigDecimal expenses, boolean closed, BigDecimal openingValue, BigDecimal endingValue,
                            BigDecimal internalOut, BigDecimal profit, List<CategoryFlow> categoryFlows,
@@ -279,7 +283,8 @@ public class MonthlyBookController {
                 }
             }
             return new Count(category.categoryId(), category.category(), count.rawKg(), scrap, count.scrapValue() == null ? BigDecimal.ZERO : count.scrapValue(),
-                    valuation.rawValue(count.categoryId(), count.rawKg(), current.to()));
+                    count.unitPricePerKg() != null ? count.rawKg().multiply(count.unitPricePerKg())
+                            : valuation.rawValue(count.categoryId(), count.rawKg(), current.to()), count.unitPricePerKg());
         }).toList();
         boolean unvaluedScrap = input.counts().stream().anyMatch(count -> count.scrapKg() != null && count.scrapKg().signum() > 0
                 && (count.scrapValue() == null || count.scrapValue().signum() == 0));

@@ -15,14 +15,14 @@ import {
   StopOutlined,
   UserAddOutlined,
 } from "@ant-design/icons";
-import { Alert, AutoComplete, Button, Card, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Segmented, Select, Space, Statistic, Tag, Typography, message } from "antd";
+import { Alert, AutoComplete, Button, Card, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Segmented, Select, Space, Statistic, Tag, Typography, message, notification } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useBlocker, useSearchParams } from "react-router-dom";
 import { AppActionButton, appButtonStyle } from "../../components/AppButtons";
 import { PagedTable, ResponsiveTable as Table } from "../../components/PagedTable";
 import { LiveSearch } from "../../components/LiveSearch";
-import { toApiError } from "../../services/error-handler";
+import { ApiError, toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
 import {
   bindDraftUnloadGuard,
@@ -64,6 +64,7 @@ import { getMonthStatus, getSummary, getYearPeriod, type MonthStatus, type YearP
 import { CustomerFormModal } from "../customers/CustomersPage";
 import { CustomerSuggestSearch } from "../customers/CustomerSuggestSearch";
 import { getCustomer, linkDocumentCustomer, listCustomers, type Customer } from "../customers/customers-api";
+import { ProductModal } from "../products/ProductsPage";
 import { listCategories, listProducts, type Category, type Product } from "../products/products-api";
 import { buildSaleInvoiceHtml, formatStockItemPrice, printStockDocument, stockItemLabel } from "./document-print";
 import { listBankAccounts, type BankAccount } from "../settings/bank-accounts-api";
@@ -71,6 +72,7 @@ import { getSettings, type ShopSettings } from "../settings/settings-api";
 import {
   addPayment,
   documentAction,
+  confirmSales,
   editConfirmedDocument,
   ensureCommonAluminum,
   getDocument,
@@ -78,6 +80,7 @@ import {
   restoreDocument,
   reverseDocument,
   saveDocument,
+  saveMonthlySales,
   trashDocument,
   type DocumentListFilter,
   type DocumentInput,
@@ -172,6 +175,11 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [listFilter, setListFilter] = useState<DocumentListFilter>("all");
+  const [selectedDraftIds, setSelectedDraftIds] = useState<number[]>([]);
+  const [confirmingDrafts, setConfirmingDrafts] = useState(false);
+  const canConfirmDrafts = kind === "SALE" && canWrite && listFilter === "draft" && monthStatus === "OPEN" && !workingPeriod?.closed;
+  const selectedDrafts = rows.filter(row => row.status === "DRAFT" && selectedDraftIds.includes(row.id));
+  useEffect(() => { setSelectedDraftIds([]); }, [shop, query, listFilter, workingPeriod]);
   const [editing, setEditing] = useState<StockDocument | "new" | null>(null);
   const salePeriodKey = `${draftKey}:${workingYear.year}:${workingPeriod?.periodFrom}`;
   const [lastCreatedSale, setLastCreatedSale] = useState<{ periodKey: string; date: string }>();
@@ -335,7 +343,45 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
         <Statistic title="Doanh nghiệp còn nợ nhà cung cấp từ phiếu nhập trong kỳ" value={formatMoney(supplierDebt ?? 0)} />
       </Card>}
       {kind === "PURCHASE" && workingPeriod?.started && <OpeningInventory year={workingYear.year} />}
+      {canConfirmDrafts && <Space wrap size={[12, 8]} style={{ display: "flex", marginBottom: 12, paddingBlock: 8, borderTop: "1px solid var(--color-border)" }}>
+        <Button disabled={loading || confirmingDrafts || !rows.length}
+          onClick={() => setSelectedDraftIds(rows.filter(row => row.status === "DRAFT").map(row => row.id))}>
+          Chọn tất cả
+        </Button>
+        <Button type="primary" loading={confirmingDrafts} disabled={loading || !selectedDrafts.length || selectedDrafts.length > 500}
+          onClick={() => {
+            const count = selectedDrafts.length;
+            const total = selectedDrafts.reduce((sum, row) => sum + Number(row.totalAmount), 0);
+            Modal.confirm({
+              title: "Xác nhận " + count + " phiếu bán?",
+              content: "Tổng tiền các phiếu đã chọn là " + formatMoney(total) + ".",
+              okText: "Xác nhận", cancelText: "Quay lại", autoFocusButton: "cancel",
+              onOk: async () => {
+                setConfirmingDrafts(true);
+                try {
+                  const confirmed = await confirmSales(selectedDrafts.map(row => row.id));
+                  setSelectedDraftIds([]);
+                  message.success("Đã xác nhận " + confirmed + " phiếu bán.");
+                  await load();
+                } catch (error) {
+                  message.error(toApiError(error).message);
+                  await load();
+                } finally {
+                  setConfirmingDrafts(false);
+                }
+              },
+            });
+          }}>Xác nhận phiếu đã chọn</Button>
+        <Typography.Text type="secondary">Đã chọn {selectedDrafts.length} phiếu</Typography.Text>
+        {selectedDrafts.length > 500 && <Typography.Text type="warning">Chọn tối đa 500 phiếu mỗi lần.</Typography.Text>}
+      </Space>}
       <PagedTable<DocumentSummary>
+        rowSelection={canConfirmDrafts ? {
+          selectedRowKeys: selectedDraftIds,
+          onChange: keys => setSelectedDraftIds(keys.map(Number)),
+          preserveSelectedRowKeys: true,
+          getCheckboxProps: row => ({ disabled: confirmingDrafts || row.status !== "DRAFT" }),
+        } : undefined}
         rowKey="id"
         loading={loading}
         dataSource={rows}
@@ -447,7 +493,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
             setParkedId(undefined);
             setEditing(null);
           }}
-          onSaved={(saved) => {
+          onSaved={(saved, monthlyBatch) => {
             if (kind === "SALE" && editing === "new" && saved.status === "CONFIRMED") {
               setLastCreatedSale({ periodKey: salePeriodKey, date: saved.documentDate });
             }
@@ -461,8 +507,16 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
             setParkedId(undefined);
             clearSessionDraft(draftKey);
             setEditing(null);
-            setViewing(saved.id);
-            void load();
+            if (monthlyBatch) {
+              const filter = saved.status === "DRAFT" ? "draft" : "all";
+              setViewing(null);
+              setListFilter(filter);
+              setQuery("");
+              if (listFilter === filter && !query) void load();
+            } else {
+              setViewing(saved.id);
+              void load();
+            }
           }}
         />
       ) : null}
@@ -484,6 +538,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   );
 }
 type EditorValues = {
+  entryMode?: "daily" | "monthly";
   freightAmount?: number;
   paperSource?: boolean;
   pricingBasis?: PricingBasis;
@@ -495,6 +550,8 @@ type EditorValues = {
   receivedBy?: string;
   items: {
     productId?: number;
+    deliveredOn?: string;
+    productName?: string;
     /** Loại nhôm của dòng — chọn sau sản phẩm; giá gợi ý lấy từ loại nhôm. */
     categoryId?: number;
     unitId?: number;
@@ -551,7 +608,7 @@ function EditorModal({
   recentSaleDate?: string;
   onPark: (draft: DocumentDraft, saved: boolean) => void;
   onClose: () => void;
-  onSaved: (document: StockDocument) => void;
+  onSaved: (document: StockDocument, monthlyBatch?: boolean) => void;
 }) {
   const shop = useShop();
   const sellByKg = shop === "MANUFACTURING" && kind === "SALE";
@@ -561,6 +618,8 @@ function EditorModal({
   const targetId = document?.id ?? "new";
   const [form] = Form.useForm<EditorValues>();
   const [products, setProducts] = useState<Product[]>([]);
+  const [newProductNames, setNewProductNames] = useState<string[]>([]);
+  const newProductName = newProductNames[0];
   const [categories, setCategories] = useState<Category[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerSuggesting, setCustomerSuggesting] = useState(false);
@@ -584,18 +643,22 @@ function EditorModal({
   const autoIssuerRef = useRef(document?.issuedBy === document?.counterpartyName ? document?.issuedBy ?? "" : "");
   const autoReceiverRef = useRef(document?.receivedBy === document?.counterpartyName ? document?.receivedBy ?? "" : "");
   const items = Form.useWatch("items", form) ?? [];
+  const monthly = Form.useWatch("entryMode", { form, preserve: true }) === "monthly" && !document && kind === "SALE";
   const internalTransfer = Form.useWatch("internal", form) === true;
   const [commonCode, setCommonCode] = useState<string>();
   const rawProduct = products.find((product) => product.productCode === commonCode);
   const rawCategory = categories.find((category) => category.name === "Nhôm chung" && category.active);
   const commonAluminum = !document || document.items.every((item) => item.categoryName === "Nhôm chung");
   const rawLines = commonAluminum && (kind === "PURCHASE" || isDistributionSale);
+  const saleProducts = products.filter(product => !commonAluminum || product.productCode !== commonCode);
+  const normalizeProductName = (name: string) => name.trim().normalize("NFC").toLocaleLowerCase();
   const manualSalePrice = kind === "SALE" && commonAluminum && !internalTransfer;
-  const pricingBasis = Form.useWatch("pricingBasis", form) ?? (sellByKg ? "LINE" : "TON");
+  const dailyProductPrice = sellByKg && !monthly && (!document || document.items[0]?.pricingBasis === "KG");
+  const storedPricingBasis = Form.useWatch("pricingBasis", { form, preserve: true }) ?? (!document && kind === "SALE" ? "KG" : sellByKg ? "LINE" : "TON");
+  const pricingBasis = dailyProductPrice ? "KG" : storedPricingBasis;
   const sharedPrice = Form.useWatch("sharedPrice", form);
-  const priceMode = pricingBasis === "LINE" ? "line" : "total";
+  const priceMode = dailyProductPrice || pricingBasis === "LINE" ? "line" : "total";
   const priceFactors = { LINE: 1, KG: 1, TA: 100, TON: 1000 } as const;
-  const paperSource = Form.useWatch("paperSource", form) === true;
   const periodStart = workingPeriod?.started ? dayjs(workingPeriod.periodFrom) : null;
   const periodEnd = workingPeriod?.started ? dayjs(workingPeriod.periodTo) : null;
   const today = dayjs();
@@ -640,7 +703,7 @@ function EditorModal({
     writeSessionDraft(draftKey, snapshotDraft());
   }, [draftKey, snapshotDraft]);
 
-  const saveDraftDocument = useCallback((values: EditorValues, confirm = false) => {
+  const buildDocumentInput = useCallback((values: EditorValues, requestKey = idempotencyKey) => {
     const internal = canMarkInternal && Boolean(values.internal);
     const input: DocumentInput = {
       documentType: kind,
@@ -656,21 +719,22 @@ function EditorModal({
       paymentMethod: document?.paymentMethod ?? undefined,
       notes: document?.notes ?? undefined,
       internal,
-      idempotencyKey: document ? undefined : idempotencyKey,
+      idempotencyKey: document ? undefined : requestKey,
       items: values.items.map((i) => {
         const weight = kind === "PURCHASE" ? "kg" : i.weightInputUnit ?? (rawLines ? "kg" : "tấn");
         const basis = kind === "PURCHASE"
           ? i.purchaseAmount != null ? "LINE" : "KG"
-          : commonAluminum && !internal ? values.pricingBasis ?? (sellByKg ? "LINE" : "TON") : undefined;
+          : commonAluminum && !internal ? (sellByKg && values.entryMode !== "monthly" && (!document || document.items[0]?.pricingBasis === "KG") ? "KG" : values.pricingBasis ?? (sellByKg ? "LINE" : "TON")) : undefined;
         const product = rawLines && kind === "SALE" ? rawProduct : products.find((candidate) => candidate.id === i.productId);
         const internalSaleFromKg = rawLines && kind === "SALE" && internal;
         const unit = product && unitFor(product, internalSaleFromKg ? "tấn" : weight);
         const selectedCategory = commonAluminum ? rawCategory?.id : i.categoryId;
         const unitId = kind === "PURCHASE" || commonAluminum ? unit?.id : i.unitId;
-        if (!product || !selectedCategory || !unitId) {
-          throw new Error("Thiếu danh mục Nhôm chung hoặc đơn vị khối lượng của sản phẩm.");
-        }
-        const enteredPrice = Number((kind === "SALE" && basis && basis !== "LINE" ? values.sharedPrice : i.unitPrice) ?? 0);
+        if (!product) throw new ApiError("Hãy chọn sản phẩm có trong danh mục cho từng dòng.");
+        if (!selectedCategory) throw new ApiError("Không tìm thấy loại nhôm của dòng hàng.");
+        if (!unitId) throw new ApiError(`Sản phẩm “${product.name}” chưa có đơn vị ${internalSaleFromKg ? "tấn" : weight}. Hãy mở sản phẩm trong danh mục và lưu lại đơn vị.`);
+        const pricePerProductKg = sellByKg && basis === "KG" && values.entryMode !== "monthly";
+        const enteredPrice = Number((kind === "SALE" && basis && basis !== "LINE" && !pricePerProductKg ? values.sharedPrice : i.unitPrice) ?? 0);
         const unitPrice = kind === "PURCHASE"
           ? i.purchaseAmount ?? enteredPrice
           : Math.round(enteredPrice) * (internalSaleFromKg ? KG_PER_TON : 1);
@@ -688,22 +752,41 @@ function EditorModal({
         };
       }),
     };
-    return document?.status === "CONFIRMED"
-      ? editConfirmedDocument(document.id, input)
-      : saveDocument(document?.id, input, confirm);
+    return input;
   }, [document, kind, canMarkInternal, idempotencyKey, rawProduct, rawCategory, products, rawLines, commonAluminum, sellByKg]);
 
-  const askToPark = useCallback((onLeave?: () => void, onContinue?: () => void) => Modal.confirm({
+  const saveDraftDocument = useCallback((values: EditorValues, confirm = false) => {
+    const input = buildDocumentInput(values);
+    return document?.status === "CONFIRMED" ? editConfirmedDocument(document.id, input) : saveDocument(document?.id, input, confirm);
+  }, [document, buildDocumentInput]);
+
+  const askToPark = useCallback((onLeave?: () => void, onContinue?: () => void) => {
+    let parking = false;
+    const prompt = Modal.confirm({
     title: "Bạn muốn tiếp tục hoàn thành phiếu?",
-    content: "Phiếu sẽ nằm trong danh sách Nháp. Phiếu còn thiếu thông tin được giữ trên thiết bị này để bạn nhập tiếp.",
+    content: "Bạn có thể lưu nháp để nhập tiếp sau hoặc bỏ phần vừa nhập.",
+    width: 540,
+    footer: (_, { OkBtn, CancelBtn }) => <Space wrap>
+      <Button danger onClick={() => {
+        if (parking) return;
+        dirty.current = false;
+        prompt.destroy();
+        onClose();
+        onLeave?.();
+      }}>Thoát không lưu</Button>
+      <CancelBtn /><OkBtn />
+    </Space>,
     okText: "Lưu nháp và rời",
     cancelText: "Tiếp tục nhập",
     onOk: async () => {
+      parking = true;
       let saved = false;
       try {
         const values = await form.validateFields({ validateOnly: true });
-        await saveDraftDocument(values);
-        saved = true;
+        if (values.entryMode !== "monthly") {
+          await saveDraftDocument(values);
+          saved = true;
+        }
       } catch {
         // A partially completed form must remain recoverable even if the API cannot save it yet.
       }
@@ -718,7 +801,9 @@ function EditorModal({
       }
     },
     onCancel: () => onContinue?.(),
-  }), [form, onPark, saveDraftDocument, snapshotDraft]);
+    });
+    return prompt;
+  }, [form, onClose, onPark, saveDraftDocument, snapshotDraft]);
 
   useEffect(() => {
     if (blocker.state !== "blocked") return;
@@ -743,6 +828,7 @@ function EditorModal({
     autoIssuerRef.current = draft.values.issuedBy === draft.values.counterpartyName ? draft.values.issuedBy ?? "" : "";
     form.setFieldsValue({
       ...draft.values,
+      pricingBasis: sellByKg && !document && draft.values.entryMode !== "monthly" ? "KG" : draft.values.pricingBasis,
       items: kind === "SALE" ? draft.values.items.map((line) =>
         line.billingUnit === "m2"
           ? {
@@ -754,7 +840,9 @@ function EditorModal({
               heightM: undefined,
               stockQuantityKg: undefined,
             }
-          : line,
+          : sellByKg && !document && draft.values.entryMode !== "monthly" && draft.values.pricingBasis && draft.values.pricingBasis !== "LINE" && draft.values.sharedPrice != null
+            ? { ...line, unitPrice: Math.round(draft.values.sharedPrice / priceFactors[draft.values.pricingBasis]) }
+            : line,
       ) : draft.values.items.map((line) => ({
         ...line,
         quantityDocument: line.quantityDocument == null ? undefined : line.quantityDocument * weightFactor(line.weightInputUnit ?? "kg"),
@@ -1034,6 +1122,7 @@ function EditorModal({
   const lineKg = (item: EditorValues["items"][number]) =>
     Number(item?.quantityDocument ?? 0) * weightFactor(weightOf(item));
   const saleLineTotal = (item: EditorValues["items"][number]) => {
+    if (monthly || dailyProductPrice) return lineKg(item) * Math.round(Number(item?.unitPrice ?? 0));
     if (!manualSalePrice) return purchaseLineTotal(item);
     if (pricingBasis === "LINE") return Number(item?.unitPrice ?? 0);
     return lineKg(item) / priceFactors[pricingBasis] * (sharedPrice ?? 0);
@@ -1045,7 +1134,7 @@ function EditorModal({
   return (
     <>
     <Modal
-      open={!offerSaveSupplier && !offerSaveCustomer && !saveCustomerForm}
+      open={!offerSaveSupplier && !offerSaveCustomer && !saveCustomerForm && !newProductName}
       width={1120}
       title={
         kind === "PURCHASE"
@@ -1096,8 +1185,14 @@ function EditorModal({
         className="document-editor-form"
         validateTrigger={[...documentFieldValidateTrigger]}
         onFinishFailed={({ errorFields }) => {
-          const dateError = errorFields.find((field) => field.name[0] === "documentDate");
-          if (dateError) message.warning(dateError.errors[0]);
+          const firstError = errorFields[0];
+          if (!firstError) return;
+          const [section, index, field] = firstError.name;
+          const line = section === "items" && typeof index === "number" ? `Dòng ${index + 1}: ` : "";
+          notification.warning({ title: "Kiểm tra thông tin phiếu", description: line + (firstError.errors[0] ?? "Kiểm tra trường đang được đánh dấu.") });
+          form.scrollToField(section === "items" && field === "unitId" && !rawLines
+            ? ["items", index, "productName"]
+            : firstError.name, { block: "center", focus: true });
         }}
         initialValues={
           document
@@ -1182,7 +1277,7 @@ function EditorModal({
             : {
                 documentDate: defaultDocumentDate,
                 internal: false,
-                pricingBasis: sellByKg ? "LINE" : "TON",
+                pricingBasis: kind === "SALE" ? "KG" : undefined,
                 items: [
                   {
                     quantityDocument: 1,
@@ -1194,6 +1289,16 @@ function EditorModal({
               }
         }
         onValuesChange={(changed: Partial<EditorValues>) => {
+          if (changed.entryMode === "daily" && sellByKg) {
+            form.setFieldValue("pricingBasis", "KG");
+          }
+          if (changed.entryMode === "monthly") {
+            const lines: EditorValues["items"] = form.getFieldValue("items") ?? [];
+            form.setFieldValue("items", lines.map(line => ({ ...line,
+              quantityDocument: line.quantityDocument == null ? undefined : lineKg(line),
+              weightInputUnit: "kg", unitPrice: sellByKg ? line.unitPrice : undefined,
+            })));
+          }
           if (kind === "PURCHASE" && !form.getFieldValue("internal") && typeof changed.counterpartyName === "string") {
             const current = String(form.getFieldValue("issuedBy") ?? "").trim();
             if (!current || current === autoIssuerRef.current) {
@@ -1206,8 +1311,44 @@ function EditorModal({
           persistDraft();
         }}
         onFinish={async (values) => {
+          if (monthly && !values.customerId) {
+            notification.warning({ title: "Chưa chọn khách hàng", description: "Chọn khách hàng có trong danh mục để lưu phiếu theo tháng." });
+            form.scrollToField("counterpartyName", { block: "center", focus: true });
+            return;
+          }
+          if (kind === "SALE" && !rawLines) {
+            const lines: EditorValues["items"] = form.getFieldValue("items") ?? [];
+            const names = new Map<string, string>();
+            for (const line of lines) {
+              const name = line.productName?.trim();
+              if (!line.productId && name) names.set(normalizeProductName(name), name);
+            }
+            const missing = [...names.values()];
+            if (missing.length) {
+              Modal.confirm({
+                title: "Thêm sản phẩm chưa có trong danh mục?",
+                content: <ul style={{ maxHeight: 220, overflow: "auto", paddingInlineStart: 20 }}>
+                  {missing.map(name => <li key={name}>{name}</li>)}
+                </ul>,
+                okText: "Thêm sản phẩm",
+                cancelText: "Quay lại",
+                onOk: () => setNewProductNames(missing),
+              });
+              return;
+            }
+          }
           setSaving(true);
           try {
+            if (monthly) {
+              const documents = values.items.map((item, index) => buildDocumentInput({
+                ...values, internal: false, documentDate: dayjs(item.deliveredOn), pricingBasis: "KG",
+                sharedPrice: item.unitPrice, items: [{ ...item, weightInputUnit: "kg", quantityDocument: lineKg(item) }],
+              }, idempotencyKey + "-" + index));
+              const saved = await saveMonthlySales(documents);
+              message.success("Đã lưu " + saved.length + " phiếu bán theo ngày giao");
+              onSaved(saved[saved.length - 1], true);
+              return;
+            }
             const saved = await saveDraftDocument(values, isDistributionSale || (kind === "PURCHASE" && Boolean(values.internal)));
             message.success(document?.status === "CONFIRMED" ? "Đã sửa phiếu" : kind === "PURCHASE" ? "Đã tạo phiếu nhập" : "Đã lưu phiếu");
             if (
@@ -1233,21 +1374,24 @@ function EditorModal({
         <Form.Item name="customerId" hidden>
           <InputNumber />
         </Form.Item>
+        {kind === "SALE" && !document && !internalTransfer && <Form.Item name="entryMode" label="Cách nhập" initialValue="daily">
+          <Segmented options={[{ value: "daily", label: "Theo ngày" }, { value: "monthly", label: "Nhập cả tháng" }]} />
+        </Form.Item>}
         <Space className="doc-form-meta-row" align="start" wrap size={[16, 32]}>
           <Form.Item name="paperSource" label="Nguồn phiếu" initialValue={false}>
             <Select style={{ width: 136 }}
               options={[{ value: false, label: "Ghi từ app" }, { value: true, label: "Ghi từ sổ" }]} />
           </Form.Item>
-          <Form.Item name="documentDate" label="Ngày phiếu" rules={[{ required: true, message: "Chọn ngày" }, {
+          <Form.Item name="documentDate" label={monthly ? "Tháng giao hàng" : "Ngày phiếu"} rules={[{ required: true, message: "Chọn ngày" }, {
             validator: (_, value: Dayjs | null) => {
               if (!value || !periodStart) return Promise.resolve();
-              if (value.isBefore(periodStart, "day")) return Promise.reject(new Error(`Ngày phiếu không được trước ${periodStart.format("DD/MM/YYYY")}`));
-              if (periodEnd && value.isAfter(periodEnd, "day")) return Promise.reject(new Error(`Ngày phiếu không được sau ${periodEnd.format("DD/MM/YYYY")}`));
+              if (value.isBefore(periodStart, monthly ? "month" : "day")) return Promise.reject(new Error(`Ngày phiếu không được trước ${periodStart.format("DD/MM/YYYY")}`));
+              if (periodEnd && value.isAfter(periodEnd, monthly ? "month" : "day")) return Promise.reject(new Error(`Ngày phiếu không được sau ${periodEnd.format("DD/MM/YYYY")}`));
               if (workingPeriod?.closed) return Promise.reject(new Error("Năm đã chốt, không thể sửa phiếu"));
               return Promise.resolve();
             },
           }]}>
-            <DatePicker format="DD/MM/YYYY"
+            <DatePicker picker={monthly ? "month" : "date"} format={monthly ? "MM/YYYY" : "DD/MM/YYYY"}
               minDate={periodStart ?? undefined} maxDate={periodEnd ?? undefined} />
           </Form.Item>
           {internalTransfer ? (
@@ -1323,7 +1467,7 @@ function EditorModal({
               <Select style={{ width: 200 }} options={staffOptions} placeholder={staffPlaceholder} />
             ) : <Input style={{ width: 200 }} maxLength={50} />}
           </Form.Item>
-          {canMarkInternal ? (
+          {canMarkInternal && !monthly ? (
             <Form.Item name="internal" valuePropName="checked" label=" ">
               <Checkbox>
                 {kind === "PURCHASE" ? "Nhập nội bộ từ Phân phối" : "Giao dịch nội bộ"}
@@ -1332,13 +1476,6 @@ function EditorModal({
           ) : null}
         </Space>
         {manualSalePrice && priceMode === "line" && <Form.Item name="pricingBasis" hidden><Input /></Form.Item>}
-        {manualSalePrice && sellByKg && (
-          <Segmented
-            value={priceMode}
-            options={[{ value: "line", label: "Tính theo từng sản phẩm" }, { value: "total", label: "Tính tổng khối lượng" }]}
-            onChange={(mode) => { form.setFieldValue("pricingBasis", mode === "line" ? "LINE" : "TON"); persistDraft(); }}
-          />
-        )}
         <Form.List name="items">
           {(fields, { add, remove }) => (
             <div className="purchase-lines">
@@ -1476,24 +1613,48 @@ function EditorModal({
                 }
 
                 return (
-                  <div key={field.key} className="sale-line-card">
+                  <div key={field.key} className={["sale-line-card", sellByKg && manualSalePrice && (monthly || priceMode === "line") && "sale-line-card-compact", sellByKg && monthly && "sale-line-card-monthly"].filter(Boolean).join(" ")}>
+                     {monthly && <Form.Item name={[field.name, "deliveredOn"]} label="Ngày giao" dependencies={["documentDate"]}
+                      getValueProps={(value?: string) => ({ value: value ? dayjs(value) : null })}
+                      normalize={(value: Dayjs | null) => value?.format("YYYY-MM-DD")}
+                      rules={[{ required: true, message: "Chọn ngày giao" }, { validator: (_, value?: string) => {
+                        if (!value) return Promise.resolve();
+                        const day = dayjs(value);
+                        if (!day.isSame(form.getFieldValue("documentDate"), "month") ||
+                            periodStart && day.isBefore(periodStart, "day") || periodEnd && day.isAfter(periodEnd, "day")) {
+                          return Promise.reject(new Error("Chọn ngày trong tháng giao hàng và kỳ đang mở"));
+                        }
+                        return Promise.resolve();
+                      } }]}>
+                      <DatePicker format="DD/MM/YYYY" minDate={periodStart ?? undefined} maxDate={periodEnd ?? undefined} />
+                    </Form.Item>}
                     {rawLines ? <strong>Cục nhôm {field.name + 1}</strong> : <>
                     <div className="sale-line-fields">
+                      <Form.Item name={[field.name, "productId"]} hidden><InputNumber /></Form.Item>
                       <Form.Item
-                        name={[field.name, "productId"]}
+                        name={[field.name, "productName"]}
                         label="Sản phẩm"
-                        validateFirst
-                        rules={[{ required: true, message: "Chọn sản phẩm" }]}
+                        required
+                        rules={[{ validator: (_, name?: string) => name?.trim() || form.getFieldValue(["items", field.name, "productId"])
+                          ? Promise.resolve() : Promise.reject(new Error("Chọn hoặc nhập tên sản phẩm.")) }]}
+                        getValueProps={(name?: string) => ({
+                          value: name ?? productMap.get(form.getFieldValue(["items", field.name, "productId"]))?.name ?? "",
+                        })}
                       >
-                        <Select
-                          showSearch
-                          placeholder="Chọn sản phẩm"
-                          optionFilterProp="label"
-                          onChange={(value) => onProductChange(field.name, value)}
-                          options={products.filter((p) => !commonAluminum || p.productCode !== commonCode).map((p) => ({
-                            value: p.id,
-                            label: p.name,
-                          }))}
+                        <AutoComplete
+                          aria-label="Sản phẩm"
+                          placeholder="Chọn hoặc nhập tên sản phẩm"
+                          options={saleProducts.map(product => ({ value: product.name }))}
+                          filterOption={(input, option) => normalizeProductName(option?.value ?? "").includes(normalizeProductName(input))}
+                          onChange={(name: string) => {
+                            const product = saleProducts.find(entry => normalizeProductName(entry.name) === normalizeProductName(name));
+                            const list: EditorValues["items"] = [...form.getFieldValue("items")];
+                            list[field.name] = { ...list[field.name], productName: name, productId: product?.id, unitId: undefined };
+                            form.setFieldValue("items", product
+                              ? applySaleBilling(list, field.name, product, categoryMap.get(list[field.name].categoryId ?? 0))
+                              : list);
+                            persistDraft();
+                          }}
                         />
                       </Form.Item>
                       {!commonAluminum && <Form.Item
@@ -1517,17 +1678,22 @@ function EditorModal({
                         <Form.Item
                           name={[field.name, "quantityDocument"]}
                           label={sellByKg ? "Khối lượng" : rawLines ? "Khối lượng (kg)" : "Khối lượng (tấn)"}
-                          extra={sellByKg ? "Khối lượng nhôm trong thành phẩm đã giao; không gồm kính và phụ kiện." : undefined}
                           validateFirst
                           rules={positiveDecimalRules}
                         >
-                          <InputNumber
+                          <InputNumber<number>
                             {...qtyInputNumberProps}
+                            formatter={(value, info) => info.userTyping
+                              ? info.input
+                              : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
+                            parser={parsePurchaseWeightInput}
                             style={{ width: "100%" }}
                             onBlur={() => onQuantityBlur(field.name)}
                           />
                         </Form.Item>
-                        {sellByKg ? (
+                        {sellByKg ? ((monthly || !document && !internalTransfer && (current?.weightInputUnit ?? "kg") === "kg") ? (
+                          <Form.Item label="Đơn vị"><Input value="kg" readOnly style={{ width: 88 }} /></Form.Item>
+                        ) : (
                           <Form.Item label="Đơn vị">
                             <Select
                               aria-label="Đơn vị khối lượng"
@@ -1541,9 +1707,13 @@ function EditorModal({
                               style={{ width: 88 }}
                             />
                           </Form.Item>
-                        ) : null}
-                        {manualSalePrice ? priceMode === "line" && (
-                          <Form.Item name={[field.name, "unitPrice"]} label="Giá trọn sản phẩm" rules={[{ required: true, message: "Nhập giá trọn sản phẩm" }, { type: "number", min: 0 }]}>
+                        )) : null}
+                        {monthly ? (
+                          <Form.Item name={[field.name, "unitPrice"]} label="Đơn giá (đ/kg)" rules={[{ required: true, message: "Nhập đơn giá" }, { type: "number", min: 1 }]}>
+                            <InputNumber {...vndInputNumberProps} style={{ width: "100%" }} />
+                          </Form.Item>
+                        ) : manualSalePrice ? priceMode === "line" && (
+                          <Form.Item name={[field.name, "unitPrice"]} label={dailyProductPrice ? "Giá bán (đ/kg)" : "Giá bán trọn dòng"} rules={[{ required: true, message: "Nhập giá bán" }, { type: "number", min: 0 }]}>
                             <InputNumber {...vndInputNumberProps} style={{ width: "100%" }} />
                           </Form.Item>
                         ) : (
@@ -1568,23 +1738,9 @@ function EditorModal({
                         )}
                     </div>
 
-                    {paperSource && !internalTransfer && (() => {
-                      const unit = sellByKg ? current?.weightInputUnit ?? "kg" : "tấn";
-                      const factor = unit === "tấn" ? KG_PER_TON : unit === "tạ" ? 100 : 1;
-                      return <Form.Item name={[field.name, "enteredCostPerKg"]} label={`Giá vốn (đ/${unit})`}
-                        getValueProps={(cost: number | null | undefined) => ({
-                          value: cost == null ? null : Number((cost * factor).toFixed(6)),
-                        })}
-                        normalize={(value: number | null) => value == null ? null : Number((value / factor).toFixed(6))}>
-                        <InputNumber min={factor / 1000000} max={999999999999.999999 * factor}
-                          precision={6} formatter={(value) => {
-                            if (value == null) return "";
-                            const [whole, fraction] = String(value).split(".");
-                            const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-                            return fraction === undefined ? grouped : `${grouped}.${fraction}`;
-                          }} style={{ width: "100%" }} />
-                      </Form.Item>;
-                    })()}
+                    <Form.Item name={[field.name, "enteredCostPerKg"]} hidden>
+                      <InputNumber />
+                    </Form.Item>
                     <div className="sale-line-footer">
                       {fields.length > 1 && <AppActionButton
                         tone="delete"
@@ -1604,7 +1760,7 @@ function EditorModal({
                     <Form.Item name={[field.name, "priceInputUnit"]} hidden initialValue={sellByKg || rawLines ? "kg" : "tấn"}>
                       <Input />
                     </Form.Item>
-                    <Form.Item name={[field.name, "unitId"]} hidden rules={[{ required: !rawLines, message: "Chọn đơn vị" }]}>
+                    <Form.Item name={[field.name, "unitId"]} hidden rules={[{ required: !commonAluminum && !rawLines, message: "Sản phẩm chưa có đơn vị phù hợp" }]}>
                       <InputNumber />
                     </Form.Item>
                   </div>
@@ -1627,13 +1783,13 @@ function EditorModal({
             </div>
           )}
         </Form.List>
-        {manualSalePrice && priceMode === "total" && (
+        {manualSalePrice && priceMode === "total" && !monthly && (
           <Space align="start" wrap>
             <Form.Item name="sharedPrice" label="Đơn giá chung" rules={[{ required: true, message: "Nhập đơn giá" }, { type: "number", min: 0 }]}>
               <InputNumber {...vndInputNumberProps} />
             </Form.Item>
             <Form.Item name="pricingBasis" label="Đơn vị giá">
-              <Select options={[{ value: "KG", label: "đ/kg" }, { value: "TA", label: "đ/tạ" }, { value: "TON", label: "đ/tấn" }]} />
+              <Select options={document || pricingBasis !== "KG" ? [{ value: "KG", label: "đ/kg" }, { value: "TA", label: "đ/tạ" }, { value: "TON", label: "đ/tấn" }] : [{ value: "KG", label: "đ/kg" }]} />
             </Form.Item>
           </Space>
         )}
@@ -1650,6 +1806,21 @@ function EditorModal({
         </div>
       </Form>
     </Modal>
+      {newProductName && <ProductModal key={newProductName} product={null} products={products} initialName={newProductName}
+        onClose={() => setNewProductNames([])}
+        onSaved={product => {
+          setProducts(current => [...current, product]);
+          const lines: EditorValues["items"] = [...form.getFieldValue("items")];
+          lines.forEach((line, index) => {
+            if (!line.productId && normalizeProductName(line.productName ?? "") === normalizeProductName(newProductName)) {
+              applySaleBilling(lines, index, product, categoryMap.get(line.categoryId ?? 0));
+              lines[index].productName = product.name;
+            }
+          });
+          form.setFieldValue("items", lines);
+          persistDraft();
+          setNewProductNames(current => current.slice(1));
+        }} />}
       {offerSaveSupplier && <SupplierForm name={offerSaveSupplier.counterpartyName ?? undefined}
         documentId={offerSaveSupplier.id}
         onCancel={() => onSaved(offerSaveSupplier)} onSaved={() => onSaved(offerSaveSupplier)} />}
@@ -1943,7 +2114,6 @@ export function StockDocumentDetailModal({
         dataSource={doc.items}
         columns={[
           { title: "Sản phẩm", dataIndex: "productName", align: "center", render: (_: string, item: StockDocument["items"][number], index: number) => stockItemLabel(doc, item, index) },
-          { title: "Loại nhôm", dataIndex: "categoryName", hidden: kind === "PURCHASE", align: "center", render: (v: string | null) => v || "—" },
           {
             title: "Đơn vị",
             align: "center",

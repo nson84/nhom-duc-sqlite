@@ -10,10 +10,10 @@ Quyền sửa kiểm kê dựa vào ngày bắt đầu kỳ và trạng thái ch
 
 Bảng đối chiếu dùng tồn đầu kỳ từ bản chốt liền trước, kể cả với bản chốt cũ chỉ có số dư. Cột còn trong kho hiển thị số cân đã nhập.
 
-Màn hình chỉ xem và kiểm kê kỳ đang chọn ở Tổng quan. Tiêu đề hiển thị tên và ngày của kỳ. Liên kết từ Chốt kỳ đưa đến vị trí kiểm kê. Bảng kiểm kê không hiện số liệu kỳ cũ trong lúc chuyển kỳ.
+Màn hình chỉ xem và kiểm kê kỳ đang chọn ở Tổng quan. Tiêu đề hiển thị tên và ngày của kỳ. Nút Chốt kỳ mở trang riêng `/quyet-toan-xuong/chot-ky`. Trang Quyết toán Xưởng hiển thị báo cáo và các nút chốt. Bảng kiểm kê không hiện số liệu kỳ cũ trong lúc chuyển kỳ.
 
 - Xưởng thao tác; Admin không truy cập. Tổng hợp nhôm nhập, kg nhôm thành phẩm đã bán, kg phế liệu đã bán nhiều lần trong năm
-- Form bán phế liệu chỉ nhập ngày, khối lượng, đơn vị và đơn giá theo đơn vị đã chọn. Người bán lấy từ tài khoản đang đăng nhập. Có thể ghi thu một phần hoặc đủ sau khi lưu phiếu.
+- Form bán phế liệu hiển thị ngày bán, khối lượng kg, giá bán đ/kg và thành tiền tự tính trên cùng hàng khi đủ chiều rộng. Người bán lấy từ tài khoản đang đăng nhập. Có thể ghi thu một phần hoặc đủ sau khi lưu phiếu.
 - Bảng phế liệu chỉ hiện ngày, người bán, khối lượng, đơn giá và thành tiền. Bấm dòng để xem chi tiết và thao tác.
 - Ô kg thành phẩm đã giao trong danh sách phiếu bán hiển thị thêm số kg theo từng loại nhôm trong kỳ và bộ lọc loại đang chọn.
 - Mục kiểm kê tách **Tồn đầu kỳ** theo từng loại khỏi **Nhập trong kỳ** và **Giao trong kỳ**. Giới hạn số cân từng loại dựa trên tồn đầu kỳ cộng nhập trừ giao. Với tổng kiểm kê, trừ thêm phế liệu đã bán. Ô hao hụt chờ đến khi đã nhập số cân của các loại.
@@ -46,3 +46,15 @@ GET /api/v1/dashboard/opening-inventory?year=...&month=... trả nguyên liệu 
 
 V42 thêm year_end_inventory_categories, lưu kg và tên từng loại nguyên liệu trong cùng transaction chốt năm. Bản chốt cũ chỉ dùng chi tiết/historical movements khi tổng khớp; thiếu dữ liệu phải hiện thông báo cần đối chiếu, không tự chia tổng kg hoặc coi thiếu dữ liệu là 0. Không tự chạy migration vào database thật để test.
 - Nếu nhập nhầm, dùng **Mở lại kiểm kê** ở kỳ Xưởng đã chốt, sửa số đã lưu rồi chốt lại. Hệ thống từ chối nếu đã có bản chốt phụ thuộc.
+
+Quyết toán Xưởng có hai nút Chốt tháng và Chốt kỳ. Với nhôm tồn còn lại, nhập giá đ/kg và số cân thực tế để tính giá trị tồn. Khi còn 0 kg có thể bỏ trống giá. Phế liệu nhập số cân và giá trị riêng.
+
+Trang Chốt kỳ hiển thị mốc kỳ, form kiểm kê, các nút lưu và xác nhận, cùng liên kết về Quyết toán Xưởng.
+
+Khối lượng thành phẩm đã giao và tiền bán trên phiếu hiển thị trong hai thẻ có viền riêng.
+
+Trên trang Chốt kỳ, khối lượng phế liệu, giá trị và ghi chú kiểm kê nằm cùng hàng khi đủ chiều rộng.
+
+Thông tin kỳ làm việc, đầu kỳ và ngày chốt trên trang Chốt kỳ được nhóm trong một khung viền.
+
+Màn Chốt tháng có liên kết Về Quyết toán Xưởng ở đầu trang, giống trang Chốt kỳ.

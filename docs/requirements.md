@@ -135,3 +135,9 @@ Xưởng được tạo ngày lễ tương lai trong kỳ đang làm việc trư
 Số liệu Phân phối theo tháng lấy giao của tháng và kỳ. Tồn kiểm kê tháng và giá trị tồn báo cáo đều theo ngày cuối khoảng xem. Báo cáo cả kỳ đang mở đến hiện tại, còn quyết toán có thể dùng mốc kiểm kê được ghi riêng.
 
 Danh mục nhà cung cấp dùng riêng cho từng cửa hàng. Công nợ tính theo từng phiếu nhập ngoài đã xác nhận, lấy tiền hàng trừ khoản trả đã ghi. Cước đã trả hiển thị riêng và không cộng vào công nợ.
+
+Sổ công nợ khách hỗ trợ chọn khoảng ngày giao qua nhiều tháng và đối chiếu các phiếu bán ngoài còn nợ. Các khoản đã trả của phiếu được chọn hiển thị theo ngày thực nhận.
+
+Nhập cả tháng trên phiếu bán cho ghi ngày giao và giá theo kg riêng từng dòng. Sổ khách tính các phiếu từ ngày giao thực tế.
+
+Định giá nhôm tồn ở Xưởng theo số cân thực tế và đơn giá đ/kg nhập tay khi chốt tháng hoặc chốt kỳ. Phế liệu có số cân và giá trị riêng.

@@ -363,7 +363,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
               {period.started && <><DatePicker aria-label="Ngày kết thúc dự kiến" placeholder="Ngày kết thúc dự kiến" allowClear={false} value={endDate} format="DD/MM/YYYY" disabled={startChanged} onChange={value => { if (value) setEndDate(value); }} />
               <AppActionButton tone="edit" icon={<SaveOutlined />} disabled={!period.started || startChanged || !endChanged} loading={savingPeriod}
                 onClick={() => confirmDateChange("end")}>Lưu ngày dự kiến</AppActionButton></>}</>}
-            {!annualOnly ? <Link to="/chot-nam">Mở Chốt kỳ</Link> : periodicFactory ? <Link to="/quyet-toan-xuong#kiem-ke-cuoi-nam">
+            {!annualOnly ? <Link to={periodicFactory ? "/quyet-toan-xuong/chot-ky" : "/chot-nam"}>Mở Chốt kỳ</Link> : periodicFactory ? <Link to="/quyet-toan-xuong/chot-ky">
               <AppActionButton tone="confirm" icon={<CheckOutlined />}>Mở kiểm kê Xưởng</AppActionButton>
             </Link> : <AppActionButton tone="confirm" icon={<CheckOutlined />} disabled={period.closed || !period.endSaved || startChanged || endChanged || dayjs(period.plannedEnd).isAfter(dayjs(), "day")} onClick={() => { const dialog = Modal.confirm({
           title: "Bạn đã kiểm kê tồn kho chưa?",
@@ -428,8 +428,8 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
           </Card>
         ) : (
           <Card>
-            <Statistic title="Nhôm nhận nội bộ" value={summary ? formatMoney(summary.internalTransferAmount) : "—"} />
-            {summary && <Typography.Text type="secondary">Mua từ NCC {formatMoney(summary.externalPurchaseAmount)}</Typography.Text>}
+            <Statistic title="Mua từ NCC" value={summary ? formatMoney(summary.externalPurchaseAmount) : "—"} />
+            {summary && <Typography.Text type="secondary" style={{ fontSize: 13 }}>Nhận nội bộ {formatMoney(summary.internalTransferAmount)}</Typography.Text>}
           </Card>
         )}
         <Card><Statistic title={`Tổng nhôm nhập ${summaryLabel} (gồm nội bộ)`} value={summary ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(Number(summary.purchaseKg ?? 0) / 1000)} tấn` : "—"} /></Card>

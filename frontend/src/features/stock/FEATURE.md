@@ -70,7 +70,7 @@ Các thẻ thống kê tồn kho có cùng kích cỡ. Phân phối hiển thị
 - Phiếu m² đã xác nhận vẫn xem/in/đảo theo dữ liệu cũ. Phiếu nháp m² phải chuyển sang cân và nhập lại đơn giá trước khi xác nhận
 - Phân phối **Nội bộ**: khớp SP theo mã **và** loại theo **tên** ở xưởng
 - Snapshot: categoryId/tên loại, billingUnit, dài/rộng, quantityBase
-- Chi tiết phiếu bán ẩn mã nhôm, giá vốn thực tế, giá vốn chuẩn và chênh lệch giá nhập.
+- Chi tiết phiếu bán ẩn cột Loại nhôm, mã nhôm, giá vốn thực tế, giá vốn chuẩn và chênh lệch giá nhập.
 - Ghi thu (có **popup xác nhận**), đảo
 - Người thu tiền khi ghi thu gợi ý **Hải** hoặc **Thuấn**, vẫn cho nhập tên khác và in đúng tên đã chọn.
 - **In PDF** trên bán hàng của cả Phân phối và Xưởng là một nút: xem trước hóa đơn rồi in / tải PDF (cùng cách với danh sách nợ). Hóa đơn có người bán, tên khách hàng, sản phẩm, loại nhôm, số lượng, đơn vị, đơn giá, thành tiền, và một VietQR
@@ -153,7 +153,7 @@ V42 thêm year_end_inventory_categories, lưu kg và tên từng loại nguyên 
 
 ## Chép phiếu từ sổ giấy
 
-Phiếu nhập/bán mới mặc định Ghi từ app. Chọn Ghi từ sổ để nhập lại phiếu giấy. App vẫn tạo mã phiếu. Ngày phiếu và ngày thanh toán dùng DD/MM/YYYY. Ô giá vốn nhập tay chỉ hiện và được gửi khi lưu dòng bán ngoài từ sổ. Ô dùng đơn vị bán (kg, tạ hoặc tấn), phân cách hàng nghìn bằng dấu phẩy và tự quy đổi về đ/kg. Phiếu ghi từ app dùng giá nhập tham chiếu khi có dữ liệu. Giá vốn nhập tay không sửa kho hoặc công thức chốt năm. Trong chi tiết phiếu, Sửa ngày cập nhật cùng khoản thanh toán, không yêu cầu lý do.
+Phiếu nhập/bán mới mặc định Ghi từ app. Chọn Ghi từ sổ để nhập lại phiếu giấy. App vẫn tạo mã phiếu. Ngày phiếu và ngày thanh toán dùng DD/MM/YYYY. Form phiếu bán ẩn ô giá vốn. Khi sửa phiếu ghi từ sổ, giá vốn nhập tay đã lưu vẫn được giữ. Phiếu ghi từ app dùng giá nhập tham chiếu khi có dữ liệu. Giá vốn nhập tay không sửa kho hoặc công thức chốt năm. Trong chi tiết phiếu, Sửa ngày cập nhật cùng khoản thanh toán, không yêu cầu lý do.
 
 Khi chốt sổ tháng Phân phối qua màn Chốt sổ tháng, cùng số cân cập nhật tồn dùng để bán và được gom theo loại trong bản chốt. Số tồn dùng để bán được chuyển tiếp theo biến động kho.
 
@@ -179,3 +179,35 @@ Phiếu nhập nhà cung cấp tự điền Người giao theo tên nhà cung c�
 Bảng dòng hàng trong chi tiết phiếu nhập hiển thị sản phẩm, đơn vị, số lượng, đơn giá và thành tiền.
 
 Khi vào ô Khối lượng, app chọn sẵn giá trị để nhập đè. Sau khi rời ô, số nguyên như 12287 hiển thị thành 12,287 kg.
+
+Phiếu bán Xưởng mới theo ngày nhập kg và giá bán đ/kg của từng sản phẩm. Thành tiền bằng số kg nhân đơn giá. Phiếu cũ lưu giá trọn dòng vẫn dùng giá trọn dòng khi sửa. Phiếu bán Phân phối theo ngày dùng đơn giá chung đ/kg. Phiếu cũ giữ cách tính giá/đơn vị đã lưu khi sửa.
+
+Chế độ giá mặc định của phiếu mới được hiển thị ngay khi mở. Phiếu nháp đã lưu khôi phục chế độ giá đã chọn.
+
+Phiếu bán mới có hai cách nhập. **Theo ngày** sử dụng một ngày giao cho cả phiếu. **Nhập cả tháng** chọn khách đã có hồ sơ, tháng và ngày giao cho mỗi dòng. Mỗi dòng tính tiền bằng kg nhân đơn giá đ/kg và được lưu thành một phiếu bán của ngày giao. Giá phải có khi lưu. Phân phối xác nhận khi lưu, Xưởng lưu phiếu nháp để xác nhận theo luồng hiện có.
+
+Hộp thoại khi rời phiếu đang nhập có nút **Thoát không lưu** để bỏ phần vừa nhập.
+
+Phiếu bán Xưởng theo ngày hiển thị sản phẩm, khối lượng, đơn vị và ô Giá bán trên cùng hàng khi đủ chiều rộng.
+
+Trên phiếu bán Xưởng theo ngày, khung sản phẩm có khoảng đệm gọn và thành tiền nằm sát hàng nhập liệu.
+
+Phiếu bán Xưởng nhập cả tháng xếp ngày giao, sản phẩm, khối lượng, đơn vị và đơn giá trên một hàng ở màn hình rộng.
+
+Phiếu bán có ô chọn hoặc nhập tên sản phẩm. Khi bấm tạo phiếu với tên mới, app hỏi có muốn thêm sản phẩm. Sau khi lưu sản phẩm, form phiếu mở lại, giữ các giá trị đang nhập và gắn sản phẩm mới vào các dòng cùng tên. Bấm tạo phiếu lần nữa để lưu.
+
+Sau khi lưu đợt nhập cả tháng, app quay về danh sách phiếu bán, xóa bộ lọc tìm kiếm và chọn danh sách Nháp nếu đợt vừa lưu là phiếu nháp. Các phiếu hiển thị ngày giao của từng dòng đã nhập.
+
+Form bán hàng gửi mã sản phẩm đã chọn bằng trường ẩn và thông báo cụ thể nếu thiếu sản phẩm, loại nhôm hoặc đơn vị.
+
+Chi tiết khách dùng thống kê theo loại với tùy chọn ẩn dòng Nhôm chung khi đây là loại duy nhất.
+
+Ô khối lượng phiếu bán dùng dấu chấm thập phân và dấu phẩy phân cách hàng nghìn. Nhập 80,5 hoặc 80.5 cho 80 kg rưỡi, đều hiển thị 80.5. Nhập 1000 sẽ hiển thị 1,000.
+
+Khi lưu phiếu thiếu thông tin, form báo lỗi kèm số dòng và cuộn tới ô cần kiểm tra. Phiếu nhôm chung lấy đơn vị từ danh mục sản phẩm khi lưu.
+
+Khi bấm Tạo phiếu bán, app kiểm tra thông tin, báo số dòng và cuộn tới ô lỗi trước. Nếu thông tin đã đủ, app liệt kê các tên sản phẩm mới, gộp tên trùng và mở lần lượt form thêm sản phẩm. Sau khi thêm, quay lại phiếu để bấm tạo phiếu.
+
+Danh sách Nháp của Bán hàng cho chọn từng phiếu hoặc chọn tất cả kết quả bộ lọc rồi xác nhận một lần, tối đa 500 phiếu. Hộp xác nhận hiện số phiếu và tổng tiền.
+
+Các nút xác nhận phiếu nháp và số phiếu đã chọn nằm trên một hàng riêng dưới bộ lọc.

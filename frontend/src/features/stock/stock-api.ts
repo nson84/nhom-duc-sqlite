@@ -198,6 +198,10 @@ export async function ensureCommonAluminum() {
   return (await api.post<Envelope<string>>("/api/v1/stock-documents/common-aluminum")).data.data;
 }
 
+export async function saveMonthlySales(documents: DocumentInput[]) {
+  return (await api.post<Envelope<StockDocument[]>>("/api/v1/stock-documents/monthly-sales", { documents })).data.data;
+}
+
 export async function saveDocument(id: number | undefined, input: DocumentInput, confirm = false) {
   const response = id
     ? await api.put<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}`, input, { params: { confirm } })
@@ -207,6 +211,10 @@ export async function saveDocument(id: number | undefined, input: DocumentInput,
 
 export async function editConfirmedDocument(id: number, input: DocumentInput) {
   return (await api.put<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}/confirmed`, input)).data.data;
+}
+
+export async function confirmSales(ids: number[]): Promise<number> {
+  return (await api.post<Envelope<number>>("/api/v1/stock-documents/sales/confirm-batch", { ids })).data.data;
 }
 
 export async function documentAction(id: number, action: "confirm" | "cancel") {

@@ -153,6 +153,7 @@ export function AppShell() {
       if (ADMIN_ONLY_PATHS.has(item.key)) {
         return false;
       }
+      if (shop === "MANUFACTURING" && (item.key === "/chot-so-thang" || item.key === "/chot-nam")) return false;
       if (item.key === "/quyet-toan-xuong" && shop === "DISTRIBUTION") {
         return false;
       }
@@ -161,6 +162,7 @@ export function AppShell() {
   }, [role, shop]);
 
   const selected =
+    location.pathname === "/quyet-toan-xuong/chot-ky" ? "/quyet-toan-xuong" :
     location.pathname.startsWith("/nha-cung-cap") ? "/nha-cung-cap" : location.pathname.startsWith("/khach-mua")
         ? "/khach-mua"
         : menuItems.some((item) => item.key === location.pathname)

@@ -340,7 +340,10 @@ class SqliteBusinessLifecycleTest {
 						new BigDecimal("20"), new BigDecimal("600000"),
 						BigDecimal.ZERO, BigDecimal.ZERO,
 						BigDecimal.ZERO, BigDecimal.ZERO, "Kiểm kê cuối kỳ"),
-				List.of(new RawCountInput(cat.id(), new BigDecimal("500")))), true);
+				List.of(new RawCountInput(cat.id(), new BigDecimal("500"), new BigDecimal("60000")))), true);
+		var savedRaw = factory.rawCounts(y1).stream().filter(row -> row.categoryId() == cat.id()).findFirst().orElseThrow();
+		assertBd("60000", savedRaw.unitPricePerKg());
+		assertTrue(savedRaw.layers().isEmpty());
 		assertEquals("CLOSED", closedCount.status());
 		assertBd("500", closedCount.rawKg());
 		assertBd("30000000", closedCount.rawValue());
@@ -690,15 +693,37 @@ class SqliteBusinessLifecycleTest {
 		long workshopCustomer = jdbc.queryForObject("""
 				SELECT MIN(c.id) FROM customers c JOIN shops s ON s.id = c.shop_id WHERE s.code = 'MANUFACTURING'
 				""", Long.class);
-		for (String basis : List.of("LINE", "TON")) {
+		var monthlyRows = java.util.stream.IntStream.range(0, 2).mapToObj(i -> new DocumentRequest(
+				"SALE", transferAt.plusDays(i), null, workshopCustomer, "Hải", "Người nhận", null,
+				BigDecimal.ZERO, null, null, "monthly-workshop-" + i,
+				List.of(new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("12"),
+						new BigDecimal(i == 0 ? "95000" : "96000"), BigDecimal.ZERO,
+						"kg", null, null, null, null, null, "KG")), false)).toList();
+		var monthlySaved = stockDocs.createMonthlySales(monthlyRows);
+		assertEquals(transferAt.toLocalDate(), monthlySaved.get(0).documentDate().toLocalDate());
+		assertEquals(transferAt.plusDays(1).toLocalDate(), monthlySaved.get(1).documentDate().toLocalDate());
+		assertBd("1140000", monthlySaved.get(0).totalAmount());
+		assertBd("1152000", monthlySaved.get(1).totalAmount());
+		assertEquals(monthlySaved.stream().map(d -> d.id()).toList(),
+				stockDocs.createMonthlySales(monthlyRows).stream().map(d -> d.id()).toList());
+		var monthlyIds = monthlySaved.stream().map(d -> d.id()).toList();
+		assertThrows(com.aluminum.manager.common.BusinessException.class,
+				() -> stockDocs.confirmSales(List.of(monthlyIds.get(0), Long.MAX_VALUE)));
+		assertEquals("DRAFT", stockDocs.get(monthlyIds.get(0)).status());
+		assertEquals(2, stockDocs.confirmSales(monthlyIds));
+		for (long id : monthlyIds) {
+			assertEquals("CONFIRMED", stockDocs.get(id).status());
+			stockDocs.reverse(id, "Đảo phiếu thử xác nhận đợt");
+		}
+		for (String basis : List.of("LINE", "TON", "KG")) {
 			var workshopSale = stockDocs.confirm(stockDocs.createDraft(new DocumentRequest("SALE", transferAt, null, workshopCustomer,
 					"Hải", "Người nhận", null, BigDecimal.ZERO, null, null, "workshop-price-" + basis,
 					List.of(
 							new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("80"),
-									new BigDecimal("LINE".equals(basis) ? "22000000" : "270000000"),
+									new BigDecimal("LINE".equals(basis) ? "22000000" : "KG".equals(basis) ? "275000" : "270000000"),
 									BigDecimal.ZERO, "kg", null, null, null, null, null, basis),
 							new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("20"),
-									new BigDecimal("LINE".equals(basis) ? "5000000" : "270000000"),
+									new BigDecimal("LINE".equals(basis) ? "5000000" : "KG".equals(basis) ? "250000" : "270000000"),
 									BigDecimal.ZERO, "kg", null, null, null, null, null, basis)), false)).id());
 			assertBd("27000000", workshopSale.totalAmount());
 			assertEquals(basis, workshopSale.items().get(0).pricingBasis());

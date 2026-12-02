@@ -21,7 +21,7 @@ Router nằm tại `frontend/src/app/router.tsx`, menu và bộ chọn sổ tạ
 | Phiếu nhập, bán và tồn kho | [stock](../frontend/src/features/stock/FEATURE.md) |
 | Nhà cung cấp, công nợ tiền hàng | [suppliers](../frontend/src/features/suppliers/FEATURE.md) |
 | Khách mua, công nợ | [customers](../frontend/src/features/customers/FEATURE.md) |
-| Quyết toán xưởng, phế liệu | [factory](../frontend/src/features/factory/FEATURE.md) |
+| Quyết toán xưởng, trang Chốt kỳ, phế liệu | [factory](../frontend/src/features/factory/FEATURE.md) |
 | Nhân viên, chấm công, tiền công xưởng | [attendance](../frontend/src/features/attendance/FEATURE.md) |
 | Thu chi, báo cáo | [finance](../frontend/src/features/finance/FEATURE.md) |
 | Công nợ chuyển kỳ | [finance](../frontend/src/features/finance/FEATURE.md) |

@@ -2,7 +2,7 @@
 
 Trạng thái mở hoặc khóa tháng cập nhật khi chọn kỳ khác trong cùng tháng.
 
-Phân phối hiển thị **Tiền nhập sau chuyển nội bộ**, kèm **Mua từ NCC** và **Chuyển Xưởng**. Xưởng hiển thị **Nhôm nhận nội bộ** và **Mua từ NCC**. Khi quay lại trang, Tổng quan gọi lại API theo sổ và khoảng ngày đang chọn.
+Phân phối hiển thị **Tiền nhập sau chuyển nội bộ**, kèm **Mua từ NCC** và **Chuyển Xưởng**. Xưởng hiển thị **Mua từ NCC** là chỉ số chính, kèm dòng phụ **Nhận nội bộ**. Khi quay lại trang, Tổng quan gọi lại API theo sổ và khoảng ngày đang chọn.
 
 Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cập nhật cùng thay đổi. Xem [mục lục](../../../../docs/feature.md) và [quy tắc chung](../../../../docs/requirements.md).
 
@@ -62,9 +62,9 @@ GET /api/v1/dashboard/opening-inventory?year=...&month=... trả nguyên liệu 
 
 V42 thêm year_end_inventory_categories, lưu kg và tên từng loại nguyên liệu trong cùng transaction chốt năm. Bản chốt cũ chỉ dùng chi tiết/historical movements khi tổng khớp; thiếu dữ liệu phải hiện thông báo cần đối chiếu, không tự chia tổng kg hoặc coi thiếu dữ liệu là 0. Không tự chạy migration vào database thật để test.
 
-## Chốt tháng chỉ nhập khối lượng
+## Kiểm kê khi chốt tháng
 
-Form chỉ nhập kg nguyên liệu còn tồn; kg vụn là tùy chọn, bỏ trống thì tháng đó tạm ghi0. Không nhập giá trị vụn hoặc tiền tồn đầu tháng. Tồn đầu tháng hiển thị dạng text, server lấy từ bản chốt liền trước và không dùng số tiền do client tự nhập. Thiếu giá trị tồn đầu hoặc có vụn chưa định giá thì vẫn lưu kiểm kê nhưng chưa hiển thị lãi tháng đầy đủ. Các thẻ tiền có border, padding20px và lưới responsive. Kiểm kê năm độc lập, được nhập lại vụn thực tế khi chốt năm; không cộng dồn snapshot tháng vào tồn năm.
+Xưởng nhập kg nguyên liệu, giá tồn đ/kg, kg vụn và giá trị vụn nếu có. Phân phối dùng giá trị tồn tự động. Tồn đầu tháng hiển thị dạng text, server lấy từ bản chốt liền trước và không dùng số tiền do client tự nhập. Thiếu giá trị tồn đầu hoặc có vụn chưa định giá thì vẫn lưu kiểm kê nhưng chưa hiển thị lãi tháng đầy đủ. Các thẻ tiền có border, padding20px và lưới responsive. Kiểm kê năm độc lập, được nhập lại vụn thực tế khi chốt năm; không cộng dồn snapshot tháng vào tồn năm.
 
 Nếu đã nhập kg vụn nhưng chưa có giá trị, endingValue và profit tháng để null; kg vẫn lưu và chuyển theo loại, không biến giá trị vụn chưa biết thành0 ở tháng sau. Đã kiểm tra74 unit test,6 ca MySQL liên quan và build frontend. Không kiểm thử UI trực quan trong lượt này.
 
@@ -73,7 +73,7 @@ Nếu đã nhập kg vụn nhưng chưa có giá trị, endingValue và profit t
 Bảng Xưởng tách tồn đầu tháng khỏi kg nhập và giao trong tháng thuộc kỳ đang chọn. Giới hạn số cân dùng tồn đầu tháng cộng nhập và trừ giao.
 
 
-/chot-nam dùng cùng kỳ đang chọn. Lưu ngày kết thúc dự kiến, kiểm kê Phân phối tại Tồn kho và quay lại xác nhận sau khi đến ngày chốt. Xưởng mở kiểm kê đúng kỳ tại Quyết toán Xưởng. Chốt sổ tháng là tùy chọn.
+/chot-nam dùng cùng kỳ đang chọn. Lưu ngày kết thúc dự kiến, kiểm kê Phân phối tại Tồn kho và quay lại xác nhận sau khi đến ngày chốt. Xưởng mở trang riêng `/quyet-toan-xuong/chot-ky` để kiểm kê kỳ đang chọn. Chốt sổ tháng là tùy chọn.
 
 
 Trang Chốt năm có nút Xóa kỳ với hộp xác nhận hiện ngày bắt đầu. Kỳ đã mở tháng hoặc có dữ liệu bị từ chối.
@@ -84,3 +84,7 @@ Chế độ **Theo tháng** xem khoảng tháng làm việc. **Từ đầu kỳ*
 Tại **Chốt năm** của Phân phối, dùng **Mở lại kiểm kê** ở kỳ đã chốt, rồi vào Tồn kho cân lại và chốt lại. Chỉ có thể mở lại khi chưa có bản chốt phụ thuộc và chưa có biến động kho sau ngày chốt.
 
 Chốt sổ tháng Phân phối ghi ngày của tồn sổ và lấy tồn đến ngày đó. Khi kho có biến động sau ngày chốt, màn hình chỉ xem và giải thích vì sao không thể điều chỉnh.
+
+Chốt sổ tháng của Xưởng có giá tồn đ/kg nhập tay và giá trị vụn nhôm riêng. Bản chốt lưu giá đã nhập cùng số cân.
+
+Màn Chốt tháng của Xưởng dùng bảng và thẻ tổng hợp gọn. Chi tiết tồn đầu tháng mở khi cần xem.

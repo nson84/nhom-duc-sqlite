@@ -65,7 +65,8 @@ public final class FactoryDtos {
 			String status, String notes, LocalDateTime closedAt) {
 	}
 
-	public record RawCountInput(long categoryId, @NotNull @DecimalMin("0") BigDecimal quantityKg) {
+	public record RawCountInput(long categoryId, @NotNull @DecimalMin("0") BigDecimal quantityKg, @DecimalMin("0") BigDecimal unitPricePerKg) {
+		public RawCountInput(long categoryId, BigDecimal quantityKg) { this(categoryId, quantityKg, null); }
 	}
 
 	public record RawCountRequest(@NotNull List<@Valid RawCountInput> items) {
@@ -79,7 +80,7 @@ public final class FactoryDtos {
 	}
 
 	public record RawCountDto(long categoryId, String categoryName, BigDecimal quantityKg,
-			BigDecimal valueAmount, BigDecimal openingKg, BigDecimal purchasedKg, BigDecimal deliveredKg, List<RawLayerDto> layers) {
+			BigDecimal valueAmount, BigDecimal openingKg, BigDecimal purchasedKg, BigDecimal deliveredKg, List<RawLayerDto> layers, BigDecimal unitPricePerKg) {
 	}
 
 	public record PurchaseCostOption(long purchaseItemId, long categoryId, String categoryName,

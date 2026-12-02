@@ -43,6 +43,7 @@ import { PrintDocument } from "../../components/print-document";
 import { buildCustomerHistoryHtml } from "./customer-history-print";
 import { buildCollectionReceipt, receivingAccountQr } from "./collection-receipt";
 import { CustomerFormModal } from "./CustomersPage";
+import { CustomerDebtRangeModal } from "./CustomerDebtRangeModal";
 import {
   createCustomerReminder,
   getCustomer,
@@ -94,6 +95,7 @@ export function CustomerDetailPage() {
   const [summary, setSummary] = useState<CustomerSummary | null>(null);
   const [editingCustomer, setEditingCustomer] = useState(false);
   const salesYear = workingYear.year;
+  const [showWholePeriod, setShowWholePeriod] = useState(true);
   const [selectedRange, setSelectedRange] = useState<[string, string] | null>(null);
   const [periodReady, setPeriodReady] = useState(false);
   const [yearSummary, setYearSummary] = useState<CustomerYear | null>(null);
@@ -110,6 +112,7 @@ export function CustomerDetailPage() {
   const [printingHistory, setPrintingHistory] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [batch, setBatch] = useState<CustomerDocument[]>();
+  const [debtRangeOpen, setDebtRangeOpen] = useState(false);
   const [receiptHtml, setReceiptHtml] = useState<string>();
   const selectable = docs.filter(canCollectInvoice);
   const selected = selectable.filter(row => selectedIds.includes(row.id));
@@ -138,12 +141,12 @@ export function CustomerDetailPage() {
     setSelectedRange(null);
     getYearPeriod(workingYear.year).then((value) => {
       if (!active) return;
-      const shown = visiblePeriod(value, workingYear.month);
+      const shown = visiblePeriod(value, showWholePeriod ? undefined : workingYear.month);
       setSelectedRange(shown?.started ? [shown.periodFrom, shown.periodTo] : null);
       setPeriodReady(true);
     }).catch(() => { if (active) setPeriodReady(true); });
     return () => { active = false; };
-  }, [shop, workingYear.year, workingYear.month]);
+  }, [shop, workingYear.year, workingYear.month, showWholePeriod]);
 
   const load = useCallback(async () => {
     if (!customerId || !periodReady || !selectedRange) return;
@@ -202,6 +205,7 @@ export function CustomerDetailPage() {
           {canWrite && <AppActionButton tone="edit" icon={<EditOutlined />} onClick={() => setEditingCustomer(true)}>
             Sửa thông tin
           </AppActionButton>}
+          <AppActionButton tone="secondary" icon={<DollarOutlined />} onClick={() => setDebtRangeOpen(true)}>Chốt công nợ theo khoảng ngày</AppActionButton>
           <AppActionButton tone="print" icon={<PrinterOutlined />} onClick={() => setPrintingDebt(true)}>
             In danh sách nợ
           </AppActionButton>
@@ -216,7 +220,7 @@ export function CustomerDetailPage() {
           <Descriptions.Item label="SĐT">{summary.phone || "—"}</Descriptions.Item>
           <Descriptions.Item label="Khối lượng đã giao"><div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
             <span>{formatQtyInput(summary.deliveredKg)} kg</span>
-            <DeliveredByCategory inline customerIds={[customerId]} from={selectedRange?.[0]} to={selectedRange?.[1]} scope={scope} shopKey={summary.shopCode} />
+            <DeliveredByCategory inline hideCommonOnly customerIds={[customerId]} from={selectedRange?.[0]} to={selectedRange?.[1]} scope={scope} shopKey={summary.shopCode} />
           </div></Descriptions.Item>
           <Descriptions.Item label="Tiền hàng phải thu">{formatMoney(summary.totalSales)}</Descriptions.Item>
           <Descriptions.Item label={<span title="Tổng tiền đã thu đến nay của các hóa đơn đang lọc theo ngày bán">Đã thu đến nay</span>}>{formatMoney(summary.receivedAmount)}</Descriptions.Item>
@@ -238,14 +242,14 @@ export function CustomerDetailPage() {
           setEditingCustomer(false);
         }} />}
 
-      {summary.shopCode === "MANUFACTURING" && !workingYear.month ? (
+      {summary.shopCode === "MANUFACTURING" && (showWholePeriod || !workingYear.month) ? (
         <Card
           title="Sản lượng thành phẩm đã giao"
         >
           <Descriptions column={{ xs: 1, sm: 2, lg: 4 }} size="small">
             <Descriptions.Item label="Đã giao"><div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
               <span>{yearSummary ? `${formatQtyInput(yearSummary.quantityKg)} kg` : "—"}</span>
-              <>{selectedRange && <DeliveredByCategory inline customerIds={[customerId]} from={selectedRange[0]} to={selectedRange[1]} scope={scope} shopKey={summary.shopCode} />}</>
+              <>{selectedRange && <DeliveredByCategory inline hideCommonOnly customerIds={[customerId]} from={selectedRange[0]} to={selectedRange[1]} scope={scope} shopKey={summary.shopCode} />}</>
             </div></Descriptions.Item>
             <Descriptions.Item label="Doanh thu">{formatMoney(yearSummary?.revenue ?? 0)}</Descriptions.Item>
             <Descriptions.Item label="Đã thu của các phiếu">{formatMoney(yearSummary?.paidAmount ?? 0)}</Descriptions.Item>
@@ -273,6 +277,9 @@ export function CustomerDetailPage() {
         title="Hóa đơn"
         extra={
           <Space wrap>
+          <Select aria-label="Khoảng xem hóa đơn" value={showWholePeriod ? "period" : "month"}
+            options={[{ value: "period", label: "Cả kỳ" }, { value: "month", label: "Tháng đang chọn", disabled: !workingYear.month }]}
+            onChange={value => setShowWholePeriod(value === "period")} />
           {selectedRange && <Typography.Text>{dayjs(selectedRange[0]).format("DD/MM/YYYY")} – {dayjs(selectedRange[1]).format("DD/MM/YYYY")}</Typography.Text>}
           <Select
             allowClear
@@ -459,6 +466,11 @@ export function CustomerDetailPage() {
           }}
         />
       ) : null}
+      {debtRangeOpen && selectedRange && <CustomerDebtRangeModal
+        customerId={customerId} scope={scope} initialRange={selectedRange}
+        onClose={() => setDebtRangeOpen(false)}
+        onCollect={canWrite ? invoices => { setDebtRangeOpen(false); setBatch(invoices); } : undefined}
+      />}
       {batch && <BatchDebtModal customerId={customerId} year={workingYear.year} invoices={batch}
         onClose={() => setBatch(undefined)}
         onPaid={receipt => {
@@ -735,7 +747,6 @@ function InvoiceDetailModal({ documentId, onClose }: { documentId: number; onClo
             scroll={{ x: "max-content" }}
             columns={[
               { title: "Sản phẩm", dataIndex: "productName", align: "center" },
-              { title: "Loại nhôm", dataIndex: "categoryName", align: "center", render: (v: string | null) => v || "—" },
               { title: "Số lượng", align: "center", render: (_, item) => lineQtyLabel(item) },
               { title: "Đơn giá", dataIndex: "unitPrice", align: "center", render: (v: number) => formatMoney(v) },
               { title: "Thành tiền", dataIndex: "lineTotal", align: "center", render: (v: number) => formatMoney(v) },

@@ -10,7 +10,7 @@ Mã kỳ dùng để tra cứu kiểm kê Xưởng, kể cả khi nhiều kỳ b
 
 Tồn đầu kỳ tổng và theo loại ưu tiên bản chốt chính thức kết thúc ngay trước ngày đầu kỳ, kể cả khi kỳ cũ chỉ có bản chốt số dư mà thiếu hồ sơ kiểm kê Xưởng. Số cân đã lưu vẫn là số người dùng kiểm kê.
 
-`FactoryService` xử lý kiểm kê, phế liệu, báo cáo khách và công nợ. Bảng kiểm kê lọc nhập và giao theo đúng kỳ, và đọc tồn đầu kỳ theo loại từ số kiểm kê liền trước đã chốt. Giới hạn từng loại là `đầu kỳ + nhập − giao`, giới hạn tổng trừ thêm phế liệu đã bán. `FactoryLayerAllocator` vẫn định giá theo phiếu nhập gần nhất, có thể dùng phiếu trước kỳ để định giá số cân còn lại.
+`FactoryService` xử lý kiểm kê, phế liệu, báo cáo khách và công nợ. Bảng kiểm kê lọc nhập và giao theo đúng kỳ, và đọc tồn đầu kỳ theo loại từ số kiểm kê liền trước đã chốt. Giới hạn từng loại là `đầu kỳ + nhập − giao`, giới hạn tổng trừ thêm phế liệu đã bán. Khi nhập đơn giá tồn, hệ thống lấy số cân nhân đơn giá. Yêu cầu cũ thiếu đơn giá có thể dùng `FactoryLayerAllocator` để định giá theo các phiếu nhập gần nhất.
 
 Phiếu bán phế liệu và lần thu phế liệu qua `ensureOpen` kiểm tra thêm tháng đã chốt. Quyết toán nhôm vẫn là phép tính của toàn kỳ năm; bảng phiếu bán thành phẩm, phiếu phế liệu và công nợ có thể xem theo tháng đang chọn.
 
@@ -43,3 +43,5 @@ Kiểm tra ngày đầu kỳ xưởng dùng chung gợi ý ngày với Tổng qu
 Khi mở lại bản chốt năm Xưởng qua dashboard, kiểm kê trở về bản nháp, giữ các số lượng đã nhập để sửa và chốt lại.
 
 Profile `sqlite`: `FactoryService` tương thích SQLite với `ON CONFLICT (year_number) DO UPDATE`, `GROUP_CONCAT` qua subquery `DISTINCT`, so sánh `DATE` và phép tính thập phân chính xác bằng `decimal_*` qua `SqlDialect`.
+
+Kiểm kê cuối kỳ lưu đơn giá nhập tay trên dòng tồn và dùng số cân nhân đơn giá khi chốt. Bản cũ có thể dùng dữ liệu phân bổ theo phiếu nhập đã lưu.

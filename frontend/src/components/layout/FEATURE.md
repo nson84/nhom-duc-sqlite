@@ -14,3 +14,5 @@ Menu vận hành của Xưởng và Phân phối có mục Nhà cung cấp.
 Thanh đầu trang có hai nút Quay lại và Tiến tới dùng lịch sử điều hướng giữa các trang. Nút bị vô hiệu hóa khi hết lịch sử tương ứng.
 
 Menu Xưởng gom Nhân viên, Chấm công và Tiền công vào nhóm Nhân sự. Nhóm mặc định thu gọn khi mở trang ngoài Nhân sự.
+
+Sidebar Xưởng gộp Chốt tháng và Chốt kỳ vào Quyết toán Xưởng. Sidebar Phân phối vẫn có nhóm Kiểm kê & chốt sổ.

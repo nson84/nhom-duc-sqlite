@@ -1382,6 +1382,48 @@ body,
   background: var(--color-surface-muted);
 }
 
+.sale-line-card-compact {
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.ant-modal .ant-form-vertical .sale-line-card-compact .ant-form-item {
+  margin-bottom: 0;
+}
+
+.sale-line-card-compact > .sale-line-footer {
+  margin-top: 0;
+}
+
+@media (min-width: 640px) {
+  .sale-line-card-compact {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 88px minmax(0, 1.2fr);
+    align-items: start;
+    gap: 4px 12px;
+  }
+
+  .sale-line-card-monthly {
+    grid-template-columns: minmax(120px, 0.95fr) minmax(0, 1.5fr) minmax(0, 0.85fr) 88px minmax(0, 1.1fr);
+  }
+
+  .sale-line-card-monthly .ant-picker {
+    width: 100%;
+  }
+
+  .sale-line-card-compact > .sale-line-fields {
+    display: contents;
+  }
+
+  .sale-line-card-compact .ant-form-item {
+    min-width: 0;
+  }
+
+  .sale-line-card-compact > .sale-line-footer {
+    grid-column: 1 / -1;
+  }
+}
+
 .sale-line-footer {
   display: flex;
   align-items: center;

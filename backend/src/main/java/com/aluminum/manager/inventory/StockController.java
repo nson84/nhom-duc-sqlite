@@ -109,6 +109,13 @@ public class StockController {
 		return ApiResponse.ok(service.ensureCommonAluminum(), null);
 	}
 
+	public record MonthlySalesRequest(@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 500) java.util.List<@jakarta.validation.constraints.NotNull @Valid DocumentRequest> documents) {}
+
+	@PostMapping("/stock-documents/monthly-sales")
+	public ApiResponse<java.util.List<DocumentDto>> createMonthlySales(@Valid @RequestBody MonthlySalesRequest request) {
+		return ApiResponse.ok(service.createMonthlySales(request.documents()), "Đã lưu các phiếu bán trong tháng");
+	}
+
 	@PostMapping("/stock-documents")
 	public ApiResponse<DocumentDto> create(@Valid @RequestBody DocumentRequest request, @RequestParam(defaultValue = "false") boolean confirm) {
 		if (confirm) return ApiResponse.ok(service.saveAndConfirm(null, request), "Đã xác nhận phiếu");
@@ -124,6 +131,15 @@ public class StockController {
 	@PostMapping("/stock-documents/{id}/cancel")
 	public ApiResponse<DocumentDto> cancel(@PathVariable long id) {
 		return ApiResponse.ok(service.cancelDraft(id), "Đã hủy phiếu nháp");
+	}
+
+	public record ConfirmSalesRequest(
+			@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 500)
+			List<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Positive Long> ids) {}
+
+	@PostMapping("/stock-documents/sales/confirm-batch")
+	public ApiResponse<Integer> confirmSales(@Valid @RequestBody ConfirmSalesRequest request) {
+		return ApiResponse.ok(service.confirmSales(request.ids()), "Đã xác nhận các phiếu bán");
 	}
 
 	@PostMapping("/stock-documents/{id}/confirm")

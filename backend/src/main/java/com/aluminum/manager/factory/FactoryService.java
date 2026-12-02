@@ -253,7 +253,7 @@ public class FactoryService {
 				           WHERE d.shop_id = c.shop_id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
 				             AND NOT EXISTS (SELECT 1 FROM stock_documents rev WHERE rev.reversal_of_document_id = d.id)
 				             AND d.is_internal = 0 AND i.category_id = c.id AND d.document_date >= ? AND d.document_date < ?
-				             AND COALESCE(i.billing_unit, 'kg') <> 'm2'), '0') AS delivered_kg
+				             AND COALESCE(i.billing_unit, 'kg') <> 'm2'), '0') AS delivered_kg, r.unit_price_per_kg
 				FROM product_categories c
 				LEFT JOIN factory_raw_counts r ON r.category_id = c.id AND r.year_number = ?
 				LEFT JOIN year_end_inventory_categories b ON b.shop_id = c.shop_id AND b.category_id = c.id AND b.year_number = (
@@ -277,7 +277,7 @@ public class FactoryService {
 					ORDER BY d.document_date DESC, i.id DESC
 					""", (lr, j) -> new RawLayerDto(lr.getLong(1), lr.getString(2),
 					SqlDialect.readDateTime(lr, 3), lr.getBigDecimal(4),
-					lr.getBigDecimal(5), lr.getBigDecimal(6)), year, rs.getLong(1))),
+					lr.getBigDecimal(5), lr.getBigDecimal(6)), year, rs.getLong(1)), rs.getBigDecimal("unit_price_per_kg")),
 				start, cutoff, start, cutoff, year, prevDay, prevDay, shops.currentId());
 	}
 
@@ -373,6 +373,17 @@ public class FactoryService {
 			var flow = flows.stream().filter(row -> row.categoryId() == input.categoryId())
 					.findFirst().orElseThrow(() -> invalid("Loại nhôm không thuộc xưởng"));
 			String name = flow.categoryName();
+			BigDecimal maxCategoryKg = flow.openingKg().add(flow.purchasedKg()).subtract(flow.deliveredKg()).max(ZERO);
+			if (input.quantityKg().compareTo(maxCategoryKg) > 0) {
+				throw invalid("Số kg còn trong kho của " + name + " không được lớn hơn tồn đầu kỳ cộng nhập trừ giao ("
+						+ maxCategoryKg.stripTrailingZeros().toPlainString() + " kg)");
+			}
+			if (input.unitPricePerKg() != null || input.quantityKg().signum() == 0) {
+				BigDecimal price = input.unitPricePerKg() == null ? ZERO : input.unitPricePerKg();
+				calculated.add(new RawCountDto(input.categoryId(), name, input.quantityKg(),
+						input.quantityKg().multiply(price), flow.openingKg(), flow.purchasedKg(), flow.deliveredKg(), List.of(), price));
+				continue;
+			}
 			List<RawLayerDto> purchases = jdbc.query("""
 					SELECT i.id, d.document_code, d.document_date, i.quantity_base,
 					       decimal_divide(i.line_total, i.quantity_base, 8) AS unit_cost, i.line_total
@@ -385,25 +396,20 @@ public class FactoryService {
 					SqlDialect.readDateTime(rs, 3), rs.getBigDecimal(4),
 					rs.getBigDecimal(5), rs.getBigDecimal(6)), shops.currentId(), input.categoryId(), periodEnd(year));
 			List<RawLayerDto> layers;
-			BigDecimal maxCategoryKg = flow.openingKg().add(flow.purchasedKg()).subtract(flow.deliveredKg()).max(ZERO);
-			if (input.quantityKg().compareTo(maxCategoryKg) > 0) {
-				throw invalid("Số kg còn trong kho của " + name + " không được lớn hơn tồn đầu kỳ cộng nhập trừ giao ("
-						+ maxCategoryKg.stripTrailingZeros().toPlainString() + " kg)");
-			}
 			try {
 				layers = FactoryLayerAllocator.allocate(input.quantityKg(), purchases);
 			} catch (IllegalArgumentException ex) {
 				throw invalid("Không đủ phiếu nhập cho " + name + ": " + ex.getMessage());
 			}
 			BigDecimal value = layers.stream().map(RawLayerDto::valueAmount).reduce(ZERO, BigDecimal::add);
-			calculated.add(new RawCountDto(input.categoryId(), name, input.quantityKg(), value, flow.openingKg(), flow.purchasedKg(), flow.deliveredKg(), layers));
+			calculated.add(new RawCountDto(input.categoryId(), name, input.quantityKg(), value, flow.openingKg(), flow.purchasedKg(), flow.deliveredKg(), layers, null));
 		}
 		jdbc.update("DELETE FROM factory_raw_counts WHERE year_number = ?", year);
 		for (RawCountDto row : calculated) {
-			jdbc.update("INSERT INTO factory_raw_counts (year_number, category_id, quantity_kg, value_amount) VALUES (?, ?, ?, ?)",
+			jdbc.update("INSERT INTO factory_raw_counts (year_number, category_id, quantity_kg, value_amount, unit_price_per_kg) VALUES (?, ?, ?, ?, ?)",
 					year, row.categoryId(),
 					SqlDialect.scaleQty(row.quantityKg()),
-					SqlDialect.scaleMoney(row.valueAmount()));
+					SqlDialect.scaleMoney(row.valueAmount()), row.unitPricePerKg() == null ? null : SqlDialect.scaleMoney(row.unitPricePerKg()));
 			for (RawLayerDto layer : row.layers()) jdbc.update("""
 					INSERT INTO factory_raw_count_layers
 					(year_number, category_id, purchase_item_id, quantity_kg, unit_cost_per_kg, value_amount)
@@ -508,7 +514,7 @@ public class FactoryService {
 		}
 		List<FactoryDtos.RawCountInput> rawInputs = rawCounts(year).stream()
 				.filter(r -> r.quantityKg() != null)
-				.map(r -> new FactoryDtos.RawCountInput(r.categoryId(), r.quantityKg())).toList();
+				.map(r -> new FactoryDtos.RawCountInput(r.categoryId(), r.quantityKg(), r.unitPricePerKg())).toList();
 		if (count.rawKg().signum() > 0 && rawInputs.isEmpty())
 			throw invalid("Kiểm kê nguyên liệu phải theo từng loại nhôm");
 		if (!rawInputs.isEmpty()) {

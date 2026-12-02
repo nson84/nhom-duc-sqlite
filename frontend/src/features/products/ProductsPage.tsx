@@ -293,16 +293,18 @@ export function ProductsPage() {
 }
 
 /** Sản phẩm chỉ gồm mã, tên, ảnh, trạng thái — giá nằm ở loại nhôm. */
-function ProductModal({
+export function ProductModal({
+  initialName,
   products,
   product,
   onClose,
   onSaved,
 }: {
   products: Product[];
+  initialName?: string;
   product: Product | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (product: Product) => void;
 }) {
   const [form] = Form.useForm<ProductFormValues>();
   const [saving, setSaving] = useState(false);
@@ -329,19 +331,20 @@ function ProductModal({
   }, [form]);
 
   const persistDraft = useCallback(() => {
+    if (initialName !== undefined) return;
     writeSessionDraft(PRODUCT_FORM_DRAFT_KEY, {
       targetId,
       values: form.getFieldsValue(true) as ProductFormValues,
       savedAt: Date.now(),
     });
-  }, [form, targetId]);
+  }, [form, initialName, targetId]);
 
   useEffect(() => {
     return bindDraftUnloadGuard(() => Boolean(readSessionDraft(PRODUCT_FORM_DRAFT_KEY)));
   }, []);
 
   useEffect(() => {
-    if (draftAppliedRef.current) return;
+    if (initialName !== undefined || draftAppliedRef.current) return;
     draftAppliedRef.current = true;
     const draft = readSessionDraft<ProductFormValues>(PRODUCT_FORM_DRAFT_KEY);
     if (draft && draft.targetId === targetId) {
@@ -349,7 +352,7 @@ function ProductModal({
       return;
     }
 
-  }, [product, form, targetId, persistDraft]);
+  }, [product, form, initialName, targetId, persistDraft]);
 
   return (
     <Modal
@@ -376,13 +379,13 @@ function ProductModal({
                 description: product.description ?? undefined,
                 active: product.active,
               }
-            : { productCode: "", active: true }
+            : { productCode: "", name: initialName, active: true }
         }
         onValuesChange={() => persistDraft()}
         onFinish={async (values) => {
           setSaving(true);
           try {
-            await saveProduct(product?.id, {
+            const saved = await saveProduct(product?.id, {
               productCode: product?.productCode ?? "",
               name: values.name,
               categoryId: product?.categoryId ?? null,
@@ -391,7 +394,7 @@ function ProductModal({
               active: values.active,
             });
             message.success("Đã lưu sản phẩm");
-            onSaved();
+            onSaved(saved);
           } catch (error) {
             message.error(toApiError(error).message);
           } finally {

@@ -50,6 +50,7 @@ export type RawCount = {
   categoryId: number;
   categoryName: string;
   quantityKg: number | null;
+  unitPricePerKg?: number | null;
   valueAmount: number | null;
   openingKg: number;
   purchasedKg: number;
@@ -76,7 +77,7 @@ export async function getSaleCostReport(year: number, categoryId?: number, costP
 }
 
 export async function saveInventory(year: number, count: YearCountInput,
-  items: { categoryId: number; quantityKg: number }[], close = false): Promise<YearCount> {
+  items: { categoryId: number; quantityKg: number; unitPricePerKg?: number | null }[], close = false): Promise<YearCount> {
   const path = `/api/v1/factory/years/${year}/${close ? "finalize" : "inventory-count"}`;
   const response = close ? await api.post<Envelope<YearCount>>(path, { count, items })
     : await api.put<Envelope<YearCount>>(path, { count, items });

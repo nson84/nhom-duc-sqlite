@@ -99,7 +99,8 @@ export const appRouter = createBrowserRouter(createRoutesFromElements(
           <Route path="nhap-kho" element={<DocumentsPage key="PURCHASE" kind="PURCHASE" />} />
           <Route path="ban-hang" element={<DocumentsPage key="SALE" kind="SALE" />} />
           <Route path="ton-kho" element={<StockPage />} />
-          <Route path="quyet-toan-xuong" element={<FactoryYearPage />} />
+          <Route path="quyet-toan-xuong" element={<FactoryYearPage key="factory-overview" />} />
+          <Route path="quyet-toan-xuong/chot-ky" element={<FactoryYearPage key="factory-closing" closing />} />
           <Route path="nhan-vien" element={<ManufacturingOnly><EmployeesPage /></ManufacturingOnly>} />
           <Route path="cham-cong" element={<ManufacturingOnly><AttendancePage /></ManufacturingOnly>} />
           <Route path="tien-cong" element={<ManufacturingOnly><PayrollPage /></ManufacturingOnly>} />

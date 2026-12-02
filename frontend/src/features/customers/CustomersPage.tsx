@@ -134,7 +134,7 @@ export function CustomersPage() {
 
       <Row className="customer-summary-row" gutter={[12, 12]} style={{ marginBottom: 16 }}>
         <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Khối lượng đã giao" value={rows.reduce((sum, row) => sum + (row.deliveredKg ?? 0), 0)} precision={3} suffix="kg" />
-          <DeliveredByCategory from={range?.[0]?.format("YYYY-MM-DD")} to={range?.[1]?.format("YYYY-MM-DD")}
+          <DeliveredByCategory hideCommonOnly from={range?.[0]?.format("YYYY-MM-DD")} to={range?.[1]?.format("YYYY-MM-DD")}
             customerIds={rows.map((row) => row.id)} scope={scope} shopKey={scope} />
         </Card></Col>
         <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Tiền hàng phải thu" value={formatMoney(rows.reduce((sum, row) => sum + row.totalSales, 0))} /></Card></Col>
@@ -161,7 +161,6 @@ export function CustomersPage() {
               ]
             : []),
           { title: "Tên khách", dataIndex: "name", align: "center", render: (name: string, row) => <>{name} {row.internalTransfer && <Tag color="blue">Nội bộ</Tag>}</> },
-          { title: "SĐT", dataIndex: "phone", align: "center", render: (v: string | null) => v || "—" },
           {
             title: "Tiền hàng phải thu",
             dataIndex: "totalSales",

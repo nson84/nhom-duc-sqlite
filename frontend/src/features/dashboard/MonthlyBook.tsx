@@ -12,7 +12,7 @@ import { useSession } from "../auth/auth-store";
 import { formatMoney } from "../../utils/money";
 import { OpeningInventory } from "../stock/OpeningInventory";
 
-type Count = { categoryId: number; category: string; rawKg: number | null; scrapKg: number | null; scrapValue: number | null; rawValue: number | null };
+type Count = { unitPricePerKg?: number | null; categoryId: number; category: string; rawKg: number | null; scrapKg: number | null; scrapValue: number | null; rawValue: number | null };
 type CategoryFlow = { categoryId: number; openingKg: number; purchasedKg: number; deliveredKg: number };
 type StockAtClose = { productId: number; categoryId: number; productName: string; categoryName: string; quantityBase: number };
 type Book = { categoryFlows?: CategoryFlow[]; stockAtClose?: StockAtClose[]; reconciliationBlock?: string | null; year: number; month: string; from: string; to: string; counts: Count[]; sales: number; purchases: number; expenses: number; closed: boolean; openingValue: number | null; endingValue: number | null; internalOut: number | null; profit: number | null };
@@ -76,17 +76,24 @@ export function MonthlyBookPage() {
     finally { setSaving(false); }
   }
   if (!month) return <Card title="Kiểm kê và chốt sổ tháng"><Link to="/">Chọn tháng ở Tổng quan</Link></Card>;
-  return <Card title="Kiểm kê và chốt sổ tháng" extra={<Typography.Text>Tháng {dayjs(`${month}-01`).format("MM/YYYY")}</Typography.Text>}>
+  return <Card size={distribution ? "default" : "small"} title="Kiểm kê và chốt sổ tháng" extra={<Typography.Text>Tháng {dayjs(`${month}-01`).format("MM/YYYY")}</Typography.Text>}>
     {error && <Alert type="error" showIcon message={error} style={{marginBottom:16}} />}
     {book && <>
       <p>{periodInfo.name} · {dayjs(book.from).format("DD/MM/YYYY")} – {dayjs(book.to).format("DD/MM/YYYY")} · {book.closed ? "Đã lưu bản chốt" : "Chưa chốt sổ tháng"}</p>
-      <OpeningInventory year={working.year} month={month} />
-      <Alert type="info" showIcon message="Kiểm kê tháng là tùy chọn"
-        description={<>Nếu chỉ chốt năm, bạn có thể bỏ qua màn này. Đến ngày kết thúc kỳ, {distribution
-          ? <>vào <Link to="/ton-kho">Tồn kho</Link> để kiểm kê, rồi vào <Link to="/chot-nam">Chốt năm</Link>.</>
-          : <>vào <Link to="/chot-nam">Chốt năm</Link> để mở quyết toán Xưởng.</>}</>} />
-      <p style={{ margin: "20px 0 12px" }}>Giá trị tồn đầu tháng: <Typography.Text strong>{formatMoney(book.openingValue)}</Typography.Text></p>
-      <p style={{ marginBottom: 20 }}>Các giá trị tiền được lấy tự động. Không cần nhập tiền tồn hoặc tiền vụn ở đây; cuối năm vẫn kiểm kê vụn và tính lãi theo số chốt năm.</p>
+      {distribution ? <>
+        <OpeningInventory year={working.year} month={month} />
+        <Alert type="info" showIcon message="Kiểm kê tháng là tùy chọn"
+          description={<>Đến ngày kết thúc kỳ, vào <Link to="/ton-kho">Tồn kho</Link> để kiểm kê, rồi vào <Link to="/chot-nam">Chốt kỳ</Link>.</>} />
+        <p style={{ margin: "20px 0 12px" }}>Giá trị tồn đầu tháng: <Typography.Text strong>{formatMoney(book.openingValue)}</Typography.Text></p>
+        <p style={{ marginBottom: 20 }}>Giá trị tồn lấy theo sổ nhập kho.</p>
+      </> : <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 20px", marginBottom: 12 }}>
+        <span>Tồn đầu tháng: <Typography.Text strong>{formatMoney(book.openingValue)}</Typography.Text></span>
+        <Typography.Text type="secondary">Kiểm kê tháng là tùy chọn. Nhập số cân và giá tồn, vụn nhôm có thể để trống.</Typography.Text>
+        <details style={{ flexBasis: "100%" }}>
+          <summary style={{ cursor: "pointer" }}>Chi tiết tồn đầu tháng</summary>
+          <OpeningInventory year={working.year} month={month} />
+        </details>
+      </div>}
       {book.reconciliationBlock && <Alert type="warning" showIcon message={book.reconciliationBlock} style={{ marginBottom: 16 }} />}
       {distribution && !book.closed ? <ResponsiveTable<StockCount>
         rowKey={row => `${row.productId}-${row.categoryId}`} pagination={false} dataSource={stockCounts ?? []}
@@ -111,15 +118,15 @@ export function MonthlyBookPage() {
           })),
           { title: "Điều chỉnh (kg)", render: (_: unknown, row: StockCount) =>
             row.rawKg == null ? "—" : (row.rawKg - row.quantityBase).toLocaleString("vi-VN", {maximumFractionDigits: 6}) },
-        ]} /> : <ResponsiveTable rowKey="categoryId" pagination={false} dataSource={counts} columns={[
+        ]} /> : <ResponsiveTable rowKey="categoryId" size={distribution ? "middle" : "small"} pagination={false} dataSource={counts} columns={[
         {title:"Loại nhôm", dataIndex:"category"},
         ...(!book.closed ? [
           { title: "Tồn đầu tháng (kg)", align: "center" as const, render: (_: unknown, row: Count) => formatCountKg(roundKg(categoryFlowById.get(row.categoryId)?.openingKg ?? 0)) },
-          { title: "Nhập trong tháng (kg)", align: "center" as const, render: (_: unknown, row: Count) => formatCountKg(roundKg(categoryFlowById.get(row.categoryId)?.purchasedKg ?? 0)) },
-          { title: "Giao trong tháng (kg)", align: "center" as const, render: (_: unknown, row: Count) => formatCountKg(roundKg(categoryFlowById.get(row.categoryId)?.deliveredKg ?? 0)) },
+          { title: "Nhập (kg)", align: "center" as const, render: (_: unknown, row: Count) => formatCountKg(roundKg(categoryFlowById.get(row.categoryId)?.purchasedKg ?? 0)) },
+          { title: "Giao (kg)", align: "center" as const, render: (_: unknown, row: Count) => formatCountKg(roundKg(categoryFlowById.get(row.categoryId)?.deliveredKg ?? 0)) },
         ] : []),
         ...(["rawKg", "scrapKg"] as const).map((key) => ({
-          title: key === "rawKg" ? "Nguyên liệu còn tồn (kg)" : "Vụn nhôm (không bắt buộc)",
+          title: key === "rawKg" ? "Nhôm tồn (kg)" : "Vụn (kg)",
           render: (_: unknown, row: Count) => {
             const flow = categoryFlowById.get(row.categoryId) ?? { openingKg: 0, purchasedKg: 0, deliveredKg: 0 };
             const netKg = roundKg(flow.openingKg + flow.purchasedKg - flow.deliveredKg);
@@ -134,11 +141,16 @@ export function MonthlyBookPage() {
               onChange={value => setCounts(rows => rows.map(item => item.categoryId === row.categoryId ? {...item, [key]: value} : item))} />;
           },
         })),
+        ...(distribution ? [] : [{ title: "Giá tồn (đ/kg)", render: (_: unknown, row: Count) => <InputNumber min={0} value={row.unitPricePerKg} disabled={book.closed}
+          aria-label={`Giá tồn của ${row.category}`} onChange={value => setCounts(rows => rows.map(item => item.categoryId === row.categoryId ? { ...item, unitPricePerKg: value } : item))} /> },
+        { title: "Tiền vụn (đ)", render: (_: unknown, row: Count) => <InputNumber min={0} value={row.scrapValue} disabled={book.closed}
+          aria-label={`Giá trị vụn nhôm của ${row.category}`} onChange={value => setCounts(rows => rows.map(item => item.categoryId === row.categoryId ? { ...item, scrapValue: value } : item))} /> },
+        { title: "Tiền nhôm tồn", render: (_: unknown, row: Count) => formatMoney(row.unitPricePerKg == null ? (row.rawValue ?? 0) : (row.rawKg ?? 0) * row.unitPricePerKg) }]),
       ]} />}
-      <Row gutter={[16, 16]} style={{ marginTop: 20, marginBottom: 20 }}>
+      <Row gutter={[12, 8]} style={{ marginBlock: distribution ? 20 : 12 }}>
         {[
-          { title: "Tiền bán hàng trong tháng", value: book.sales },
-          { title: "Giá trị nhập trong tháng", value: book.purchases },
+          { title: "Tiền bán tháng", value: book.sales },
+          { title: "Tiền nhập tháng", value: book.purchases },
           { title: "Chi phí hoạt động và tiền công", value: book.expenses },
           ...(book.closed ? [
             { title: "Giá trị tồn cuối tháng", value: book.endingValue },
@@ -146,8 +158,8 @@ export function MonthlyBookPage() {
             { title: "Lãi quản trị tháng (tham khảo)", value: book.profit },
           ] : []),
         ].map(item => <Col key={item.title} xs={24} sm={12} lg={8}>
-          <Card size="small" style={{ height: "100%" }} styles={{ body: { padding: 20, minHeight: 124 } }}>
-            <Statistic title={item.title} value={formatMoney(item.value)} />
+          <Card size="small" style={{ height: "100%" }} styles={{ body: distribution ? { padding: 20, minHeight: 124 } : { padding: "8px 12px" } }}>
+            <Statistic title={item.title} value={formatMoney(item.value)} valueStyle={distribution ? undefined : { fontSize: 20 }} />
           </Card>
         </Col>)}
       </Row>
@@ -155,6 +167,10 @@ export function MonthlyBookPage() {
       {!book.closed && <Space wrap>
         <Button type="primary" loading={saving} disabled={!!book.reconciliationBlock} onClick={() => {
           const rows = distribution ? stockCounts : counts;
+          if (!distribution && counts.some(row => (row.rawKg ?? 0) > 0 && row.unitPricePerKg == null)) {
+            message.warning("Nhập giá tồn đ/kg cho phần nguyên liệu còn lại.");
+            return;
+          }
           if (!rows || rows.some(row => row.rawKg == null)) {
             message.warning("Nhập đủ số cân thực tế. Nếu không kiểm kê tháng, chọn Bỏ qua.");
             return;
@@ -201,7 +217,7 @@ export function MonthlyBookReminder() {
     const key = "monthly-book-reminder:"+shop+":"+dayjs().format("YYYY-MM");
     localStorage.setItem(key, JSON.stringify(action==="later" ? {until:Date.now()+3*60*60*1000} : {dismissed:true}));
     setOpen(false);
-    if (action==="yes") navigate("/chot-so-thang");
+    if (action==="yes") navigate(shop === "MANUFACTURING" ? "/quyet-toan-xuong#chot-thang" : "/chot-so-thang");
   }
   return <Modal open={open} width="60vw" styles={{body:{padding:"24px 0"},wrapper:{minWidth:320}}} title="Hôm nay cuối tháng rồi, bạn có muốn chốt sổ theo tháng không?" closable={false} maskClosable={false} footer={<Space wrap><Button onClick={()=>choose("later")}>Nhắc tôi sau 3 tiếng</Button><Button onClick={()=>choose("no")}>Không</Button><Button type="primary" onClick={()=>choose("yes")}>Có, kiểm kê cuối tháng</Button></Space>}>
     Chọn Có để nhập số nhôm còn tồn và lưu sổ tháng {dayjs().format("MM/YYYY")}.

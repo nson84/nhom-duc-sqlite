@@ -199,3 +199,9 @@ PUT /api/v1/suppliers/{id} cập nhật tên, số điện thoại và ghi chú 
 Phiếu nhập hỗ trợ pricingBasis LINE. Khi gửi yêu cầu, unitPrice của dòng LINE là thành tiền hàng. Khi đọc lại, lineTotal là thành tiền gốc và unitPrice là giá mỗi kg đã làm tròn 4 chữ số thập phân. Cước vận chuyển được gửi riêng.
 
 Giao dịch Thu chi nhận và trả paperSource để phân biệt theo ngày thực chi với theo ngày từ sổ giấy. monthlySummary xác định khoản tổng tháng.
+
+**POST /api/v1/stock-documents/monthly-sales** nhận `{ documents: DocumentRequest[] }` (1–500 dòng). Tất cả là phiếu bán ngoài cùng khách hàng và tháng giao. Trả về danh sách phiếu đã lưu trong một giao dịch.
+
+Kiểm kê Xưởng theo kỳ và chốt sổ tháng hỗ trợ trường đơn giá nhập tay `unitPricePerKg` trên dòng kiểm kê.
+
+Xác nhận nhiều phiếu bán nháp qua `POST /api/v1/stock-documents/sales/confirm-batch`, gửi `{ids: number[]}` tối đa 500 mã và nhận số phiếu được xác nhận.

@@ -36,3 +36,5 @@ Danh mục hiển thị cả Nhôm chung và các sản phẩm khác để chọ
 Mã sản phẩm mới được cấp khi lưu, dạng SP-0001 và tăng theo thứ tự trong danh mục.
 
 Mã sản phẩm trong danh mục dùng dạng SP-0001. Khi nâng cấp hoặc dựng lại từ bản sao lưu cũ, hệ thống đổi mã cũ và mã tham chiếu trên dòng phiếu theo cùng bảng ánh xạ.
+
+Form thêm sản phẩm có thể mở từ phiếu bán với tên đã nhập sẵn. Lưu xong quay về phiếu bán đang nhập.

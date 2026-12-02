@@ -367,6 +367,19 @@ public class StockDocumentService {
 	}
 
 	@Transactional
+	public List<DocumentDto> createMonthlySales(List<DocumentRequest> requests) {
+		var month = java.time.YearMonth.from(requests.get(0).documentDate());
+		var customer = requests.get(0).customerId();
+		if (customer == null || requests.stream().anyMatch(request -> !"SALE".equals(request.documentType())
+				|| Boolean.TRUE.equals(request.internal()) || !customer.equals(request.customerId())
+				|| !month.equals(java.time.YearMonth.from(request.documentDate())))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chọn một khách hàng và các ngày giao trong cùng tháng", null);
+		}
+		return requests.stream().map(request -> shops.isDistribution()
+				? saveAndConfirm(null, request) : createDraft(request)).toList();
+	}
+
+	@Transactional
 	public DocumentDto createDraft(DocumentRequest request) {
 		return createDraft(request, false);
 	}
@@ -588,6 +601,23 @@ public class StockDocumentService {
 	@Transactional
 	public DocumentDto confirm(long id) {
 		return confirm(id, false);
+	}
+
+	@Transactional
+	public int confirmSales(List<Long> ids) {
+		List<Long> uniqueIds = ids.stream().distinct().sorted().toList();
+		for (long id : uniqueIds) {
+			DocRow doc = lock(id);
+			if (!"SALE".equals(doc.type()) || !"DRAFT".equals(doc.status())) {
+				throw invalidBatchSale(doc.code());
+			}
+			confirm(id);
+		}
+		return uniqueIds.size();
+	}
+
+	private BusinessException invalidBatchSale(String code) {
+		return new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu " + code + " không còn là phiếu bán nháp.", null);
 	}
 
 	private DocumentDto confirm(long id, boolean allowLockedMonth) {
@@ -1331,6 +1361,7 @@ public class StockDocumentService {
 		if ("SALE".equals(request.documentType()) && request.items().stream().anyMatch(item ->
 				!java.util.Objects.equals(item.pricingBasis(), pricingBasis)
 				|| (pricingBasis != null && !"LINE".equals(pricingBasis)
+					&& !(!shops.isDistribution() && !internalSale && "KG".equals(pricingBasis))
 					&& item.unitPrice().compareTo(firstItem.unitPrice()) != 0))) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Phiếu phải dùng cùng cách tính tiền và cùng đơn giá khi tính theo tổng cân", null);
