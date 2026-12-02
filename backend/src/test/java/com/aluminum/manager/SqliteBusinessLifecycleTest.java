@@ -26,6 +26,7 @@ import com.aluminum.manager.finance.AnnualBookService;
 import com.aluminum.manager.finance.FinanceDtos.*;
 import com.aluminum.manager.finance.FinanceService;
 import com.aluminum.manager.inventory.StockController;
+import com.aluminum.manager.inventory.SupplierController;
 import com.aluminum.manager.inventory.StockDocumentService;
 import com.aluminum.manager.inventory.StockDtos.*;
 import com.aluminum.manager.security.AuthenticatedAdmin;
@@ -89,6 +90,7 @@ class SqliteBusinessLifecycleTest {
 	@Autowired private CustomerService customers;
 	@Autowired private StockDocumentService stockDocs;
 	@Autowired private StockController stockController;
+	@Autowired private SupplierController suppliers;
 	@Autowired private MonthlyBookController monthlyBook;
 	@Autowired private DashboardService dashboard;
 	@Autowired private InventoryCarryoverService carryover;
@@ -658,6 +660,128 @@ class SqliteBusinessLifecycleTest {
 		actAs("phanphoi", UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION);
 		var reversed = stockDocs.reverse(internalDoc.id(), "Hủy chuyển thử");
 		assertNotNull(reversed.reversalOfDocumentId());
+		// The workshop can initiate the same transfer and retry without recording it twice.
+		actAs("xuong", UserRole.MANUFACTURING, ShopContext.MANUFACTURING);
+		var line = mfgInternal.items().get(0);
+		long kgUnit = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id = ? AND unit_name = 'kg'",
+				Long.class, line.productId());
+		var request = new DocumentRequest("PURCHASE", transferAt, "Phân phối", null,
+				"Hải", "Kho Xưởng", null, BigDecimal.ZERO, null, null, "workshop-int-1",
+				List.of(new ItemRequest(line.productId(), line.categoryId(), kgUnit,
+						new BigDecimal("40"), new BigDecimal("70000000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "TON")), true);
+		var purchase = stockDocs.saveAndConfirm(null, request);
+		assertNotNull(purchase.internalPairDocumentId());
+		actAs("phanphoi", UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION);
+		var sale = stockDocs.getForView(purchase.internalPairDocumentId());
+		assertTrue(sale.internal());
+		assertEquals(purchase.id(), sale.internalPairDocumentId());
+		assertEquals(0, purchase.totalAmount().compareTo(sale.totalAmount()));
+		assertBd("40", sale.items().get(0).quantityBase());
+		assertBd("2800000", sale.totalAmount());
+		assertEquals("TON", sale.items().get(0).pricingBasis());
+		actAs("xuong", UserRole.MANUFACTURING, ShopContext.MANUFACTURING);
+		assertEquals(purchase.id(), stockDocs.saveAndConfirm(null, request).id());
+		assertNotNull(stockDocs.reverse(purchase.id(), "Đảo phiếu nhập nội bộ").reversalOfDocumentId());
+		stockDocs.ensureCommonAluminum();
+		long rawCategory = jdbc.queryForObject("""
+				SELECT c.id FROM product_categories c JOIN shops s ON s.id = c.shop_id
+				WHERE c.name = 'Nhôm chung' AND s.code = 'MANUFACTURING'
+				""", Long.class);
+		long workshopCustomer = jdbc.queryForObject("""
+				SELECT MIN(c.id) FROM customers c JOIN shops s ON s.id = c.shop_id WHERE s.code = 'MANUFACTURING'
+				""", Long.class);
+		for (String basis : List.of("LINE", "TON")) {
+			var workshopSale = stockDocs.confirm(stockDocs.createDraft(new DocumentRequest("SALE", transferAt, null, workshopCustomer,
+					"Hải", "Người nhận", null, BigDecimal.ZERO, null, null, "workshop-price-" + basis,
+					List.of(
+							new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("80"),
+									new BigDecimal("LINE".equals(basis) ? "22000000" : "270000000"),
+									BigDecimal.ZERO, "kg", null, null, null, null, null, basis),
+							new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("20"),
+									new BigDecimal("LINE".equals(basis) ? "5000000" : "270000000"),
+									BigDecimal.ZERO, "kg", null, null, null, null, null, basis)), false)).id());
+			assertBd("27000000", workshopSale.totalAmount());
+			assertEquals(basis, workshopSale.items().get(0).pricingBasis());
+			stockDocs.reverse(workshopSale.id(), "Đảo phiếu thử cách tính tiền");
+		}
+
+		actAs("phanphoi", UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION);
+		long rawProduct = jdbc.queryForObject("""
+				SELECT p.id FROM products p JOIN shops s ON s.id = p.shop_id
+				WHERE p.common_material = 1 AND s.code = 'DISTRIBUTION'
+				""", Long.class);
+		long rawDistCategory = jdbc.queryForObject("""
+				SELECT c.id FROM product_categories c JOIN shops s ON s.id = c.shop_id
+				WHERE c.name = 'Nhôm chung' AND s.code = 'DISTRIBUTION'
+				""", Long.class);
+		long rawKg = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id = ? AND unit_name = 'kg'",
+				Long.class, rawProduct);
+		var freightDraft = stockDocs.createDraft(new DocumentRequest("PURCHASE", transferAt, "Dũng", null,
+				"Dũng", "Hải", null, BigDecimal.ZERO, null, null, "raw-purchase-kg",
+				List.of(new ItemRequest(rawProduct, rawDistCategory, rawKg, new BigDecimal("5896"),
+						new BigDecimal("50000000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "TON")),
+				false, false, new BigDecimal("650000")));
+		String freightSql = " FROM financial_transactions WHERE reference_type = 'STOCK_DOCUMENT'"
+				+ " AND category = 'OPERATING_EXPENSE' AND reference_id = ?";
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*)" + freightSql, Integer.class, freightDraft.id()));
+		var received = stockDocs.confirm(freightDraft.id());
+		assertBd("294800000", received.totalAmount());
+		assertBd("650000", received.freightAmount());
+		assertBd("0", received.paidAmount());
+		assertTrue(received.payments().isEmpty());
+		assertEquals(1, jdbc.queryForObject("SELECT COUNT(*)" + freightSql, Integer.class, received.id()));
+		assertBd("650000", jdbc.queryForObject("SELECT amount" + freightSql, BigDecimal.class, received.id()));
+		var freightNote = jdbc.queryForObject("SELECT description" + freightSql, String.class, received.id());
+		assertTrue(freightNote.contains(received.documentCode()));
+		assertTrue(freightNote.contains("NCC Dũng"));
+		assertTrue(freightNote.contains(transferAt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))));
+		assertTrue(freightNote.contains("5896 kg"));
+		assertTrue(freightNote.contains("294800000 đ"));
+		assertTrue(suppliers.unlinked().data().stream().anyMatch(row -> row.id() == received.id()));
+		var supplier = suppliers.save(new SupplierController.SaveRequest("Dũng", "0900000000", null, received.id())).data();
+		assertEquals(supplier.id(), stockDocs.getSupplierPurchaseHistory(received.id()).supplierId());
+		assertBd("294800000", suppliers.detail(supplier.id()).data().purchases().get(0).debt());
+		stockDocs.addPayment(received.id(), new PaymentRequest(
+				new BigDecimal("40000000"), "CASH", transferAt, null, "supplier-payment-1", null, "Hải"));
+		stockDocs.addPayment(received.id(), new PaymentRequest(
+				new BigDecimal("20000000"), "CASH", transferAt, null, "supplier-payment-2", null, "Hải"));
+		var supplierTotals = suppliers.list().data().get(0);
+		assertBd("60000000", supplierTotals.paid());
+		assertBd("234800000", supplierTotals.debt());
+		assertBd("650000", suppliers.detail(supplier.id()).data().purchases().get(0).freight());
+		assertBd("5896", suppliers.detail(supplier.id()).data().purchases().get(0).quantityKg());
+		var secondDraft = stockDocs.createDraft(new DocumentRequest("PURCHASE", transferAt, "DŨNG", null,
+				"Dũng", "Hải", null, BigDecimal.ZERO, null, null, "second-supplier-draft",
+				List.of(new ItemRequest(rawProduct, rawDistCategory, rawKg, BigDecimal.ONE, new BigDecimal("50000"),
+						BigDecimal.ZERO, "kg", null, null, null, null, null, "KG")), false));
+		assertEquals(supplier.id(), secondDraft.supplierId());
+		stockDocs.cancelDraft(secondDraft.id());
+		var updatedSupplier = suppliers.update(supplier.id(), new SupplierController.UpdateRequest("Dũng Hưng Yên", "0912345678", "Nhà cung cấp nhôm")).data();
+		assertEquals("0912345678", updatedSupplier.phone());
+		assertEquals("Dũng", suppliers.detail(supplier.id()).data().purchases().get(0).supplierOnDocument());
+		actAs("xuong", UserRole.MANUFACTURING, ShopContext.MANUFACTURING);
+		assertTrue(suppliers.list().data().isEmpty());
+		actAs("phanphoi", UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION);
+		var pieces = List.of(120, 290, 130).stream().map(kg -> new ItemRequest(rawProduct, rawDistCategory, rawKg,
+				BigDecimal.valueOf(kg), new BigDecimal("50000000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "TON")).toList();
+		var pieceSale = stockDocs.saveAndConfirm(null, new DocumentRequest("SALE", transferAt, "Khách mua", null,
+				"Thuấn", "Người nhận", null, BigDecimal.ZERO, null, null, "raw-sale-pieces", pieces, false));
+		assertBd("27000000", pieceSale.totalAmount());
+		assertBd("540", pieceSale.items().stream().map(item -> item.quantityBase()).reduce(BigDecimal.ZERO, BigDecimal::add));
+		var rawBalance = jdbc.queryForObject("SELECT quantity_base FROM stock_balances WHERE product_id = ? AND category_id = ?",
+				BigDecimal.class, rawProduct, rawDistCategory);
+		assertBd("5356", rawBalance);
+
+		var exactTotal = stockDocs.confirm(stockDocs.createDraft(new DocumentRequest("PURCHASE", transferAt, "Dũng Hưng Yên", null,
+				"Dũng", "Hải", null, BigDecimal.ZERO, null, null, "purchase-enter-line-total",
+				List.of(new ItemRequest(rawProduct, rawDistCategory, rawKg, new BigDecimal("5855"),
+						new BigDecimal("390200000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "LINE")),
+				false, false, new BigDecimal("1000000"))).id());
+		assertBd("390200000", exactTotal.totalAmount());
+		assertBd("390200000", exactTotal.items().get(0).lineTotal());
+		assertBd("66643.8941", exactTotal.items().get(0).unitPrice());
+		assertBd("1000000", exactTotal.freightAmount());
+		assertBd("0", exactTotal.paidAmount());
 	}
 
 	@Test

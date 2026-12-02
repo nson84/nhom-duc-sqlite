@@ -20,7 +20,7 @@ Hộp thoại lịch sử hiển thị tối đa 3 mốc gần nhất theo thứ
 - Ảnh lưu khi bấm lưu sản phẩm. Đồng bộ danh mục chép ảnh sang Xưởng cho cả sản phẩm mới và sản phẩm đã có cùng mã.
 - Đơn vị quy đổi kg/tạ/tấn tự tạo nội bộ
 - **Loại nhôm** có giá nhập theo tấn và các ô giá bán kg, tạ, tấn nhập riêng. Khi tạo loại hoặc đổi một trong bốn giá qua form sửa, hệ thống lưu cả bộ giá theo ngày hiệu lực. Lịch sử hiển thị bốn giá và cho áp dụng lại bộ cũ từ hôm nay. Dòng cũ thiếu giá bán chỉ xem được.
-- Mọi SP dùng được mọi loại trong shop. Form sản phẩm không gợi ý tên từ danh sách loại nhôm và không có ô loại nhôm. Chọn sản phẩm và loại nhôm riêng trên từng dòng phiếu.
+- Phiếu mới sử dụng Nhôm chung. Danh mục sản phẩm dùng để chọn thành phẩm Xưởng. Loại nhôm cũ vẫn tra cứu được để đối chiếu phiếu đã lưu.
 - Tồn theo cặp **SP + loại nhôm** (kg) — **tồn riêng từng shop**, không chia sẻ
 - **Đồng bộ danh mục** (nút trên trang): đẩy SP + loại sang shop kia (khớp mã SP / tên loại). Loại mới chỉ copy giá nhập tham khảo, để giá bán Xưởng bằng 0 để người dùng đặt riêng; loại đã có cập nhật giá nhập tham khảo theo mốc có hiệu lực nhưng giữ giá bán, mô tả và trạng thái Xưởng. SP đã có chỉ đồng bộ tên và ảnh, giữ mô tả/trạng thái Xưởng. Sau đồng bộ, Xưởng được nhắc kiểm tra giá bán bằng cảnh báo và viền vàng các ô giá; có thể sửa giá hoặc xác nhận giữ nguyên. Phục vụ xuất nội bộ dễ chọn cùng mã/loại — **không đồng bộ tồn**
 - Thông báo yêu cầu kiểm tra giá bán sau đồng bộ hiện lưu ở trình duyệt dùng chung giữa hai sổ, không phải một trạng thái lưu trên server.
@@ -31,3 +31,8 @@ Hộp thoại lịch sử hiển thị tối đa 3 mốc gần nhất theo thứ
 ## Bổ sung theo code hiện tại
 
 Xưởng ẩn cột tồn vì không trừ tồn theo phiếu bán. Giá nhập theo loại là giá tham khảo, tách khỏi giá nhập thực tế trên phiếu.
+Danh mục hiển thị cả Nhôm chung và các sản phẩm khác để chọn trên từng dòng phiếu nhập.
+
+Mã sản phẩm mới được cấp khi lưu, dạng SP-0001 và tăng theo thứ tự trong danh mục.
+
+Mã sản phẩm trong danh mục dùng dạng SP-0001. Khi nâng cấp hoặc dựng lại từ bản sao lưu cũ, hệ thống đổi mã cũ và mã tham chiếu trên dòng phiếu theo cùng bảng ánh xạ.

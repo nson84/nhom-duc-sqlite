@@ -75,3 +75,5 @@ SQLite-only: `BackupService` xuất `.ndbak` V2 từ SQLite giữ đúng số th
 - Toàn bộ kịch bản từ `BackupBusinessMysqlIT`, `BackupCapacityMysqlIT`, `StagedRestoreMysqlIT` đã chuyển sang `BackupBusinessSqliteTest`, `BackupCapacitySqliteTest` và `StagedRestoreServiceTest` chạy mặc định cùng `mvnw test`; `R2LiveRecoveryIT` dựng thử sang SQLite `@TempDir`.
 
 - Kiểm tra bản trên R2 (`CloudBackupService.verify`) giải mã và xác nhận marker đầu/cuối V2 bằng bộ đệm cố định, không giữ toàn bộ SQL/ảnh giải nén. Luồng dựng SQLite staging vẫn có giới hạn RAM riêng; không thay đổi định dạng archive hoặc thuật toán mã hóa.
+
+Mã sản phẩm trong danh mục dùng dạng SP-0001. Khi nâng cấp hoặc dựng lại từ bản sao lưu cũ, hệ thống đổi mã cũ và mã tham chiếu trên dòng phiếu theo cùng bảng ánh xạ.

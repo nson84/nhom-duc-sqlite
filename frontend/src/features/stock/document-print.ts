@@ -1,3 +1,4 @@
+import { shopStore } from "../shop/shop-store";
 import dayjs from "dayjs";
 import { message } from "antd";
 import { formatMoney } from "../../utils/money";
@@ -48,6 +49,25 @@ function paymentMethodLabel(raw: string | null | undefined): string {
   return value;
 }
 
+export function formatStockItemPrice(item: DocumentItem, doc: StockDocument): string {
+  if (item.pricingBasis === "LINE" && (doc.documentType === "PURCHASE" || doc.internal)) {
+    const pricePerKg = item.quantityBase > 0 ? item.lineTotal / item.quantityBase : item.unitPrice;
+    return `≈ ${formatMoney(pricePerKg)}/kg`;
+  }
+  const suffix = item.pricingBasis === "LINE" ? " / sản phẩm"
+    : item.pricingBasis === "TON" ? " / tấn"
+    : item.pricingBasis === "TA" ? " / tạ"
+    : item.pricingBasis === "KG" ? " / kg"
+    : item.billingUnit === "m2" || item.unitName === "m²" ? " / m²" : "";
+  return formatMoney(item.unitPrice) + suffix;
+}
+
+export function stockItemLabel(doc: StockDocument, item: DocumentItem, index: number): string {
+  return doc.documentType === "SALE" && item.categoryName === "Nhôm chung" && shopStore.get() === "DISTRIBUTION"
+    ? `Cục nhôm ${index + 1}`
+    : item.productName;
+}
+
 function buildItemRows(doc: StockDocument): string {
   return doc.items
     .map((item, index) => {
@@ -63,11 +83,11 @@ function buildItemRows(doc: StockDocument): string {
       const note = isM2 ? `Trừ tồn ${formatQtyInput(item.quantityBase)} kg` : "";
       return `<tr>
         <td class="c">${index + 1}</td>
-        <td>${escapeHtml(item.productName)}${note ? `<div class="muted">${escapeHtml(note)}</div>` : ""}</td>
+        <td>${escapeHtml(stockItemLabel(doc, item, index))}${note ? `<div class="muted">${escapeHtml(note)}</div>` : ""}</td>
         <td>${escapeHtml(item.categoryName)}</td>
         <td class="c">${escapeHtml(unitLabel)}</td>
         <td>${qtyLabel}</td>
-        <td>${formatMoney(item.unitPrice)}</td>
+        <td>${formatStockItemPrice(item, doc)}</td>
         <td>${formatMoney(item.lineTotal)}</td>
       </tr>`;
     })
@@ -385,7 +405,7 @@ function buildHtml(params: {
     </div>
 
     <div class="footer-note">
-      In lúc ${dayjs().format("DD/MM/YYYY HH:mm")} · Chọn máy in “Microsoft Print to PDF” hoặc “Lưu thành PDF” để lưu bản PDF.
+      In ngày ${dayjs().format("DD/MM/YYYY")} · Chọn máy in “Microsoft Print to PDF” hoặc “Lưu thành PDF” để lưu bản PDF.
     </div>
   </div>
   <script>
@@ -425,12 +445,12 @@ export async function buildSaleInvoiceHtml(params: {
   const remaining = Math.max(0, Number(doc.totalAmount) - Number(doc.paidAmount));
   const rows = (doc.items ?? [])
     .map(
-      (item) => `<tr>
-        <td>${escapeHtml(item.productName)}</td>
+      (item, index) => `<tr>
+        <td>${escapeHtml(stockItemLabel(doc, item, index))}</td>
         <td>${escapeHtml(item.categoryName) || "—"}</td>
         <td>${escapeHtml(invoiceQty(item))}</td>
         <td>${escapeHtml(invoiceUnit(item))}</td>
-        <td>${formatMoney(item.unitPrice)}</td>
+        <td>${formatStockItemPrice(item, doc)}</td>
         <td>${formatMoney(item.lineTotal)}</td>
       </tr>`,
     )
@@ -536,6 +556,7 @@ export async function buildSaleInvoiceHtml(params: {
       </tbody>
     </table>
     <div class="sum">Tổng cộng: ${formatMoney(doc.totalAmount)}</div>
+    ${(doc.freightAmount ?? 0) > 0 ? `<div class="sum">Cước vận chuyển: ${formatMoney(doc.freightAmount ?? 0)}</div>` : ""}
     ${qrBlock}
   </div>
 </body>

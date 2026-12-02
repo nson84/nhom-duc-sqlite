@@ -68,3 +68,13 @@ Profile `sqlite`: `StockDocumentService`, `DocumentSequenceService` và `StockCo
 
 - `StockDocumentService.preCountQuantity`: bổ sung điều kiện `d.reversal_of_document_id IS NULL` khi trừ các điều chỉnh kiểm kê trước đó, tránh việc phiếu đảo bán (`ADJUSTMENT_IN`) làm giảm sai tồn cơ sở khi kiểm kê Phân phối.
 - `GlobalExceptionHandler`: ánh xạ `ConcurrencyFailureException` (`CannotAcquireLockException` từ `SQLITE_BUSY`/`SQLITE_LOCKED`) sang HTTP `503 DATABASE_BUSY` với thông báo tiếng Việt rõ ràng thay vì HTTP 500. Có ca kiểm thử `SqliteConcurrencyAndIdempotencyTest`.
+
+Xưởng có thể khởi tạo chuyển nội bộ bằng phiếu nhập. Khi xác nhận, hệ thống ghi phiếu xuất đối ứng Phân phối trong cùng giao dịch, dùng đúng kg và tổng tiền của phiếu nhập. Thiếu tồn, thiếu dòng hàng tương ứng hoặc tháng chưa mở thì hoàn tác cả hai sổ.
+
+Cước phiếu nhập nhà cung cấp tạo một khoản chi cùng giao dịch xác nhận, cập nhật khi sửa phiếu và hủy khi đảo phiếu. Khoản này tách khỏi công nợ tiền hàng.
+
+Danh mục nhà cung cấp theo shop cho phép gắn nhà cung cấp đã lưu trên phiếu mới và gắn thủ công phiếu cũ. Chi tiết tổng hợp tiền hàng và khoản thanh toán đã xác nhận, hiển thị cước riêng.
+
+Hồ sơ nhà cung cấp cho sửa tên, điện thoại, ghi chú trong cùng cửa hàng và giữ liên kết theo ID. Chi tiết phiếu của nhà cung cấp trả khối lượng cơ sở theo kg.
+
+Dòng phiếu nhập có pricingBasis LINE lấy số tiền hàng từ giá trị yêu cầu, lưu thành tiền chính xác và tính đơn giá theo kg riêng. Cước không tham gia phép tính.

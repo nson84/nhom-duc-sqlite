@@ -2,7 +2,7 @@
 
 Khóa chính của `shop_month_periods` và `monthly_books` gồm `shop_id`, `month_start`, `period_year` từ SQLite V50. Migration giữ lại mã kỳ và dữ liệu của từng dòng cũ.
 
-Schema SQLite duy nhất được quản lý bằng Flyway trong `backend/src/main/resources/db/sqlite` (từ `V48__baseline.sql` gộp toàn bộ lịch sử nghiệp vụ V1..V48, `V49` thêm chỉ mục duy nhất theo sổ và tên khách dùng collation `customer_name`, và `V50` phạm vi tháng theo kỳ làm việc). Sơ đồ dưới đây là quan hệ nghiệp vụ chính. Chi tiết khóa và ràng buộc nằm trong migration SQLite.
+Schema SQLite duy nhất được quản lý bằng Flyway trong `backend/src/main/resources/db/sqlite` (từ `V48__baseline.sql` gộp toàn bộ lịch sử nghiệp vụ V1..V48, `V49` thêm chỉ mục duy nhất theo sổ và tên khách dùng collation `customer_name`, `V50` phạm vi tháng theo kỳ làm việc và `V51` thêm `stock_document_items.pricing_basis` để lưu đơn vị giá hoặc giá trọn sản phẩm). Sơ đồ dưới đây là quan hệ nghiệp vụ chính. Chi tiết khóa và ràng buộc nằm trong migration SQLite.
 
 ```mermaid
 erDiagram
@@ -66,3 +66,9 @@ V45 thêm stock_documents.paper_source và financial_transactions.monthly_summar
 
 V46 thêm đơn giá tăng ca buổi vào `employee_pay_rates` (mặc định 0) và đơn vị tính vào `overtime_records` (mặc định HOUR cho bản ghi cũ). Bản ghi SESSION lưu 0 giờ, đơn giá buổi trong `hourly_rate_snapshot`, thành tiền trong `amount`; không sửa số tiền tăng ca lịch sử.
 V47 cho phép `backup_logs.status=PRUNED` để giữ nhật ký sau khi ứng dụng dọn tệp backup cũ trên máy.
+
+V54 thêm stock_documents.freight_amount mặc định 0 và chỉ mục bảo đảm mỗi phiếu nhập có tối đa một khoản chi cước liên kết.
+
+V55 thêm suppliers theo shop với khóa duy nhất trên tên chuẩn hóa và stock_documents.supplier_id để liên kết phiếu nhập. Phần tên đã ghi trên chứng từ được giữ để đối chiếu.
+
+V56 thêm financial_transactions.paper_source mặc định 0. Phiếu tổng tháng cũ vẫn được nhận diện bằng monthly_summary.

@@ -1,5 +1,5 @@
 import type { AnnualBook } from "./annual-book-api";
-import { expenseLabelFromDescription } from "../finance/expense-kinds";
+import { expenseLabelFromDescription, formatExpenseNote } from "../finance/expense-kinds";
 
 const money = (value: number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value) + " đ";
 const qty = (value: number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(value);
@@ -50,7 +50,7 @@ function transactions(book: AnnualBook, kind: "receipts" | "expenses") {
       const rows = entries.filter((entry) => groupOf(entry) === category);
       return `<h3>${esc(categoryNames[category] ?? category)} · ${money(sum(rows.map((entry) => entry.amount)))}</h3>`
         + table(["Ngày / tháng", "Mã", ...(kind === "expenses" ? ["Người trả", "Người thu"] : ["Người thu"]), "Nội dung", "Số tiền"], rows.map((entry) => {
-          let description = entry.description ?? "";
+          let description = formatExpenseNote(entry.description);
           let person = entry.spentBy ?? "";
           let receiver = "";
           if (kind === "receipts" || entry.category === "PURCHASE_PAYMENT") {

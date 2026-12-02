@@ -101,7 +101,7 @@ public final class CatalogDtos {
 
 	/** SP chỉ mã / tên / ảnh / trạng thái. */
 	public record ProductRequest(
-			@Size(max = 50, message = "Mã nhôm tối đa 50 ký tự") String productCode,
+			@Size(max = 50, message = "Mã sản phẩm tối đa 50 ký tự") String productCode,
 			@NotBlank(message = "Nhập tên sản phẩm") @Size(max = 200) String name,
 		Long categoryId,
 			@Size(max = 2_000_000, message = "Ảnh vượt quá dung lượng cho phép") String imagePath,

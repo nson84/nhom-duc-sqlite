@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.stereotype.Service;
 
 /** Builds a separate SQLite database for archive verification. */
@@ -80,6 +82,8 @@ public class StagedRestoreService {
 				try (var connection = source.getConnection(); var query = connection.createStatement()) {
 					if (sql != null) {
 						statements = SqliteArchiveImport.importArchive(connection, sql);
+						ScriptUtils.executeSqlScript(connection,
+								new ClassPathResource("db/sqlite/V53__normalize_product_codes.sql"));
 					} else {
 						try (var check = query.executeQuery("PRAGMA integrity_check")) {
 							if (!check.next() || !"ok".equals(check.getString(1)) || check.next()) {

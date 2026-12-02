@@ -53,7 +53,6 @@ import {
   writeSessionDraft,
 } from "../../utils/session-draft";
 import {
-  getNextProductCode,
   listCategories,
   listProducts,
   listPurchasePrices,
@@ -185,9 +184,11 @@ export function ProductsPage() {
                 Đồng bộ sang Xưởng
               </AppActionButton>
             ) : null}
-            <AppActionButton tone="secondary" icon={<SwapOutlined />} onClick={() => setShowCategories(true)}>
-              Loại nhôm
-            </AppActionButton>
+            {categories.some((category) => category.name !== "Nhôm chung") && (
+              <AppActionButton tone="secondary" icon={<SwapOutlined />} onClick={() => setShowCategories(true)}>
+                Loại nhôm cũ
+              </AppActionButton>
+            )}
             <AppActionButton tone="create" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
               Sản phẩm
             </AppActionButton>
@@ -239,7 +240,7 @@ export function ProductsPage() {
                 <span style={{ color: "var(--color-text-secondary)" }}>—</span>
               ),
           },
-          { title: "Mã nhôm", dataIndex: "productCode", width: 120, align: "center" },
+          { title: "Mã sản phẩm", dataIndex: "productCode", width: 120, align: "center" },
           { title: "Tên sản phẩm", dataIndex: "name", align: "center" },
           ...(!sellByKg ? [{
             title: "Tồn (tấn)",
@@ -282,7 +283,7 @@ export function ProductsPage() {
         />
       ) : null}
       {showCategories ? (
-        <CategoriesModal categories={categories} initialCategoryId={requestedCategoryId} onClose={() => {
+        <CategoriesModal categories={categories.filter((category) => category.name !== "Nhôm chung")} initialCategoryId={requestedCategoryId} onClose={() => {
           setShowCategories(false);
           if (requestedCategoryId) setSearchParams({}, { replace: true });
         }} onChanged={() => void load()} />
@@ -347,14 +348,7 @@ function ProductModal({
       form.setFieldsValue(draft.values);
       return;
     }
-    if (!product) {
-      getNextProductCode()
-        .then((code) => {
-          form.setFieldValue("productCode", String(code));
-          persistDraft();
-        })
-        .catch(() => undefined);
-    }
+
   }, [product, form, targetId, persistDraft]);
 
   return (
@@ -389,7 +383,7 @@ function ProductModal({
           setSaving(true);
           try {
             await saveProduct(product?.id, {
-              productCode: values.productCode,
+              productCode: product?.productCode ?? "",
               name: values.name,
               categoryId: product?.categoryId ?? null,
               imagePath: values.imagePath,

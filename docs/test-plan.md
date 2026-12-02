@@ -13,7 +13,7 @@
   - `BackupBusinessMysqlIT` → `BackupBusinessSqliteTest` (round-trip đầy đủ 2 sổ, ảnh, timestamp lịch sử, tác giả lịch sử inactive, cách ly máy mới).
   - `BackupCapacityMysqlIT` → `BackupCapacitySqliteTest` (sao lưu sát ngưỡng 32 MiB và vượt ngưỡng giữ nguyên bản hợp lệ trước đó).
   - `StagedRestoreMysqlIT` → gộp vào `StagedRestoreServiceTest` (từ chối FK hỏng, giải mã chuỗi escape lịch sử V2 + ảnh vào SQLite).
-  - `PayrollMigrationMysqlIT` + `ProductionCopyUpgradeIT` → `SqliteMigrationUpgradeTest` (kiểm tra ràng buộc `chk_payroll_total` và nâng cấp Flyway SQLite `V48 → V50` bảo toàn hash từng dòng + idempotent).
+  - `PayrollMigrationMysqlIT` + `ProductionCopyUpgradeIT` → `SqliteMigrationUpgradeTest` (kiểm tra ràng buộc `chk_payroll_total` và nâng cấp Flyway SQLite `V48 → V51` bảo toàn hash từng dòng + idempotent).
   - `R2LiveRecoveryIT` chuyển sang dựng thử trên SQLite `@TempDir` (opt-in qua `ALUMINUM_TEST_R2_CONFIG_FILE` trên Windows).
 - **Script & Desktop**: `scripts/test-windows-build.ps1`, `scripts/test-recovered-backend.ps1` (SQLite profile isolation), `cargo check --offline` + `cargo test --offline` (5/5 đạt), `node --test tests/*.test.mjs` (16/16 đạt) và `npm run build` đạt.
 - **Hạng mục `NOT_VERIFIED` tại môi trường sandbox**: `R2CloudServiceTest.configurationFileIsPrivateToOwner` (hạn chế Windows AppContainer ACL trên `%TEMP%`), `R2LiveRecoveryIT` / `R2LatestBackupReadIT` (cần cấu hình R2 thật), cài đặt/nâng cấp/gỡ bỏ NSIS trên Windows sạch.
@@ -315,3 +315,5 @@ Tại tháng giao hai kỳ, đối chiếu danh sách nhập/bán và hao hụt 
 - `CloudBackupServiceTest` kiểm tra marker V2 qua luồng giải mã: dữ liệu Unicode, khoảng trắng cuối hợp lệ, marker thiếu, dữ liệu thừa sau marker và archive bị sửa authentication tag. Không thay thế kiểm thử dung lượng staging.
 
 Bài kiểm thử bộ cài Windows xác nhận backend desktop tự khởi động và tắt theo ứng dụng trên cổng loopback 18080. Test frontend xác nhận bản web mặc định gọi cổng 8080.
+
+Công nợ nhà cung cấp: xác nhận phiếu có cước, lưu hồ sơ từ phiếu, trả tiền hàng hai lần và đối chiếu số còn nợ. Kiểm tra gợi ý tên đã lưu, gắn phiếu cũ và phạm vi từng cửa hàng.

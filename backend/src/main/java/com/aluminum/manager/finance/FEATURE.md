@@ -8,7 +8,7 @@
 
 `FinanceService` ghi thu/chi, báo cáo và xuất CSV; thanh toán bán/nhập gắn chứng từ gốc. Phân phối không được tạo chi lương, vẫn ghi chi phí hoạt động.
 
-PUT /api/v1/finance/transactions/{id} sửa phiếu chi tự lập đã xác nhận của sổ hiện tại, ngoài công thợ. Kiểm tra ngày cũ và ngày mới, chỉ sửa khi tháng mở và chưa có bản chốt sổ. Giữ mã phiếu và ghi nhật ký thay đổi.
+PUT /api/v1/finance/transactions/{id} sửa phiếu chi tự lập đã xác nhận của sổ hiện tại, gồm Tiền công thợ và Thưởng lễ ghi thủ công của Xưởng. Công thợ tổng tháng từ sổ giấy và giao dịch liên kết vẫn xử lý ở luồng gốc. Kiểm tra ngày cũ và ngày mới, chỉ sửa khi tháng mở và chưa có bản chốt sổ. Giữ mã phiếu và ghi nhật ký thay đổi.
 
 Sổ Thu chi lọc theo ngày thực thu/chi trong financial_transactions.transaction_date, kể cả thu/trả nợ của phiếu kỳ cũ. Tổng quan/Báo cáo theo phiếu có chỉ tiêu đã thu từ các hóa đơn lập trong kỳ, có thể gồm lần trả sau kỳ; không đồng nghĩa tiền nhận trong kỳ. Bản chụp công nợ khi chốt năm vẫn theo mốc chốt.
 
@@ -59,3 +59,5 @@ Profile `sqlite`: `FinanceService` và `AnnualBookService` hỗ trợ SQLite b�
 
 - `FinanceService.salesByProduct`: bổ sung `ORDER BY revenue COLLATE decimal_text DESC` trên SQLite để sắp xếp doanh thu theo giá trị số học thay vì thứ tự chuỗi.
 - `FinanceService.voidTransaction`: kiểm tra thêm `isDateInClosedMonthlyBook` tương đương `updateManualExpense` để không hủy phiếu chi thuộc tháng đã chốt sổ tháng, trong khi giữ nguyên khả năng lập phiếu mới ở tháng còn mở. Có ca kiểm thử `SqliteDecimalAccuracyTest` và `SqlitePeriodLocksMatrixTest`.
+
+Thu chi lưu nguồn ghi từ sổ giấy độc lập với cờ tổng tháng. Nhập theo ngày từ sổ giấy giữ ngày chi đã chọn.

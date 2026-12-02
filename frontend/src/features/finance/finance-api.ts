@@ -7,6 +7,7 @@ export type FinanceTransaction = {
   transactionCode: string;
   transactionDate: string;
   monthlySummary: boolean;
+  paperSource: boolean;
   transactionType: "INCOME" | "EXPENSE";
   category:
     | "SALE_RECEIPT"
@@ -168,6 +169,7 @@ export async function getFinanceSummary(from: string, to: string, scope?: "all")
 export async function createFinanceTransaction(input: {
   transactionDate?: string;
   monthlySummary?: boolean;
+  paperSource?: boolean;
   transactionType: "INCOME" | "EXPENSE";
   category: string;
   amount: number;

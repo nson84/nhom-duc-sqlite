@@ -10,7 +10,7 @@ Trong cùng một sổ, tra tên khách và kiểm tra trùng tên dùng cùng q
 
 Tổng quan có chế độ theo tháng và từ ngày bắt đầu kỳ đến hôm nay hoặc tới ngày chốt với kỳ đã đóng. Bảng lãi gộp hóa đơn ở hai sổ nhóm theo ngày lập phiếu hoặc tháng, tính doanh thu bán ngoài trừ giá vốn vật tư trước các khoản chi hoạt động và tiền công.
 
-Tổng quan Phân phối lấy tiền nhập từ NCC trừ tiền chuyển Xưởng trong khoảng lọc, kể cả khi chênh lệch âm. Xưởng hiển thị tiền nhận nội bộ và mua từ NCC riêng. Hai sổ dùng giá trị phiếu xuất nội bộ Phân phối đã xác nhận và ngày lập phiếu. Khi đảo, cặp phiếu gốc bị hủy và chỉ tiêu về lại kỳ gốc.
+Tổng quan Phân phối lấy tiền nhập từ NCC trừ tiền chuyển Xưởng trong khoảng lọc, kể cả khi chênh lệch âm. Xưởng hiển thị tiền nhận nội bộ và mua từ NCC riêng. Hai sổ dùng giá trị phiếu xuất nội bộ Phân phối đã xác nhận và ngày lập phiếu. Phân phối có thể khởi tạo từ phiếu xuất và Xưởng có thể khởi tạo từ phiếu nhập, mỗi lần xác nhận ghi đúng một cặp phiếu. Khi đảo, cặp phiếu gốc bị hủy và chỉ tiêu về lại kỳ gốc.
 
 Admin có thể khôi phục về bản trống trên desktop sau khi xác nhận. Thao tác cần bản sao bảo vệ cục bộ hợp lệ và SQLite mới từ các migration hiện hành.
 
@@ -28,7 +28,7 @@ Mỗi lần mở desktop, sau khoảng 30 giây tạo một bản backup kể c�
 
 Bản SQLite-only không cung cấp script reset dữ liệu nghiệp vụ cũ. Không chạy các lệnh reset trên cơ sở dữ liệu đang sử dụng; kiểm thử với database riêng.
 
-Danh mục sản phẩm ở hai sổ dùng tên, ảnh và trạng thái với mã nội bộ tự cấp. Trên phiếu nhập hoặc bán, chọn sản phẩm và loại nhôm độc lập cho mỗi dòng. Loại nhôm trên dòng quyết định giá gợi ý, số liệu tồn và cách nhóm báo cáo theo loại.
+Phiếu mới dùng Nhôm chung. Phiếu nhập và bán Phân phối tự dùng mã hàng Nhôm chung. Phiếu bán Xưởng chọn thành phẩm trong danh mục. Phiếu đã lưu giữ sản phẩm và loại nhôm lịch sử. Phiếu bán Phân phối ghi từng cục và áp dụng giá chung theo cân. Phiếu bán Xưởng hỗ trợ giá trọn sản phẩm hoặc đơn giá chung theo tổng khối lượng.
 
 ## Đã khóa
 
@@ -41,7 +41,7 @@ Danh mục sản phẩm ở hai sổ dùng tên, ảnh và trạng thái với m
 - Phân phối theo dõi tồn tổng theo số lượng, không tự tính giá vốn khi xuất từng phiếu. Xưởng tính chi phí nhôm năm bằng giá trị đầu năm + nhập trong năm - giá trị kiểm kê cuối năm.
 - Phân phối giữ lịch sử giá nhập chuẩn theo ngày và snapshot trên dòng phiếu để tra cứu giá nhập. Giá tham khảo không thay đổi giá thực tế của phiếu nhập. Phiếu bán xưởng có thể gắn dòng phiếu nhập làm giá nhôm tham chiếu; không dùng giá đó làm giá vốn hằng ngày.
 - Trong danh mục, nhập hoặc sửa giá nhập chuẩn theo tấn và giá bán kg, tạ, tấn ở form loại nhôm. Lịch sử lưu cả bốn mức khi tạo loại hoặc đổi giá. Có thể áp dụng lại bộ giá đã lưu đầy đủ kể từ hôm nay.
-- Nếu đơn giá thực tế trên phiếu nhập mới khác giá nhập chuẩn của loại, người dùng được chọn trước khi lưu phiếu có ghi giá chuẩn mới theo ngày phiếu hay chỉ lưu phiếu. Popup nêu giá cũ và ngày bắt đầu, giá mới và ngày hiệu lực. Lịch sử giữ cả mốc cũ khi đổi giá cùng ngày; mốc mới nhất trong ngày được dùng để tính theo ngày. Chấp nhận cập nhật tạo nhắc kiểm tra giá bán từng đơn vị ở chuông header; nhắc lưu tại trình duyệt của shop hiện tại.
+- Nhập tay đơn giá thực tế trên phiếu nhập theo kg, tạ hoặc tấn. Giá được lưu trên phiếu.
 - Mỗi phiếu nhập là một đợt; phiếu bán xưởng ghi khối lượng thành phẩm thực giao và khách mua. Báo cáo năm cộng kg theo khách và toàn xưởng; phiếu bán xưởng mới không trừ tồn kho theo ngày.
 - Cuối năm cân nguyên liệu theo loại nhôm. Giá trị nguyên liệu được phân bổ vào các dòng nhập đã xác nhận, chưa đảo, theo thứ tự mới nhất trước; thiếu thì lấy tiếp dòng cũ. Nếu lịch sử nhập không đủ kg, hiện hệ thống báo lỗi và chưa có màn nhập lớp tồn đầu kỳ theo loại. Các nhóm phế liệu chưa bán, hàng đang làm, thành phẩm chưa bán lưu kg và giá trị riêng.
 - Hao hụt ước tính = kg đầu năm + kg nhập − kg thành phẩm bán − kg phế liệu bán − kg cuối năm. Vụn chưa được ghi bán hoặc kiểm kê có thể nằm trong phần chênh lệch này.
@@ -133,3 +133,5 @@ Phiếu chi tự lập ngoài công thợ được sửa trong tháng mở chưa
 Xưởng được tạo ngày lễ tương lai trong kỳ đang làm việc trước khi mở tháng. Ghi nhận thưởng vẫn cần mở tháng và kỳ công.
 
 Số liệu Phân phối theo tháng lấy giao của tháng và kỳ. Tồn kiểm kê tháng và giá trị tồn báo cáo đều theo ngày cuối khoảng xem. Báo cáo cả kỳ đang mở đến hiện tại, còn quyết toán có thể dùng mốc kiểm kê được ghi riêng.
+
+Danh mục nhà cung cấp dùng riêng cho từng cửa hàng. Công nợ tính theo từng phiếu nhập ngoài đã xác nhận, lấy tiền hàng trừ khoản trả đã ghi. Cước đã trả hiển thị riêng và không cộng vào công nợ.

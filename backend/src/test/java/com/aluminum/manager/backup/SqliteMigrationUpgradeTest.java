@@ -91,6 +91,7 @@ class SqliteMigrationUpgradeTest {
 			var names = jdbc.query("PRAGMA table_xinfo(" + quote(table) + ")",
 					(rs, i) -> rs.getInt("hidden") == 0 ? rs.getString("name") : null)
 					.stream().filter(java.util.Objects::nonNull).toList();
+			if ("products".equals(table)) names = names.stream().filter(name -> !"product_code".equals(name)).toList();
 			columns.put(table, names);
 			before.put(table, rows(jdbc, table, names));
 		}
@@ -103,6 +104,7 @@ class SqliteMigrationUpgradeTest {
 			assertEquals(before.get(table), rows(jdbc, table, columns.get(table)),
 					"Business history changed in " + table);
 		}
+		assertEquals("SP-0001", jdbc.queryForObject("SELECT product_code FROM products WHERE id = 10", String.class));
 		assertEquals("ok", jdbc.queryForObject("PRAGMA integrity_check", String.class));
 		assertTrue(jdbc.queryForList("PRAGMA foreign_key_check").isEmpty());
 		assertEquals(0, flyway.migrate().migrationsExecuted, "A second upgrade must be idempotent");

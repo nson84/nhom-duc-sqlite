@@ -23,7 +23,7 @@ import { AppActionButton } from "../../components/AppButtons";
 import { CheckOutlined, DeleteOutlined, UnlockOutlined, PlayCircleOutlined, SaveOutlined } from "@ant-design/icons";
 import { useWorkingYear, workingYearStore } from "./working-year";
 import { closeDistribution, closeMonth, deleteYearPeriod, getMonthStatus, openMonth, reopenMonth, reopenYear, getCharts, getSummary, getYearPeriod, listYearPeriods, saveYearPeriod, saveYearStart, type DashboardSummary, type MonthStatus, type YearPeriod } from "./dashboard-api";
-import { formatMonthSliceLabel, formatPeriodLabel, visiblePeriod } from "./working-period";
+import { formatMonthSliceLabel, formatPeriodLabel, visiblePeriod, workingMonthForPeriod } from "./working-period";
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 
 const compactAxis = (value: number) => {
@@ -129,8 +129,9 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
   const sameSummaryRange = period?.started && monthFrom === period.periodFrom && monthTo === period.periodTo;
   const summaryFrom = summaryMode === "period" && period?.started ? period.periodFrom : monthFrom;
   const summaryTo = summaryMode === "period" && period?.started ? period.periodTo : monthTo;
+  const shownMonth = workingMonthForPeriod(period, workingYear.month);
   const summaryLabel = summaryMode === "period" ? "từ đầu kỳ"
-    : workingYear.month ? `tháng ${formatMonthSliceLabel(period, workingYear.month)}` : "theo tháng";
+    : shownMonth ? `tháng ${formatMonthSliceLabel(period, shownMonth)}` : "theo tháng";
 
   useEffect(() => {
     if (annualOnly || !summaryFrom || !summaryTo) return;
@@ -269,7 +270,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
             ...(periodIndex === -1 ? [{ value: viewYear, label: `${defaultPeriodName} · Chưa lưu ngày bắt đầu` }] : []),
           ]} onChange={(year) => workingYearStore.set(shop, { year, locked: false })} /></>}
         {!annualOnly && <><DatePicker picker="month" aria-label="Chọn tháng làm việc" placeholder="Chọn tháng" format="MM/YYYY" allowClear={false}
-          value={workingYear.month ? dayjs(`${workingYear.month}-01`) : null}
+          value={shownMonth ? dayjs(`${shownMonth}-01`) : null}
           disabled={!period?.started}
           disabledDate={(date) => !!period?.started && (date.endOf("month").isBefore(dayjs(period.periodFrom), "day") || date.startOf("month").isAfter(dayjs(period.periodTo), "day"))}
           onChange={(value) => void selectWorkingMonth(value)} />

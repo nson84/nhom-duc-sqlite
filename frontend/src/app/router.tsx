@@ -18,6 +18,7 @@ import { ProductsPage } from "../features/products/ProductsPage";
 import { BankAccountsPage } from "../features/settings/BankAccountsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { CustomerDetailPage } from "../features/customers/CustomerDetailPage";
+import { SuppliersPage } from "../features/suppliers/SuppliersPage";
 import { CustomersPage } from "../features/customers/CustomersPage";
 import { DocumentsPage } from "../features/stock/DocumentsPage";
 import { FactoryYearPage } from "../features/factory/FactoryYearPage";
@@ -93,6 +94,7 @@ export const appRouter = createBrowserRouter(createRoutesFromElements(
           <Route element={<OperationsOnly><Outlet /></OperationsOnly>}>
           <Route path="khach-mua" element={<CustomersPage />} />
           <Route path="khach-mua/:id" element={<CustomerDetailPage />} />
+          <Route path="nha-cung-cap/:id?" element={<SuppliersPage />} />
           <Route path="san-pham" element={<ProductsPage />} />
           <Route path="nhap-kho" element={<DocumentsPage key="PURCHASE" kind="PURCHASE" />} />
           <Route path="ban-hang" element={<DocumentsPage key="SALE" kind="SALE" />} />

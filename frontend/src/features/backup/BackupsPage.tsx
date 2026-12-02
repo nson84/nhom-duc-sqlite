@@ -269,7 +269,7 @@ export function BackupsPage() {
           </Descriptions.Item>
           <Descriptions.Item label="Lần sao lưu gần nhất" span={2}>
             {status.latestBackup
-              ? `${dayjs(status.latestBackup.startedAt).format("DD/MM/YYYY HH:mm:ss")} — ${status.latestBackup.status === "SUCCESS" ? "Thành công" : status.latestBackup.status === "FAILED" ? "Thất bại" : status.latestBackup.status === "PRUNED" ? "Đã dọn bản cũ" : "Đang chạy"}`
+              ? `${dayjs(status.latestBackup.startedAt).format("DD/MM/YYYY")} — ${status.latestBackup.status === "SUCCESS" ? "Thành công" : status.latestBackup.status === "FAILED" ? "Thất bại" : status.latestBackup.status === "PRUNED" ? "Đã dọn bản cũ" : "Đang chạy"}`
               : "Chưa có bản sao lưu nào"}
           </Descriptions.Item>
         </Descriptions>
@@ -308,7 +308,7 @@ export function BackupsPage() {
       {cloudObjects.length ? <PagedTable<CloudObject> rowKey="key" dataSource={cloudObjects}
         columns={[
           { title: "Bản trên R2", dataIndex: "key" },
-          { title: "Tải lên", dataIndex: "uploadedAt", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm") },
+          { title: "Tải lên", dataIndex: "uploadedAt", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
           { title: "Kích thước", dataIndex: "size", render: (v: number) => formatBytes(v) },
           { title: "Thao tác", render: (_, item) => <Space wrap>
             <Button loading={downloadingKey === item.key} disabled={downloadingKey !== null || checkingBackup || switchingDatabase} onClick={async () => {
@@ -335,7 +335,7 @@ export function BackupsPage() {
             title: "Thời điểm sao lưu",
             dataIndex: "startedAt",
             width: 170,
-            render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm:ss"),
+            render: (v: string) => dayjs(v).format("DD/MM/YYYY"),
           },
           {
             title: "Trạng thái",
@@ -535,7 +535,7 @@ function RestoreModal({
         showIcon
         style={{ marginBottom: 12 }}
         message="Phục hồi sẽ ghi đè dữ liệu nghiệp vụ hiện tại bằng dữ liệu tại thời điểm sao lưu."
-        description={`Bản sao lưu ngày ${dayjs(backup.startedAt).format("DD/MM/YYYY HH:mm:ss")}. Hệ thống sẽ tự động sao lưu trạng thái hiện tại trước khi ghi đè.`}
+        description={`Bản sao lưu ngày ${dayjs(backup.startedAt).format("DD/MM/YYYY")}. Hệ thống sẽ tự động sao lưu trạng thái hiện tại trước khi ghi đè.`}
       />
       <Form
         form={form}

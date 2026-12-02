@@ -34,8 +34,8 @@ Form thanh toán công nợ cho chọn ngày thực tế từ ngày lập phiế
 - Khoản thưởng lễ đã nhận hiện là **Chi thưởng lễ**. Sửa trạng thái nhận trong Lịch nghỉ lễ để cập nhật phiếu chi.
 - KPI: thực thu, chi hoạt động và lương, chi nhập hàng, chênh lệch tiền thu và chi. Các thẻ trong cùng hàng có cùng chiều cao. Thẻ chênh lệch ghi rõ thu nhiều hơn chi, chi nhiều hơn thu hoặc hai khoản bằng nhau.
 - Admin không truy cập Thu chi hoặc Báo cáo.
-- Lập và hủy phiếu chi thủ công. Chi tiết phiếu chi tự lập còn hiệu lực có nút Sửa phiếu để đổi ngày, nhóm, số tiền, người chi và ghi chú. Phiếu công thợ và giao dịch liên kết dùng luồng gốc. Phiếu thuộc kỳ đã khóa hoặc tháng đã chốt sổ không sửa được.
-- Dropdown **Khoản chi** giống nhau ở hai sổ: Tiền điện; Tiền ăn mỗi ngày; Tiền nước + bánh kẹo giữa giờ; Tiền vật tư máy móc; Tiền sửa chữa hoặc thay thế bảo dưỡng. Loại đã chọn hiện ở danh sách/chi tiết và trong sổ cuối năm. Bốn mục đầu ghi vào chi phí hoạt động, mục sửa chữa ghi vào bảo trì; ghi chú được nối sau tên khoản chi.
+- Lập và hủy phiếu chi thủ công. Chi tiết phiếu chi tự lập còn hiệu lực có nút Sửa phiếu để đổi ngày, nhóm, số tiền, người chi và ghi chú. Tiền công thợ và Thưởng lễ ghi thủ công của Xưởng sửa được trong phiếu chi. Công thợ tổng tháng từ sổ giấy và giao dịch liên kết dùng luồng gốc. Phiếu thuộc kỳ đã khóa hoặc tháng đã chốt sổ không sửa được.
+- Dropdown **Khoản chi** có các khoản dùng chung ở hai sổ: Tiền điện; Dịch vụ mạng; Tiền rác; Cước vận chuyển; Tiền ăn mỗi ngày; Tiền nước + bánh kẹo giữa giờ; Tiền vật tư máy móc; Tiền sửa chữa hoặc thay thế bảo dưỡng. Loại đã chọn hiện ở danh sách/chi tiết và trong sổ cuối năm. Tiền điện, dịch vụ mạng, tiền rác, cước vận chuyển, ăn, nước và bánh kẹo, vật tư máy móc ghi vào chi phí hoạt động, mục sửa chữa ghi vào bảo trì; ghi chú được nối sau tên khoản chi.
 - Chọn năm theo kỳ bắt đầu/chốt đã lưu, hiện hai mốc ngày; lọc loại giao dịch; tách biệt doanh thu ≠ tiền thu ≠ chi phí; tiền nhập chưa bán ≠ chi phí kỳ
 - Kỳ chưa lưu ngày bắt đầu không tải số Thu chi theo năm; kỳ đang làm việc lấy đến ngày hiện tại. Bảng Tiền công trong Báo cáo lấy các tháng có ngày cuối tháng thuộc khoảng kỳ đã chọn, kể cả khi qua năm dương lịch.
 - Thu chi và Báo cáo hiển thị tên kỳ tùy ý đã lưu trên Tổng quan cạnh khoảng ngày.
@@ -92,9 +92,15 @@ Xem `docs/audit-progress-20261119.md` để biết thay đổi và giới hạn 
 
 ## Chi sổ giấy và lãi tháng
 
-Thu chi có lựa chọn Tổng tháng từ sổ giấy. Chọn tháng, nhóm chi, tiền và ghi chú. Xưởng có thêm khoản Công thợ đã trả đủ từ sổ giấy: nhập tên, tổng công và tổng ứng để hiển thị phần trả cuối tháng. Dùng khi đã trả đủ và chưa tính trong kỳ công trên app. Đây là khoản chi tổng hợp, không thay bảng công hoặc theo dõi lương chưa trả.
+Thu chi có lựa chọn Theo ngày từ sổ giấy để lưu ngày thực chi theo dạng DD/MM/YYYY. Nếu sổ chỉ có số tổng, chọn Tổng tháng từ sổ giấy. Chọn tháng, nhóm chi, tiền và ghi chú. Dropdown Khoản chi của Xưởng có Tiền công thợ và Thưởng lễ để ghi thủ công các khoản thuộc nhóm chi lương. Khi nhập tổng tháng từ sổ giấy, Xưởng có thêm khoản Công thợ đã trả đủ từ sổ giấy: nhập tên, tổng công và tổng ứng để hiển thị phần trả cuối tháng. Dùng khi đã trả đủ và chưa tính trong kỳ công trên app. Đây là khoản chi tổng hợp, không thay bảng công hoặc theo dõi lương chưa trả.
 
 Tab Lãi gộp hóa đơn / tháng có bảng Lãi tháng sau chi phí (tạm tính): lấy lãi hóa đơn theo ngày bán trừ chi hoạt động và công thợ. Ưu tiên giá vốn nhập tay, sau đó tra giá tham chiếu. Thiếu giá vốn thì để trống lãi, không giả định bằng 0.
 Cột Khách / nơi nhận chỉ hiện nhãn Nội bộ cho phiếu chuyển nội bộ.
 
 Báo cáo theo tháng lấy phần tháng thuộc kỳ, kể cả danh sách hao hụt. Báo cáo cả kỳ đang mở đến hiện tại, còn thẻ quyết toán ghi rõ nếu dùng mốc kiểm kê khác. Giá trị nhập – xuất – tồn Phân phối định giá tồn cuối khoảng xem theo các lớp nhập mới nhất tính đến mốc đó; nếu thiếu lớp thì báo thiếu dữ liệu.
+
+Cước vận chuyển từ phiếu nhập nằm trong chi phí hoạt động. Chi tiết ghi số phiếu, nhà cung cấp, ngày nhập, khối lượng, tổng tiền hàng và có liên kết mở phiếu gốc.
+
+Ghi chú cước vận chuyển hiển thị dấu phẩy phân cách hàng nghìn cho khối lượng và tiền hàng, kể cả phiếu đã lưu.
+
+Phiếu chi lưu Cách ghi. Sửa phiếu mở lại đúng Theo ngày thực chi, Theo ngày từ sổ giấy hoặc Tổng tháng từ sổ giấy. Chi tiết phiếu cũng hiển thị cách ghi.

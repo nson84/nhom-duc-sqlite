@@ -76,7 +76,7 @@ class BackupBusinessSqliteTest {
 		for (long shop : jdbc.queryForList("SELECT id FROM shops ORDER BY id", Long.class)) {
 			jdbc.update("INSERT INTO product_categories (id, shop_id, name) VALUES (?, ?, 'Nhôm thử')", shop + 100, shop);
 			jdbc.update("INSERT INTO products (id, shop_id, product_code, name, category_id, base_unit_name, image_path, created_at, updated_at) VALUES (?, ?, ?, 'Nhôm có ảnh', ?, 'kg', ?, '2025-02-18 09:00:00.123', '2025-02-19 10:00:00.456')",
-					shop + 100, shop, "TEST-" + shop, shop + 100, "product-image:" + imageName);
+					shop + 100, shop, "SP-%04d".formatted(shop), shop + 100, "product-image:" + imageName);
 			jdbc.update("INSERT INTO customers (id, shop_id, name) VALUES (?, ?, 'Khách thử')", shop + 100, shop);
 			jdbc.update("INSERT INTO stock_documents (id, shop_id, customer_id, document_code, document_type, status, document_date, subtotal, total_amount, created_at) VALUES (?, ?, ?, ?, 'SALE', 'CONFIRMED', '2025-02-18', '100000000.0000', '100000000.0000', '2025-02-18 09:00:00.123')",
 					shop + 100, shop, shop + 100, "SALE-" + shop);

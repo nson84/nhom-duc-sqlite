@@ -14,7 +14,7 @@
 ## Cơ sở dữ liệu SQLite & nâng cấp
 
 - **Bản desktop đóng gói (Tauri)**: lưu tệp SQLite duy nhất tại `%APPDATA%\AluminumManagerSqlite\AluminumManager\aluminum_app_sqlite.sqlite` (nhận diện ứng dụng `com.aluminum.manager`). Đường dẫn này được giữ cố định giữa các lần nâng cấp để bảo toàn toàn bộ dữ liệu và tài khoản hiện có.
-- **Khởi động lần đầu**: backend tự tạo thư mục dữ liệu, tệp SQLite và chạy Flyway migration (`backend/src/main/resources/db/sqlite/V48..V50`) tự động.
+- **Khởi động lần đầu**: backend tự tạo thư mục dữ liệu, tệp SQLite và chạy Flyway migration (`backend/src/main/resources/db/sqlite/V48..V51`) tự động.
 - **Khi phát triển local**: mặc định lưu tại `${user.home}\.aluminum-manager\aluminum_app_sqlite.sqlite`. Có thể copy `scripts\dev-env.local.example.ps1` thành `scripts\dev-env.local.ps1` (đã có trong `.gitignore`) để ghi đè `ALUMINUM_SQLITE_PATH`, `ALUMINUM_IMAGE_DIR` hoặc `ALUMINUM_API_PORT`.
 
 ## Chạy backend và giao diện
@@ -47,7 +47,7 @@ cd backend
 .\mvnw.cmd test
 ```
 
-Toàn bộ unit test và integration test nghiệp vụ, khóa kỳ, độ chính xác thập phân, sao lưu/phục hồi `.ndbak` và nâng cấp Flyway `V48 → V50` đều chạy trên tệp SQLite tạm trong `@TempDir`, không cần cài dịch vụ cơ sở dữ liệu ngoài và không chạm dữ liệu người dùng.
+Toàn bộ unit test và integration test nghiệp vụ, khóa kỳ, độ chính xác thập phân, sao lưu/phục hồi `.ndbak` và nâng cấp Flyway `V48 → V51` đều chạy trên tệp SQLite tạm trong `@TempDir`, không cần cài dịch vụ cơ sở dữ liệu ngoài và không chạm dữ liệu người dùng.
 
 ## Quyết toán nhôm xưởng theo năm
 
@@ -65,7 +65,7 @@ Nguyên liệu cuối năm được cân theo **từng loại nhôm**. Giá tr�
 Chuông nhắc kiểm tra giá bán lưu trong trình duyệt. Khi mở ứng dụng, các nhắc thuộc loại nhôm không còn trong database được gỡ tự động; nếu reset dữ liệu khi app đang mở, tải lại trang để đồng bộ.
 Vào **Sản phẩm → Loại nhôm → Sửa** để đổi giá nhập theo tấn và giá bán theo kg, tạ, tấn. Khi một trong bốn giá thay đổi, hệ thống lưu cả bộ giá theo ngày sửa. Mở **Lịch sử giá nhập** để xem các mốc và áp dụng lại bộ giá đã lưu đầy đủ.
 
-Khi lập phiếu nhập với đơn giá khác giá hiện tại, popup hiện giá cũ/mới và ngày bắt đầu áp dụng trước khi lưu. Có thể chỉ lưu phiếu hoặc đồng thời cập nhật giá chuẩn; lịch sử giữ cả mốc cũ nếu đổi nhiều lần trong cùng ngày.
+Phiếu nhập ở hai sổ nhận khối lượng theo kg, tạ hoặc tấn và đơn giá nhập tay. Xưởng có thể tích **Nhập nội bộ từ Phân phối** để xác nhận đồng thời phiếu nhập và phiếu xuất đối ứng.
 
 Các nguồn giá được sử dụng theo nghiệp vụ:
 

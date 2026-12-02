@@ -32,7 +32,7 @@ import { SHOP_LABELS, useShop } from "../shop/shop-store";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
 import { vndAmountRules, vndInputNumberProps } from "../../utils/vnd-input";
-import { expenseKinds, expenseLabelFromDescription, type ExpenseKind } from "./expense-kinds";
+import { expenseKinds, expenseLabelFromDescription, formatExpenseNote, isEditablePayrollExpense, type ExpenseKind } from "./expense-kinds";
 import {
   createFinanceTransaction,
   getFinanceSummary,
@@ -41,6 +41,20 @@ import {
   type FinanceSummary,
   type FinanceTransaction,
 } from "./finance-api";
+
+const expenseEntryLabels = {
+  ACTUAL_DAY: "Theo ngày thực chi",
+  PAPER_DAY: "Theo ngày từ sổ giấy",
+  PAPER_MONTH: "Tổng tháng từ sổ giấy",
+};
+
+function expenseEntryMode(tx: FinanceTransaction): keyof typeof expenseEntryLabels {
+  return tx.monthlySummary ? "PAPER_MONTH" : tx.paperSource ? "PAPER_DAY" : "ACTUAL_DAY";
+}
+
+function isPurchaseFreight(tx: FinanceTransaction) {
+  return tx.referenceType === "STOCK_DOCUMENT" && tx.category === "OPERATING_EXPENSE";
+}
 
 const categoryLabels: Record<FinanceTransaction["category"], string> = {
   SALE_RECEIPT: "Thu tiền bán hàng",
@@ -283,6 +297,7 @@ export function FinancePage() {
             align: "center",
             render: (v: FinanceTransaction["category"], tx: FinanceTransaction) =>
               tx.referenceType === "HOLIDAY_BONUS" ? "Chi thưởng lễ"
+                : isPurchaseFreight(tx) ? "Cước vận chuyển"
                 : tx.referenceType === "MANUAL" ? expenseLabelFromDescription(tx.description) ?? categoryLabels[v] ?? v
                   : categoryLabels[v] ?? v,
           },
@@ -355,7 +370,7 @@ function FinanceDetailModal({
   const holidayBonus = tx.referenceType === "HOLIDAY_BONUS";
   const canVoid = canWrite && tx.status === "CONFIRMED" && tx.referenceType !== "STOCK_DOCUMENT" && !holidayBonus;
   const canEdit = canWrite && tx.status === "CONFIRMED" && tx.transactionType === "EXPENSE" &&
-    tx.referenceType === "MANUAL" && tx.category !== "PAYROLL" && !tx.internal;
+    tx.referenceType === "MANUAL" && !tx.internal && (tx.category !== "PAYROLL" || isEditablePayrollExpense(tx.description));
 
   return (
     <Modal
@@ -375,6 +390,9 @@ function FinanceDetailModal({
       }
     >
       <Descriptions size="small" column={1} bordered>
+        {tx.referenceType === "MANUAL" && tx.transactionType === "EXPENSE" && (
+          <Descriptions.Item label="Cách ghi">{expenseEntryLabels[expenseEntryMode(tx)]}</Descriptions.Item>
+        )}
         <Descriptions.Item label="Thời gian">{dayjs(tx.transactionDate).format(tx.monthlySummary ? "[Tổng tháng] MM/YYYY" : "DD/MM/YYYY")}</Descriptions.Item>
         <Descriptions.Item label="Loại">
           {tx.transactionType === "INCOME" ? <Tag color="green">Thu</Tag> : <Tag color="volcano">Chi</Tag>}
@@ -386,13 +404,17 @@ function FinanceDetailModal({
           {tx.status !== "CONFIRMED" ? <Tag style={{ marginLeft: 8 }}>Đã hủy</Tag> : null}
         </Descriptions.Item>
         <Descriptions.Item label="Nhóm">{holidayBonus ? "Chi thưởng lễ"
+          : isPurchaseFreight(tx) ? "Cước vận chuyển"
           : tx.referenceType === "MANUAL" ? expenseLabelFromDescription(tx.description) ?? categoryLabels[tx.category] ?? tx.category
             : categoryLabels[tx.category] ?? tx.category}</Descriptions.Item>
         <Descriptions.Item label="Số tiền">
           <b>{formatMoney(tx.amount)}</b>
         </Descriptions.Item>
         {tx.spentBy && <Descriptions.Item label="Người chi">{tx.spentBy}</Descriptions.Item>}
-        <Descriptions.Item label="Ghi chú">{tx.description || "—"}</Descriptions.Item>
+        <Descriptions.Item label="Ghi chú">{formatExpenseNote(tx.description) || "—"}</Descriptions.Item>
+        {isPurchaseFreight(tx) && tx.referenceId != null && (
+          <Descriptions.Item label="Phiếu gốc"><Link to={"/nhap-kho?documentId=" + tx.referenceId}>Mở phiếu nhập</Link></Descriptions.Item>
+        )}
       </Descriptions>
       {holidayBonus ? (
         <p>Chỉnh trạng thái đã nhận trong Lịch nghỉ lễ để cập nhật khoản chi này.</p>
@@ -425,7 +447,7 @@ function CreateTxModal({
   const [form] = Form.useForm<{
     transactionDate: Dayjs;
     expenseKind: ExpenseKind;
-    monthlySummary?: boolean;
+    entryMode: keyof typeof expenseEntryLabels;
     worker?: string;
     advance?: number;
     amount: number;
@@ -434,7 +456,7 @@ function CreateTxModal({
   }>();
   const [saving, setSaving] = useState(false);
   const key = useMemo(() => crypto.randomUUID(), []);
-  const monthlySummary = Form.useWatch("monthlySummary", form) ?? false;
+  const monthlySummary = Form.useWatch("entryMode", form) === "PAPER_MONTH";
   const paperPayroll = Form.useWatch("expenseKind", form) === "PAPER_PAYROLL";
   const grossPay = Form.useWatch("amount", form) ?? 0;
   const advance = Form.useWatch("advance", form) ?? 0;
@@ -444,7 +466,7 @@ function CreateTxModal({
   const existingKind = expenseKinds.find(kind => kind.label === existingLabel)
     ?? expenseKinds.find(kind => kind.category === editing?.category);
   const existingNote = existingLabel
-    ? editing?.description?.slice(existingLabel.length).replace(/^:\s*/, "")
+    ? formatExpenseNote(editing?.description).slice(existingLabel.length).replace(/^:\s*/, "")
     : editing?.description;
 
   return (
@@ -467,7 +489,7 @@ function CreateTxModal({
         initialValues={editing ? {
           transactionDate: dayjs(editing.transactionDate),
           expenseKind: existingKind?.value ?? expenseKinds[0].value,
-          monthlySummary: editing.monthlySummary,
+          entryMode: expenseEntryMode(editing),
           amount: editing.amount,
           description: existingNote,
           spentBy: editing.spentBy,
@@ -475,18 +497,20 @@ function CreateTxModal({
           transactionDate: periodStart && (dayjs().isBefore(periodStart) || periodEnd && dayjs().isAfter(periodEnd))
             ? periodStart : dayjs(),
           expenseKind: expenseKinds[0].value,
-          monthlySummary: false,
+          entryMode: "ACTUAL_DAY",
         }}
         onFinish={async (values) => {
           setSaving(true);
           try {
             const kind = expenseKinds.find((option) => option.value === values.expenseKind);
             if (!kind) throw new Error("Chọn khoản chi hợp lệ");
+            const monthly = values.entryMode === "PAPER_MONTH";
             const start = values.transactionDate.startOf("month");
             const anchor = periodStart && start.isBefore(periodStart) ? periodStart : start;
             const saved = await createFinanceTransaction({
-              monthlySummary: values.monthlySummary,
-              transactionDate: (values.monthlySummary ? anchor : values.transactionDate).format("YYYY-MM-DD[T00:00:00]"),
+              monthlySummary: monthly,
+              paperSource: values.entryMode !== "ACTUAL_DAY",
+              transactionDate: (monthly ? anchor : values.transactionDate).format("YYYY-MM-DD[T00:00:00]"),
               transactionType: "EXPENSE",
               category: kind.category,
               amount: values.amount,
@@ -505,10 +529,13 @@ function CreateTxModal({
           }
         }}
       >
-        <Form.Item name="monthlySummary" label="Cách ghi">
+        <Form.Item name="entryMode" label="Cách ghi">
           <Select
-            onChange={(monthly) => { if (!monthly && paperPayroll) form.setFieldValue("expenseKind", expenseKinds[0].value); }}
-            options={[{ value: false, label: "Theo ngày thực chi" }, { value: true, label: "Tổng tháng từ sổ giấy" }]} />
+            onChange={(mode) => {
+              if (mode !== "PAPER_MONTH" && paperPayroll) form.setFieldValue("expenseKind", expenseKinds[0].value);
+            }}
+            options={Object.entries(expenseEntryLabels).map(([value, label]) => ({ value, label }))}
+          />
         </Form.Item>
         <Form.Item name="transactionDate" label={monthlySummary ? "Tháng chi" : "Ngày chi"} rules={[{ required: true }, {
           validator: (_, value: Dayjs | null) => {
@@ -523,7 +550,10 @@ function CreateTxModal({
             minDate={periodStart ?? undefined} maxDate={periodEnd ?? undefined} />
         </Form.Item>
         <Form.Item name="expenseKind" label="Khoản chi" rules={[{ required: true }]}>
-          <Select options={expenseKinds.filter((kind) => kind.value !== "PAPER_PAYROLL" || !editing && monthlySummary && shop === "MANUFACTURING").map(({ value, label }) => ({ value, label }))} />
+          <Select options={expenseKinds
+            .filter((kind) => kind.category !== "PAYROLL" ||
+              (shop === "MANUFACTURING" && (kind.value !== "PAPER_PAYROLL" || (!editing && monthlySummary))))
+            .map(({ value, label }) => ({ value, label }))} />
         </Form.Item>
         {paperPayroll && <Form.Item name="worker" label="Tên thợ" rules={[{ required: true, whitespace: true }]}>
           <Input maxLength={150} />

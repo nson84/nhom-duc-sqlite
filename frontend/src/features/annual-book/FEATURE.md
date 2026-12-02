@@ -36,3 +36,5 @@ Phiếu bán trong mục chi tiết từng khách có bảng hàng, bảng tiề
 
 
 Bản in Thu chi trình bày khoản tổng hợp từ sổ giấy theo tháng/năm. Ngày giao dịch có ngày thực tế hiển thị ngày/tháng/năm.
+
+Bản in Thu chi định dạng số khối lượng và tiền hàng trong ghi chú cước vận chuyển bằng dấu phẩy phân cách hàng nghìn.

@@ -150,7 +150,8 @@ export function CarryoverDebtReport({ year }: { year: number }) {
       </section>;
     })}
     {paying && <PaymentModal label={paying.documentType === "SALE" ? "Thu nợ cũ" : "Trả nhà cung cấp"}
-      carryoverYear={year}
+      actualPaymentDate
+      supplierName={paying.counterpartyName ?? undefined}
       remaining={paying.totalAmount - paying.paidAmount}
       documentDate={paying.documentDate}
       kind={paying.documentType === "SALE" ? "SALE" : "PURCHASE"}

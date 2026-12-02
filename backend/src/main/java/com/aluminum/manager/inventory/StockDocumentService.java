@@ -29,6 +29,7 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -266,6 +267,16 @@ public class StockDocumentService {
 	}
 
 	@Transactional(readOnly = true)
+	public DocumentDto getSupplierPurchaseHistory(long id) {
+		DocumentDto doc = get(id);
+		if (!"PURCHASE".equals(doc.documentType()) || doc.internal() || doc.supplierId() == null
+				|| doc.reversalOfDocumentId() != null || doc.trashedAt() != null) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy phiếu của nhà cung cấp", null);
+		}
+		return doc;
+	}
+
+	@Transactional(readOnly = true)
 	public DocumentDto getInternalPurchaseHistory(long id) {
 		shops.requireManufacturing();
 		DocumentDto doc = get(id);
@@ -308,7 +319,7 @@ public class StockDocumentService {
 				SqlDialect.readNullableLong(rs, "internal_pair_document_id"),
 				rs.getString("pair_code"),
 				SqlDialect.readDateTime(rs, "trashed_at"),
-				rs.getBoolean("paper_source")), id);
+				rs.getBoolean("paper_source"), SqlDialect.readNullableLong(rs, "supplier_id"), rs.getBigDecimal("freight_amount")), id);
 		if (rows.isEmpty()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy phiếu", null);
 		}
@@ -318,9 +329,38 @@ public class StockDocumentService {
 	// ---------- Draft lifecycle ----------
 
 	@Transactional
-	public DocumentDto saveConfirmedSale(Long id, DocumentRequest request) {
-		if (!shops.isDistribution() || !"SALE".equals(request.documentType())) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ áp dụng cho phiếu bán Phân phối", null);
+	public String ensureCommonAluminum() {
+		jdbc.update("""
+				INSERT INTO product_categories (shop_id, name)
+				SELECT id, 'Nhôm chung' FROM shops WHERE code IN ('MANUFACTURING', 'DISTRIBUTION')
+				ON CONFLICT(shop_id, name) DO NOTHING
+				""");
+		String code = jdbc.queryForObject("SELECT MIN(product_code) FROM products WHERE common_material = 1", String.class);
+		if (code == null) code = jdbc.queryForObject("SELECT printf('SP-%04d', COALESCE(MAX(CAST(substr(product_code,4) AS INTEGER)),0)+1) FROM products WHERE upper(substr(product_code,1,3)) IN ('NH-','SP-') AND substr(product_code,4) <> '' AND substr(product_code,4) NOT GLOB '*[^0-9]*'", String.class);
+		jdbc.update("""
+				INSERT INTO products (shop_id, product_code, name, base_unit_name, common_material)
+				SELECT id, ?, 'Nhôm chung', 'kg', 1 FROM shops WHERE code IN ('MANUFACTURING', 'DISTRIBUTION')
+				ON CONFLICT(shop_id, product_code) DO NOTHING
+				""", code);
+		jdbc.update("""
+				INSERT INTO product_units (product_id, unit_name, factor_to_base, is_base_unit, is_default_selling_unit)
+				SELECT p.id, u.name, u.factor, u.is_base, u.is_default
+				FROM products p
+				CROSS JOIN (
+				    SELECT 'tạ' AS name, '100' AS factor, 0 AS is_base, 0 AS is_default
+				    UNION ALL SELECT 'tấn', '1000', 0, 0
+				) u
+				WHERE p.common_material = 1
+				ON CONFLICT(product_id, unit_name) DO NOTHING
+				""");
+		return code;
+	}
+
+	@Transactional
+	public DocumentDto saveAndConfirm(Long id, DocumentRequest request) {
+		if (!(shops.isDistribution() && "SALE".equals(request.documentType()))
+				&& !(!shops.isDistribution() && "PURCHASE".equals(request.documentType()) && Boolean.TRUE.equals(request.internal()))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ áp dụng cho phiếu bán Phân phối hoặc phiếu nhập nội bộ Xưởng", null);
 		}
 		DocumentDto saved = id == null ? createDraft(request) : updateDraft(id, request);
 		return "CONFIRMED".equals(saved.status()) ? saved : confirm(saved.id());
@@ -353,14 +393,16 @@ public class StockDocumentService {
 		long id = insertReturningId("""
 				INSERT INTO stock_documents (document_code, document_type, status, document_date,
 				    counterparty_name, customer_id, issued_by, received_by, reason, subtotal, discount_amount,
-				    total_amount, payment_status, payment_method, idempotency_key, notes, shop_id, is_internal, paper_source)
-				VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?, ?, ?, ?, ?)
+				    total_amount, payment_status, payment_method, idempotency_key, notes, shop_id, is_internal, paper_source, freight_amount, supplier_id)
+				VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?, ?, ?, ?, ?, ?, ?)
 				""",
 				code, request.documentType(), SqlDialect.bindDateTime(request.documentDate()),
 				counterparty, customerId, blank(request.issuedBy()), blank(request.receivedBy()),
 				blank(request.reason()), totals.subtotal(), totals.discount(), totals.total(),
 				blank(request.paymentMethod()), blank(request.idempotencyKey()), blank(request.notes()),
-				shops.currentId(), internal, Boolean.TRUE.equals(request.paperSource()));
+				shops.currentId(), internal, Boolean.TRUE.equals(request.paperSource()),
+				java.util.Objects.requireNonNullElse(freightFor(request, internal), BigDecimal.ZERO),
+				supplierFor(request, internal, counterparty));
 		insertLines(id, lines);
 		audit.record(CurrentAdmin.get().id(), "CREATE_" + request.documentType(), "stock_documents",
 				String.valueOf(id), "Tạo phiếu nháp " + code);
@@ -388,22 +430,40 @@ public class StockDocumentService {
 		boolean internal = resolveInternal(request);
 		Long customerId = resolveCustomerId(request);
 		String counterparty = resolveCounterpartyName(request, customerId);
+		Long supplierId = supplierFor(request, internal, counterparty);
 		jdbc.update("""
 				UPDATE stock_documents
 				SET document_date = ?, counterparty_name = ?, customer_id = ?, issued_by = ?, received_by = ?, reason = ?,
 				    subtotal = ?, discount_amount = ?, total_amount = ?, payment_method = ?, notes = ?,
-				    is_internal = ?, paper_source = COALESCE(?, paper_source)
+				    is_internal = ?, paper_source = COALESCE(?, paper_source), freight_amount = COALESCE(?, freight_amount),
+				    supplier_id = CASE WHEN ? = 0 AND document_type = 'PURCHASE' AND counterparty_name IS ?
+				        THEN COALESCE(supplier_id, ?) ELSE ? END
 				WHERE id = ?
 				""",
 				SqlDialect.bindDateTime(request.documentDate()), counterparty, customerId,
 				blank(request.issuedBy()), blank(request.receivedBy()), blank(request.reason()),
 				totals.subtotal(), totals.discount(), totals.total(), blank(request.paymentMethod()),
-				blank(request.notes()), internal, request.paperSource(), id);
+				blank(request.notes()), internal, request.paperSource(), freightFor(request, internal), internal, counterparty, supplierId, supplierId, id);
 		jdbc.update("DELETE FROM stock_document_items WHERE document_id = ?", id);
 		insertLines(id, lines);
 		audit.record(CurrentAdmin.get().id(), "UPDATE_" + doc.type(), "stock_documents",
 				String.valueOf(id), "Sửa phiếu nháp " + doc.code());
 		return get(id);
+	}
+
+	private Long supplierFor(DocumentRequest request, boolean internal, String counterparty) {
+		return !internal && "PURCHASE".equals(request.documentType())
+				? SupplierController.findByName(jdbc, shops.currentId(), counterparty) : null;
+	}
+
+	private BigDecimal freightFor(DocumentRequest request, boolean internal) {
+		boolean eligible = "PURCHASE".equals(request.documentType()) && !internal;
+		BigDecimal amount = request.freightAmount();
+		if (amount != null && (amount.signum() < 0 || (!eligible && amount.signum() > 0))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+					"Cước vận chuyển phải từ 0 trở lên và chỉ áp dụng cho phiếu nhập nhà cung cấp", null);
+		}
+		return eligible ? amount : BigDecimal.ZERO;
 	}
 
 	@Transactional
@@ -531,8 +591,19 @@ public class StockDocumentService {
 	}
 
 	private DocumentDto confirm(long id, boolean allowLockedMonth) {
+		return confirm(id, allowLockedMonth, false);
+	}
+
+	private DocumentDto confirm(long id, boolean allowLockedMonth, boolean counterpart) {
 		DocRow doc = lock(id);
-		requireWorkingDate(doc.date(), allowLockedMonth);
+		if (counterpart) {
+			if (!"OPEN".equals(yearPeriods.monthStatusAt(doc.date().toLocalDate()))) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+						"Tháng của phiếu chuyển bên Phân phối phải đang mở", null);
+			}
+		} else {
+			requireWorkingDate(doc.date(), allowLockedMonth);
+		}
 		assertYearNotClosed(doc.date());
 		StockConfirmationPolicy.requireDraft(doc.status());
 		if (!shops.isDistribution()) assertFactoryYearOpen(doc.date());
@@ -672,11 +743,50 @@ public class StockDocumentService {
 		}
 		audit.record(CurrentAdmin.get().id(), "CONFIRM_" + doc.type(), "stock_documents",
 				String.valueOf(id), "Xác nhận phiếu " + doc.code());
-		if (internal && "SALE".equals(doc.type()) && shops.isDistribution()) {
+		if (internal && !counterpart && "SALE".equals(doc.type()) && shops.isDistribution()) {
 			assertFactoryYearOpen(doc.date());
 			createPairedManufacturingPurchase(id, doc);
+		} else if (internal && "PURCHASE".equals(doc.type()) && !shops.isDistribution()) {
+			createPairedDistributionSale(doc);
 		}
-		return get(id);
+		DocumentDto confirmed = get(id);
+		if (!internal && "PURCHASE".equals(doc.type())) recordPurchaseFreight(confirmed);
+		return confirmed;
+	}
+
+	private void recordPurchaseFreight(DocumentDto document) {
+		if (document.freightAmount().signum() == 0) {
+			voidPurchaseFreight(document.id());
+			return;
+		}
+		BigDecimal weight = document.items().stream().map(ItemDto::quantityBase).reduce(BigDecimal.ZERO, BigDecimal::add);
+		String supplier = document.counterpartyName() == null ? "Chưa ghi" : document.counterpartyName();
+		String description = "Cước vận chuyển · Phiếu " + document.documentCode() + " · NCC " + supplier
+				+ " · Ngày nhập " + document.documentDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+				+ " · Khối lượng " + weight.stripTrailingZeros().toPlainString() + " kg"
+				+ " · Tiền hàng " + document.totalAmount().stripTrailingZeros().toPlainString() + " đ";
+		String date = SqlDialect.bindDateTime(document.documentDate().toLocalDate().atStartOfDay());
+		long shop = shops.currentId();
+		int updated = jdbc.update("""
+				UPDATE financial_transactions SET transaction_date = ?, amount = ?, description = ?, status = 'CONFIRMED'
+				WHERE reference_type = 'STOCK_DOCUMENT' AND category = 'OPERATING_EXPENSE' AND reference_id = ? AND shop_id = ?
+				""", date, document.freightAmount(), description, document.id(), shop);
+		if (updated == 0) {
+			jdbc.update("""
+					INSERT INTO financial_transactions (transaction_code, transaction_date, transaction_type,
+					    category, amount, description, reference_type, reference_id, shop_id)
+					VALUES (?, ?, 'EXPENSE', 'OPERATING_EXPENSE', ?, ?, 'STOCK_DOCUMENT', ?, ?)
+					""", sequences.nextCode("FINANCE_EXPENSE", document.documentDate().toLocalDate()),
+					date, document.freightAmount(), description, document.id(), shop);
+		}
+	}
+
+	private void voidPurchaseFreight(long documentId) {
+		jdbc.update("""
+				UPDATE financial_transactions SET status = 'VOID'
+				WHERE reference_type = 'STOCK_DOCUMENT' AND category = 'OPERATING_EXPENSE' AND reference_id = ?
+				  AND status = 'CONFIRMED'
+				""", documentId);
 	}
 
 	// ---------- Reverse ----------
@@ -783,13 +893,13 @@ public class StockDocumentService {
 					    quantity_document, factor_to_base_snapshot,
 					    quantity_base, unit_price, line_discount, line_total, cost_per_base_snapshot,
 					    cost_total_snapshot, purchase_price_id, standard_cost_per_base_snapshot,
-					    standard_cost_total_snapshot)
+					    standard_cost_total_snapshot, pricing_basis)
 					SELECT ?, product_id, category_id, unit_id, product_code_snapshot, product_name_snapshot,
 					       category_name_snapshot, unit_name_snapshot, billing_unit, width_m, height_m,
 					       quantity_document, factor_to_base_snapshot, quantity_base,
 					       unit_price, line_discount, line_total, cost_per_base_snapshot,
 					       cost_total_snapshot, purchase_price_id, standard_cost_per_base_snapshot,
-					       standard_cost_total_snapshot
+					       standard_cost_total_snapshot, pricing_basis
 					FROM stock_document_items WHERE id = ?
 					""", reversalId, item.id());
 			// Phiếu bán xưởng theo kiểm kê cuối kỳ không có biến động kho để đảo.
@@ -829,6 +939,7 @@ public class StockDocumentService {
 		}
 		jdbc.update("UPDATE stock_documents SET status = 'CANCELLED', cancelled_at = ? WHERE id = ?",
 				SqlDialect.bindDateTime(now), id);
+		if (!internal && "PURCHASE".equals(original.type())) voidPurchaseFreight(id);
 		audit.record(CurrentAdmin.get().id(), "REVERSE_" + original.type(), "stock_documents",
 				String.valueOf(id), "Đảo phiếu " + original.code() + " bằng " + code + ". Lý do: " + reason.trim());
 		return reversalId;
@@ -1214,8 +1325,23 @@ public class StockDocumentService {
 		boolean internalSale = Boolean.TRUE.equals(request.internal())
 				&& "SALE".equals(request.documentType())
 				&& shops.isDistribution();
+		if (request.items().isEmpty()) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu cần ít nhất một dòng hàng", null);
+		ItemRequest firstItem = request.items().get(0);
+		String pricingBasis = firstItem.pricingBasis();
+		if ("SALE".equals(request.documentType()) && request.items().stream().anyMatch(item ->
+				!java.util.Objects.equals(item.pricingBasis(), pricingBasis)
+				|| (pricingBasis != null && !"LINE".equals(pricingBasis)
+					&& item.unitPrice().compareTo(firstItem.unitPrice()) != 0))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+					"Phiếu phải dùng cùng cách tính tiền và cùng đơn giá khi tính theo tổng cân", null);
+		}
+		if (pricingBasis != null && !"PURCHASE".equals(request.documentType()) && (!"SALE".equals(request.documentType()) || internalSale
+				|| (shops.isDistribution() && "LINE".equals(pricingBasis)))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Cách tính tiền không áp dụng cho phiếu này", null);
+		}
 		List<Line> lines = new ArrayList<>();
 		for (ItemRequest item : request.items()) {
+			String linePricingBasis = item.pricingBasis();
 			if (item.categoryId() == null) {
 				throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chọn loại nhôm cho từng dòng", null);
 			}
@@ -1299,11 +1425,16 @@ public class StockDocumentService {
 				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 						"Chỉ phiếu bán được tính tiền theo m²", null);
 			} else {
-				requireUnitForShop(request.documentType(), unit.name());
+				requireUnitForShop(request.documentType(), unit.name(), linePricingBasis != null);
 				quantityBase = InventoryMath.toBaseQuantity(quantity, factor);
 			}
 			BigDecimal discount = BigDecimal.ZERO;
+			BigDecimal lineTotal = pricedLineTotal(linePricingBasis, quantity, quantityBase, item.unitPrice());
 			BigDecimal unitPrice = item.unitPrice();
+			if ("PURCHASE".equals(request.documentType()) && "LINE".equals(linePricingBasis)) {
+				if (quantityBase.signum() <= 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Nhập khối lượng lớn hơn 0", null);
+				unitPrice = lineTotal.divide(quantityBase, InventoryMath.MONEY_SCALE, InventoryMath.ROUNDING);
+			}
 			if (internalSale) {
 				requireMatchingManufacturingProduct(product.code(), category.name());
 			}
@@ -1329,9 +1460,21 @@ public class StockDocumentService {
 					product, category, unit, billing, width, height, unitNameSnapshot, quantity, factor, quantityBase,
 					unitPrice, discount, sourceItemId, referenceCost,
 					"SALE".equals(request.documentType()) && !internalSale ? item.enteredCostPerKg() : null,
-					InventoryMath.lineTotal(quantity, unitPrice, discount)));
+					lineTotal, linePricingBasis));
 		}
 		return lines;
+	}
+
+	private static BigDecimal pricedLineTotal(String pricingBasis, BigDecimal quantity, BigDecimal kg, BigDecimal price) {
+		if (pricingBasis == null) return InventoryMath.lineTotal(quantity, price, BigDecimal.ZERO);
+		BigDecimal billable = switch (pricingBasis) {
+			case "LINE" -> BigDecimal.ONE;
+			case "KG" -> kg;
+			case "TA" -> kg.movePointLeft(2);
+			case "TON" -> kg.movePointLeft(3);
+			default -> throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Đơn vị giá không hợp lệ", null);
+		};
+		return InventoryMath.lineTotal(billable, price, BigDecimal.ZERO);
 	}
 
 	private record FactoryReference(long itemId, BigDecimal costPerKg) {}
@@ -1365,8 +1508,8 @@ public class StockDocumentService {
 					    unit_name_snapshot, billing_unit, width_m, height_m,
 					    quantity_document, factor_to_base_snapshot,
 				    quantity_base, unit_price, line_discount, line_total,
-				    factory_purchase_item_id, factory_reference_cost_per_kg, entered_cost_per_kg)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				    factory_purchase_item_id, factory_reference_cost_per_kg, entered_cost_per_kg, pricing_basis)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					""", documentId, line.product().id(), line.category().id(), line.unit().id(),
 					line.product().code(), line.product().name(), line.category().name(),
 					line.unitNameSnapshot(), line.billingUnit(),
@@ -1380,7 +1523,7 @@ public class StockDocumentService {
 					SqlDialect.scaleMoney(line.lineTotal()),
 					line.factoryPurchaseItemId(),
 					SqlDialect.scaleQty(line.factoryReferenceCostPerKg()),
-					SqlDialect.scaleQty(line.enteredCostPerKg()));
+					SqlDialect.scaleQty(line.enteredCostPerKg()), line.pricingBasis());
 		}
 	}
 
@@ -1467,7 +1610,7 @@ public class StockDocumentService {
 				rs.getBigDecimal("standard_cost_per_base_snapshot"),
 				rs.getBigDecimal("standard_cost_total_snapshot"),
 				SqlDialect.readNullableLong(rs, "factory_purchase_item_id"),
-				rs.getBigDecimal("factory_reference_cost_per_kg"), rs.getBigDecimal("entered_cost_per_kg")), documentId);
+				rs.getBigDecimal("factory_reference_cost_per_kg"), rs.getBigDecimal("entered_cost_per_kg"), rs.getString("pricing_basis")), documentId);
 	}
 
 	private BigDecimal paid(long documentId, String type) {
@@ -1667,9 +1810,10 @@ public class StockDocumentService {
 		if (!Boolean.TRUE.equals(request.internal())) {
 			return false;
 		}
-		if (!(shops.isDistribution() && "SALE".equals(request.documentType()))) {
+		if (!(shops.isDistribution() && "SALE".equals(request.documentType()))
+				&& !(!shops.isDistribution() && "PURCHASE".equals(request.documentType()))) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Chỉ phiếu bán của phân phối được đánh dấu giao dịch nội bộ sang xưởng", null);
+					"Chỉ phiếu bán Phân phối và phiếu nhập Xưởng được đánh dấu nội bộ", null);
 		}
 		return true;
 	}
@@ -1843,6 +1987,50 @@ public class StockDocumentService {
 				"Tự tạo phiếu nhập nội bộ xưởng " + purchaseCode + " từ " + sale.code());
 	}
 
+	private void createPairedDistributionSale(DocRow purchase) {
+		long distributionId = shops.idOf(ShopContext.DISTRIBUTION);
+		String code = sequences.nextCode("SALE", purchase.date().toLocalDate(), ShopContext.DISTRIBUTION);
+		long saleId = insertReturningId("""
+				INSERT INTO stock_documents (document_code, document_type, status, document_date,
+				    counterparty_name, issued_by, received_by, subtotal, discount_amount, total_amount,
+				    payment_status, shop_id, is_internal, internal_pair_document_id)
+				SELECT ?, 'SALE', 'DRAFT', document_date,
+				       'Xưởng sản xuất (nội bộ)', COALESCE(issued_by, 'Phân phối'), received_by,
+				       subtotal, discount_amount, total_amount, 'PAID', ?, 1, id
+				FROM stock_documents WHERE id = ?
+				""", code, distributionId, purchase.id());
+
+		int copied = jdbc.update("""
+				INSERT INTO stock_document_items (document_id, product_id, category_id, unit_id,
+				    product_code_snapshot, product_name_snapshot, category_name_snapshot, unit_name_snapshot,
+				    quantity_document, factor_to_base_snapshot, quantity_base, unit_price, line_discount, line_total, billing_unit, pricing_basis)
+				SELECT ?, p.id, c.id, u.id, p.product_code, p.name, c.name, u.unit_name,
+				       i.quantity_document, i.factor_to_base_snapshot, i.quantity_base,
+				       i.unit_price, i.line_discount, i.line_total, 'kg', i.pricing_basis
+				FROM stock_document_items i
+				JOIN products p ON p.shop_id = ? AND p.product_code = i.product_code_snapshot AND p.is_active = 1
+				JOIN product_categories c ON c.shop_id = p.shop_id AND c.name = i.category_name_snapshot AND c.is_active = 1
+				JOIN product_units u ON u.product_id = p.id AND u.unit_name = i.unit_name_snapshot AND u.is_active = 1
+				    AND decimal_compare(u.factor_to_base, i.factor_to_base_snapshot) = 0
+				WHERE i.document_id = ?
+				ORDER BY i.id
+				""", saleId, distributionId, purchase.id());
+		int expected = storedItems(purchase.id()).size();
+		if (copied != expected) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+					"Phân phối thiếu sản phẩm, loại nhôm hoặc đơn vị tương ứng với phiếu nhập nội bộ", null);
+		}
+		jdbc.update("UPDATE stock_documents SET internal_pair_document_id = ? WHERE id = ?", saleId, purchase.id());
+
+		String originalShop = ShopContext.code();
+		ShopContext.set(ShopContext.DISTRIBUTION);
+		try {
+			confirm(saleId, false, true);
+		} finally {
+			ShopContext.set(originalShop);
+		}
+	}
+
 	private record MapRow(
 			String code, String categoryName, BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineTotal,
 			BigDecimal quantityBase, BigDecimal factor) {
@@ -1853,15 +2041,15 @@ public class StockDocumentService {
 			BigDecimal lineTotal, BigDecimal quantityBase) {
 	}
 
-	private void requireUnitForShop(String documentType, String unitName) {
+	private void requireUnitForShop(String documentType, String unitName, boolean explicitPricing) {
 		String unit = unitName == null ? "" : unitName.trim();
 		if (isAreaUnit(unit)) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Đã ngừng dùng đơn vị m² trên phiếu nhập/bán mới", null);
 		}
-		if (shops.isDistribution()) {
+		if (shops.isDistribution() && !"PURCHASE".equals(documentType) && !explicitPricing) {
 			if (!"tấn".equals(unit)) {
-				throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phân phối chỉ nhập và bán theo tấn", null);
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phân phối chỉ bán theo tấn", null);
 			}
 			return;
 		}
@@ -1871,8 +2059,8 @@ public class StockDocumentService {
 			}
 			return;
 		}
-		if ("PURCHASE".equals(documentType) && !"tấn".equals(unit) && !"tạ".equals(unit)) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Xưởng chỉ nhập theo tạ hoặc tấn", null);
+		if ("PURCHASE".equals(documentType) && !"kg".equalsIgnoreCase(unit) && !"tấn".equals(unit) && !"tạ".equals(unit)) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu nhập dùng kg, tạ hoặc tấn", null);
 		}
 	}
 
@@ -1925,7 +2113,7 @@ public class StockDocumentService {
 			BigDecimal widthM, BigDecimal heightM,
 			String unitNameSnapshot, BigDecimal quantity, BigDecimal factor, BigDecimal quantityBase,
 			BigDecimal unitPrice, BigDecimal discount, Long factoryPurchaseItemId,
-			BigDecimal factoryReferenceCostPerKg, BigDecimal enteredCostPerKg, BigDecimal lineTotal) {
+			BigDecimal factoryReferenceCostPerKg, BigDecimal enteredCostPerKg, BigDecimal lineTotal, String pricingBasis) {
 	}
 
 	private record Totals(BigDecimal subtotal, BigDecimal discount, BigDecimal total) {

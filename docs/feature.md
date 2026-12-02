@@ -19,6 +19,7 @@ Router nằm tại `frontend/src/app/router.tsx`, menu và bộ chọn sổ tạ
 | Giới thiệu, khách để lại thông tin | [landing](../frontend/src/features/landing/FEATURE.md) |
 | Sản phẩm, loại nhôm, giá | [products](../frontend/src/features/products/FEATURE.md) |
 | Phiếu nhập, bán và tồn kho | [stock](../frontend/src/features/stock/FEATURE.md) |
+| Nhà cung cấp, công nợ tiền hàng | [suppliers](../frontend/src/features/suppliers/FEATURE.md) |
 | Khách mua, công nợ | [customers](../frontend/src/features/customers/FEATURE.md) |
 | Quyết toán xưởng, phế liệu | [factory](../frontend/src/features/factory/FEATURE.md) |
 | Nhân viên, chấm công, tiền công xưởng | [attendance](../frontend/src/features/attendance/FEATURE.md) |

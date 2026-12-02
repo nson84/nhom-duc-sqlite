@@ -179,9 +179,23 @@ POST /api/v1/system/desktop-backup/dev-handoff-check và /dev-handoff chỉ gọ
 
 GET /api/v1/stock-documents?filter=internal-history và GET /api/v1/stock-documents/{id}?internalHistory=true cho Xưởng tra phiếu nhập nội bộ ngoài bộ lọc kỳ. Quyền ghi và số liệu kỳ giữ nguyên.
 
+POST /api/v1/stock-documents/common-aluminum khởi tạo danh mục Nhôm chung nếu thiếu. Dòng chứng từ có pricingBasis tùy chọn: KG, TA, TON để tính theo đơn vị giá; LINE áp dụng giá trọn từng dòng của phiếu bán Xưởng. Phiếu bán theo cân gửi cùng đơn vị giá và mức giá cho các dòng. Phiếu cũ thiếu trường dùng đơn giá theo đơn vị đã ghi.
+
+POST /api/v1/stock-documents?confirm=true và PUT /api/v1/stock-documents/{id}?confirm=true hỗ trợ phiếu nhập Xưởng với internal=true. Nếu tháng bên Phân phối đang mở và đủ tồn, API xác nhận cả hai phiếu trong cùng giao dịch.
+
 
 PUT /api/v1/finance/transactions/{id} dùng các trường của yêu cầu lập phiếu chi. Chỉ sửa khoản EXPENSE, MANUAL, CONFIRMED của sổ hiện tại, ngoài PAYROLL. Ngày gốc và ngày mới phải thuộc tháng mở chưa chốt sổ.
 
 POST /api/v1/holidays cho phép tạo lịch ngày lễ tương lai trong kỳ đang làm việc khi không ghi mức công, thưởng hay người đã nhận. PUT ghi thưởng giữ kiểm tra mở tháng và kỳ công.
 
 GET /api/v1/stock-documents lấy giao giữa from/to và kỳ đã chọn cho danh sách thường. GET /api/v1/dashboard/monthly-book trả stockAtClose và reconciliationBlock cho bản xem trước Phân phối. GET /api/v1/reports/inventory trả inventoryValue cuối khoảng ngày cho Phân phối, null nếu không đủ lớp giá; CSV thể hiện cùng mốc.
+
+Phiếu nhập nhà cung cấp nhận và trả trường freightAmount. Xác nhận phiếu có cước dương tạo một giao dịch chi phí hoạt động cùng ngày với reference_type STOCK_DOCUMENT và reference_id là ID phiếu nhập. Sửa và đảo phiếu đồng bộ khoản chi.
+
+GET /api/v1/suppliers trả danh mục và số công nợ toàn lịch sử. GET /suppliers/{id} trả hồ sơ và phiếu nhập đã xác nhận. POST /suppliers nhận name, phone, note và documentId tùy chọn. GET /suppliers/unlinked liệt kê phiếu cũ chưa gắn. PUT /suppliers/{id}/documents nhận documentId để gắn phiếu. GET /stock-documents/{id}?supplierHistory=true đọc phiếu của nhà cung cấp cùng cửa hàng qua các kỳ.
+
+PUT /api/v1/suppliers/{id} cập nhật tên, số điện thoại và ghi chú của hồ sơ. GET /api/v1/suppliers/{id} trả quantityKg cho từng phiếu.
+
+Phiếu nhập hỗ trợ pricingBasis LINE. Khi gửi yêu cầu, unitPrice của dòng LINE là thành tiền hàng. Khi đọc lại, lineTotal là thành tiền gốc và unitPrice là giá mỗi kg đã làm tròn 4 chữ số thập phân. Cước vận chuyển được gửi riêng.
+
+Giao dịch Thu chi nhận và trả paperSource để phân biệt theo ngày thực chi với theo ngày từ sổ giấy. monthlySummary xác định khoản tổng tháng.

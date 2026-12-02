@@ -521,7 +521,7 @@ export function ReportsPage() {
                   loading={loading}
                   dataSource={varianceRows}
                   columns={[
-                    { title: "Mã nhôm", dataIndex: "productCode", align: "center" },
+                    { title: "Mã sản phẩm", dataIndex: "productCode", align: "center" },
                     { title: "Tên sản phẩm", dataIndex: "productName", align: "center" },
                     { title: "Loại nhôm", dataIndex: "categoryName", align: "center" },
                     {
@@ -606,7 +606,7 @@ export function ReportsPage() {
                   loading={loading}
                   dataSource={productSales}
                   columns={[
-                    { title: "Mã nhôm", dataIndex: "productCode", width: 130, align: "center" },
+                    { title: "Mã sản phẩm", dataIndex: "productCode", width: 130, align: "center" },
                     { title: "Tên sản phẩm", dataIndex: "productName", align: "center" },
                     { title: "Loại nhôm", dataIndex: "categoryName", align: "center" },
                     {
@@ -645,7 +645,7 @@ export function ReportsPage() {
                   loading={loading}
                   dataSource={inventoryRows}
                   columns={[
-                    { title: "Mã nhôm", dataIndex: "productCode", width: 120, align: "center" },
+                    { title: "Mã sản phẩm", dataIndex: "productCode", width: 120, align: "center" },
                     { title: "Tên sản phẩm", dataIndex: "productName", align: "center" },
                     { title: "Đơn vị", align: "center", width: 70, render: () => unitLabel },
                     {

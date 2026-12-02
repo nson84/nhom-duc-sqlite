@@ -306,6 +306,12 @@ body {
   min-width: 0;
 }
 
+.app-history-controls {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
 .app-header-shop {
   flex: 1 1 240px;
   min-width: 0;
@@ -1208,6 +1214,8 @@ body,
 
 /* Dòng phiếu nhập: tiêu đề + ô nhập thẳng cột; khoảng cách dọc ≈ 1 dòng control (32px) */
 .purchase-lines {
+  --purchase-unit-width: 80px;
+  --purchase-field-gap: 12px;
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
@@ -1216,9 +1224,16 @@ body,
 
 .purchase-line-grid {
   display: grid;
-  column-gap: 10px;
+  column-gap: var(--purchase-field-gap);
   width: 100%;
   min-width: 960px;
+  align-items: start;
+}
+
+.purchase-price-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--purchase-unit-width);
+  gap: var(--purchase-field-gap);
   align-items: start;
 }
 
@@ -1231,8 +1246,7 @@ body,
 }
 
 .purchase-line-head > span {
-  white-space: nowrap;
-  text-align: center;
+  text-align: start;
 }
 
 .purchase-line-block {
@@ -1591,7 +1605,8 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
     padding: 8px 12px !important;
   }
 
-  .nav-toggle {
+  .nav-toggle,
+  .app-history-controls {
     order: 1;
   }
 

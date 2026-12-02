@@ -4,6 +4,8 @@ type Envelope<T> = { success: boolean; data: T; message?: string };
 
 export type DocumentType = "PURCHASE" | "SALE" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";
 
+export type PricingBasis = "LINE" | "KG" | "TA" | "TON";
+
 export type DocumentItem = {
   id: number;
   productId: number;
@@ -14,6 +16,7 @@ export type DocumentItem = {
   productName: string;
   unitName: string;
   billingUnit?: string | null;
+  pricingBasis?: PricingBasis | null;
   widthM?: number | null;
   heightM?: number | null;
   /** Khi bán m²: khối lượng trừ tồn (kg) = quantityBase. */
@@ -46,6 +49,8 @@ export type Payment = {
 
 export type StockDocument = {
   id: number;
+  freightAmount?: number;
+  supplierId?: number | null;
   documentCode: string;
   documentType: DocumentType;
   status: "DRAFT" | "CONFIRMED" | "CANCELLED";
@@ -94,6 +99,7 @@ export type DocumentSummary = {
 export type DocumentListFilter = "all" | "unpaid" | "partial" | "paid" | "draft" | "voided" | "trash" | "internal-history";
 
 export type DocumentInput = {
+  freightAmount?: number;
   documentType: "PURCHASE" | "SALE";
   documentDate: string;
   counterpartyName?: string;
@@ -116,6 +122,7 @@ export type DocumentInput = {
     unitPrice: number;
     lineDiscount: number;
     billingUnit?: string;
+    pricingBasis?: PricingBasis;
     widthM?: number;
     heightM?: number;
     /** Bắt buộc khi billingUnit = m2 — kg trừ tồn. */
@@ -177,14 +184,18 @@ export async function restoreDocument(id: number) {
   return (await api.post<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}/restore`)).data.data;
 }
 
-export async function getDocument(id: number, internalHistory = false) {
-  return (await api.get<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}`, { params: internalHistory ? { internalHistory } : undefined })).data.data;
+export async function getDocument(id: number, internalHistory = false, supplierHistory = false) {
+  return (await api.get<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}`, { params: supplierHistory ? { supplierHistory } : internalHistory ? { internalHistory } : undefined })).data.data;
 }
 
 export async function getCarryoverDocument(id: number) {
   return (await api.get<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}`, {
     params: { workingYear: null, workingMonth: null },
   })).data.data;
+}
+
+export async function ensureCommonAluminum() {
+  return (await api.post<Envelope<string>>("/api/v1/stock-documents/common-aluminum")).data.data;
 }
 
 export async function saveDocument(id: number | undefined, input: DocumentInput, confirm = false) {

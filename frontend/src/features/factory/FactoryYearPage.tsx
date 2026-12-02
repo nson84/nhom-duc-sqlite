@@ -242,7 +242,7 @@ export function FactoryYearPage() {
       setSaving(true);
       const factor = values.unit === "tấn" ? 1000 : values.unit === "tạ" ? 100 : 1;
       await createScrapSale({
-        saleDate: values.saleDate.format("YYYY-MM-DDTHH:mm:ss"),
+        saleDate: values.saleDate.startOf("day").format("YYYY-MM-DDTHH:mm:ss"),
         buyerName: "Không ghi tên",
         sellerName: session?.username ?? "Xưởng",
         quantityKg: values.quantity * factor,
@@ -266,7 +266,7 @@ export function FactoryYearPage() {
       const values = await paymentForm.validateFields();
       setSaving(true);
       await payScrapSale(paying.id, {
-        paymentDate: values.paymentDate.format("YYYY-MM-DDTHH:mm:ss"),
+        paymentDate: values.paymentDate.startOf("day").format("YYYY-MM-DDTHH:mm:ss"),
         amount: values.amount,
         paymentMethod: values.paymentMethod,
         collectedBy: values.collectedBy,
@@ -548,7 +548,7 @@ export function FactoryYearPage() {
               rowKey="documentId" size="small" pagination={false} dataSource={row.invoices}
               columns={[
                 { title: "Số phiếu", dataIndex: "documentCode" },
-                { title: "Ngày", dataIndex: "documentDate", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm") },
+                { title: "Ngày", dataIndex: "documentDate", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
                 { title: "Sản phẩm", dataIndex: "products" },
                 { title: "Khối lượng", dataIndex: "quantityKg", render: showKg },
                 { title: "Người bán", dataIndex: "sellerName" },
@@ -579,7 +579,7 @@ export function FactoryYearPage() {
         <PagedTable<ScrapSale>
           rowKey="id" dataSource={visibleScrapSales} size="middle"
           columns={[
-            { title: "Thời gian", dataIndex: "saleDate", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm") },
+            { title: "Ngày bán", dataIndex: "saleDate", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
             { title: "Người bán", dataIndex: "sellerName" },
             { title: "Khối lượng", dataIndex: "quantityKg", render: showKg },
             { title: "Đơn giá/kg", dataIndex: "unitPrice", render: showMoney },
@@ -597,7 +597,7 @@ export function FactoryYearPage() {
               {canEdit && row.paidAmount === 0 && <AppActionButton tone="delete" icon={<CloseOutlined />} onClick={() => confirmVoid(row)}>Hủy</AppActionButton>}
             </Space> : null}
             <Table rowKey="id" size="small" pagination={false} dataSource={row.payments} columns={[
-            { title: "Ngày thu", dataIndex: "paymentDate", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm") },
+            { title: "Ngày thu", dataIndex: "paymentDate", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
             { title: "Số tiền", dataIndex: "amount", render: showMoney },
             { title: "Hình thức", dataIndex: "paymentMethod" },
             { title: "Người thu", dataIndex: "collectedBy" },
@@ -634,7 +634,7 @@ export function FactoryYearPage() {
 
       <Modal title="Bán phế liệu" open={scrapOpen} onCancel={() => setScrapOpen(false)} onOk={() => void submitScrap()} confirmLoading={saving} okText="Lưu phiếu">
         <Form form={scrapForm} layout="vertical">
-          <Form.Item name="saleDate" label="Ngày giờ bán" rules={[{ required: true }]}><DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} /></Form.Item>
+          <Form.Item name="saleDate" label="Ngày bán" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: "100%" }} /></Form.Item>
           <Space align="start" style={{ width: "100%" }}>
             <Form.Item name="quantity" label="Khối lượng" rules={[{ required: true }, { type: "number", min: 0.000001 }]}><InputNumber {...qtyInputNumberProps} /></Form.Item>
             <Form.Item name="unit" label="Đơn vị"><Select style={{ width: 85 }} options={[{ value: "kg", label: "kg" }, { value: "tạ", label: "tạ" }, { value: "tấn", label: "tấn" }]} /></Form.Item>
@@ -645,7 +645,7 @@ export function FactoryYearPage() {
 
       <Modal title={`Ghi thu phiếu phế liệu #${paying?.id ?? ""}`} open={paying !== null} onCancel={() => setPaying(null)} onOk={() => void submitPayment()} confirmLoading={saving} okText="Ghi thu">
         <Form form={paymentForm} layout="vertical">
-          <Form.Item name="paymentDate" label="Ngày giờ thu" rules={[{ required: true }]}><DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} /></Form.Item>
+          <Form.Item name="paymentDate" label="Ngày thu" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: "100%" }} /></Form.Item>
           <Form.Item name="amount" label="Số tiền" rules={[{ required: true }, { type: "number", min: 1 }]}><InputNumber {...vndInputNumberProps} style={{ width: "100%" }} max={paying ? paying.totalAmount - paying.paidAmount : undefined} /></Form.Item>
           <Form.Item name="paymentMethod" label="Hình thức" rules={[{ required: true }]}><Select options={[{ value: "CASH", label: "Tiền mặt" }, { value: "TRANSFER", label: "Chuyển khoản" }]} /></Form.Item>
           <Form.Item name="collectedBy" label="Người thu" rules={[{ required: true }]}><Input maxLength={80} /></Form.Item>

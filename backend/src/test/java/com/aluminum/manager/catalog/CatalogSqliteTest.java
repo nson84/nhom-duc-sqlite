@@ -48,8 +48,8 @@ class CatalogSqliteTest {
 					"SELECT reference_purchase_price FROM product_categories WHERE id = ?", String.class, category.id()));
 
 			var product = catalog.createProduct(new ProductRequest(null, "Sản phẩm", null, null, null, true));
-			assertEquals("NH-0001", product.productCode());
-			assertEquals("NH-0002", catalog.nextProductCode());
+			assertEquals("SP-0001", product.productCode());
+			assertEquals("SP-0002", catalog.nextProductCode());
 			jdbc.update("INSERT INTO stock_balances (product_id, category_id, quantity_base) VALUES (?, ?, ?)",
 					product.id(), category.id(), new BigDecimal("9000000000000.000001"));
 			var updated = catalog.addUnit(product.id(), new UnitRequest("bao", new BigDecimal("2.000000005"), false, true));

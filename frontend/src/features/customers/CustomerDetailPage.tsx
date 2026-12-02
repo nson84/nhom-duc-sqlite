@@ -527,7 +527,7 @@ function BatchDebtModal({ customerId, year, invoices, onClose, onPaid }: {
         if (!range || running.current) return;
         running.current = true;
         setSaving(true);
-        const paymentDate = values.paymentDate.format("YYYY-MM-DD[T00:00:00]");
+        const paymentDate = values.paymentDate.startOf("day").format("YYYY-MM-DD[T00:00:00]");
         try {
           const items = await collectCustomerDebt({
             customerId, paymentDate, paymentMethod: values.paymentMethod, collectedBy: values.collectedBy.trim(), receiptId,
@@ -849,7 +849,7 @@ function PayDebtModal({
       {payments.length > 0 ? (
         <>
           <p style={{ marginBottom: 8 }}>
-            Lịch sử từng lần thanh toán ({payments.length} lần) — mỗi lần ghi rõ ngày giờ:
+            Lịch sử từng lần thanh toán ({payments.length} lần) — mỗi lần ghi rõ ngày:
           </p>
           <Table
             size="small"
@@ -947,12 +947,12 @@ function PayDebtModal({
                   amount,
                   paymentMethod: values.paymentMethod,
                   collectedBy: values.collectedBy.trim(),
-                  paymentDate: values.paymentDate.format("YYYY-MM-DD[T00:00:00]"),
+                  paymentDate: values.paymentDate.startOf("day").format("YYYY-MM-DD[T00:00:00]"),
                   idempotencyKey,
                 }, { workingYear: working.year, workingMonth: values.paymentDate.format("YYYY-MM") });
                 message.success("Đã ghi lần trả nợ");
                 onPaid({
-                  date: values.paymentDate.format("YYYY-MM-DD"), method: paymentMethodLabel(values.paymentMethod),
+                  date: values.paymentDate.startOf("day").format("YYYY-MM-DD"), method: paymentMethodLabel(values.paymentMethod),
                   collector: values.collectedBy.trim(),
                   items: [{ documentId: doc.id, documentCode: doc.documentCode, documentDate: doc.documentDate, amount }],
                 });

@@ -29,24 +29,24 @@ Các thẻ thống kê tồn kho có cùng kích cỡ. Phân phối hiển thị
 
 **Chức năng**
 - Danh sách: nhãn **Nội bộ** / **Nhà cung cấp** trên số phiếu; lọc mặc định **Chưa thanh toán**; thêm Thanh toán một phần / Đã thanh toán / Nháp / Đảo·Hủy / Thùng rác
-- Tạo/sửa phiếu nháp: NCC, ngày, dòng hàng (**SP + loại nhôm**, ĐVT, SL, đơn giá autofill từ loại). Ô chọn **Sản phẩm** chỉ hiển thị tên sản phẩm (không kèm mã sản phẩm) ở cả Xưởng và Phân phối.
-- Cửa sổ tạo, sửa và xem chi tiết phiếu nhập có nhãn **Nhà cung cấp** hoặc **Nội bộ** trên tiêu đề. Phiếu nhập nội bộ được tạo tự động từ phiếu xuất nội bộ của Phân phối.
-- Ô **Người nhập** cho chọn Hải hoặc Thuấn. Khi trả tiền phiếu nhập, ô **Người trả tiền** gợi ý hai tên này và cho nhập tên khác, còn ô **Người nhận tiền** nhập tên tự do.
+- Mỗi dòng phiếu nhập chọn nguyên liệu từ danh mục sản phẩm đang hoạt động, có NCC, ngày, người giao, người nhập, khối lượng và giá nhập tay. Khối lượng nhập theo kg, có dấu phẩy phân cách hàng nghìn. Đơn giá nhập theo đ/kg. Khi mở phiếu cũ để sửa, form quy đổi khối lượng và giá về kg. Nhãn cột căn theo mép trái của ô tương ứng, các ô cách đều nhau.
+- Cửa sổ tạo, sửa và xem chi tiết phiếu nhập có nhãn **Nhà cung cấp** hoặc **Nội bộ** trên tiêu đề. Phiếu nhập nội bộ được tạo tự động từ phiếu xuất nội bộ của Phân phối. Xưởng cũng có thể tích Nhập nội bộ từ Phân phối khi lập phiếu nhập. Lưu phiếu nội bộ xác nhận cặp nhập và xuất trong cùng giao dịch khi đủ tồn và tháng hai bên đang mở.
+- Ô **Người nhập** cho chọn Hải hoặc Thuấn. Khi trả tiền phiếu nhập, ô **Người trả tiền** gợi ý hai tên này và cho nhập tên khác, còn ô **Người nhận tiền** tự điền tên nhà cung cấp và cho sửa.
 - Phiếu bán tự điền **Người nhận** theo tên khách mua khi ô này còn trống hoặc vẫn là giá trị tự điền; người dùng sửa Người nhận riêng thì thay tên khách không ghi đè phần đã sửa.
 - Phiếu bán mới mặc định ngày hôm nay nếu nằm trong tháng đang mở. Khi nhập kỳ cũ, app ưu tiên ngày của phiếu bán vừa tạo trong cùng kỳ trên màn hình, rồi đến ngày bán gần nhất của phiếu đã xác nhận trong danh sách đang xem. Nếu chưa có ngày phù hợp, app dùng ngày đầu khoảng làm việc. Có thể sửa ngày trên phiếu trước khi lưu.
 - Ngày phiếu có thể chọn lùi về năm 2025 để tự nhập dữ liệu lịch sử; kỳ Xưởng đã chốt sẽ khóa phiếu thuộc khoảng ngày đó.
 - Phiếu mới lấy ngày hôm nay nếu nằm trong khoảng làm việc đang xem, kể cả ngày cuối khoảng. Khi xem tháng cũ, ngày mặc định là ngày đầu khoảng đang xem.
 - Danh sách và chi tiết phiếu dùng kỳ đã chọn ở Tổng quan. Form không cho chọn ngày trước ngày bắt đầu hoặc sau ngày kết thúc đã lưu; năm đã chốt không nhận phiếu mới.
 - Khi chọn tháng ở Tổng quan, danh sách và form phiếu chỉ dùng ngày trong phần giao của tháng và kỳ năm. Chỉ tháng đã bấm **Mở tháng** mới cho tạo, sửa, xác nhận, hủy hoặc đảo phiếu; lần thu/trả nợ mới được ghi ở tháng đang mở.
-- Khi tạo phiếu nhập mới có đơn giá khác giá nhập chuẩn của loại, trước khi lưu phiếu sẽ hỏi có ghi mốc giá nhập mới từ ngày phiếu không; popup hiện giá cũ và ngày bắt đầu áp dụng, giá mới và ngày hiệu lực. Chọn “Chỉ lưu phiếu” thì giữ giá chuẩn hiện tại và chỉ lưu đơn giá thực tế trên phiếu. Một loại có nhiều đơn giá khác nhau trong cùng phiếu phải cập nhật giá chuẩn thủ công.
-- Đơn vị: Phân phối chỉ **tấn**; Xưởng nhập **tạ** hoặc **tấn**
+- Đơn giá thực tế nhập trên phiếu được lưu theo phiếu.
+- Phiếu nhập ở cả Phân phối và Xưởng dùng **kg** và **đ/kg**.
 - Xác nhận → cập nhật tồn/giá vốn theo `(product, category)`; không sửa dòng sau xác nhận
 - Thanh toán (có **popup xác nhận** trước khi ghi) / đảo phiếu (reversal, mỗi phiếu đảo một lần)
 - Trang Nhập kho hiển thị doanh nghiệp còn nợ nhà cung cấp từ phiếu nhập trong kỳ đang xem, không phụ thuộc ô tìm kiếm hoặc bộ lọc trạng thái; phiếu nội bộ không tạo nợ.
 - Trang Nhập kho hiển thị **tồn đầu kỳ chuyển sang** theo từng loại, lấy từ bản chốt liền trước. Chọn tháng khác trong cùng kỳ không đổi số tồn đầu kỳ. Nếu chưa có nguồn chốt, màn hình báo chưa có dữ liệu chuyển sang.
 - Ô tổng khối lượng đã giao trên Tồn kho hiện thêm kg theo từng loại: Phân phối tính tích lũy hiện tại, Xưởng theo kỳ kiểm kê đang chọn.
 - Khi chọn tháng ở Tổng quan, Tồn kho hiện thêm số kg giao trong tháng (phần giao với kỳ năm) theo từng loại. Tồn sổ hiện tại và số lũy kế/kiểm kê năm vẫn giữ nhãn riêng, không được hiểu là tồn cuối tháng lịch sử.
-- Xuất nội bộ Phân phối → Xưởng vẫn lưu phiếu bán và phiếu nhập cặp, trừ tồn Phân phối, cộng khối lượng đã giao; đơn giá gợi ý dùng giá nhập của loại nhôm, cho phép sửa theo giá vốn thực tế trên phiếu. Phiếu nội bộ không cộng doanh thu/lãi bán hàng ở Tổng quan và Báo cáo.
+- Xuất nội bộ Phân phối → Xưởng vẫn lưu phiếu bán và phiếu nhập cặp, trừ tồn Phân phối, cộng khối lượng đã giao; giá chuyển của phiếu mới nhập tay. Phiếu nội bộ không cộng doanh thu/lãi bán hàng ở Tổng quan và Báo cáo.
 - Phiếu xuất nội bộ hiển thị Nội bộ ở ô khách hàng, không yêu cầu tạo hồ sơ khách. Phiếu nhập cặp dùng ngày phiếu xuất và chỉ hiện trong phạm vi đang lọc ở Xưởng.
 - In phiếu PDF (xem trước + Lưu PDF); draft session. Bảng chi tiết và bản in không hiện cột mã nhôm.
 - **Nháp / hủy / đảo / thùng rác** — xem mục [Luồng phiếu kho](#luồng-phiếu-kho-nháphủyđảo--thùng-rác) bên dưới
@@ -63,8 +63,8 @@ Các thẻ thống kê tồn kho có cùng kích cỡ. Phân phối hiển thị
 - Danh sách: nhãn **Nội bộ** / **Khách hàng** trên số phiếu; lọc mặc định **Chưa thanh toán**; Thùng rác cho phiếu **đã hủy / đã đảo**
 - Khách hàng: **dropdown tìm kiếm** sổ khách; gõ tên mới được; sau lưu phiếu nếu chưa gắn khách → hỏi **Lưu khách hàng?**
 - Ô **Người xuất** trên phiếu bán của cả Phân phối và Xưởng gợi ý Hải, Thuấn; vẫn nhập được tên khác.
-- Mỗi dòng: chọn **sản phẩm** và **loại nhôm** độc lập. Ô chọn **Sản phẩm** chỉ hiển thị tên sản phẩm (không kèm mã sản phẩm) ở cả Xưởng và Phân phối. Đổi sản phẩm giữ loại đã chọn trên dòng. Đơn giá gợi ý lấy từ loại nhôm.
-- **Cách bán**: chỉ theo cân. Xưởng nhập kg/tạ/tấn thành phẩm đã giao (quy đổi kg nhôm, không gồm phụ kiện); Phân phối bán tấn. Phiếu bán xưởng mới không trừ tồn; Phân phối trừ tồn ngay khi xác nhận phiếu bán (thiếu tồn sẽ báo lỗi). Đơn giá lấy từ loại nhôm và có thể sửa trên phiếu
+- Phân phối ghi khối lượng kg của từng cục và chọn đơn giá chung đ/kg, đ/tạ hoặc đ/tấn. Xưởng chọn từng thành phẩm, ghi khối lượng và chọn Tính theo từng sản phẩm (giá trọn dòng) hoặc Tính tổng khối lượng (đơn giá chung). Phiếu bán lưu ngày, người giao và người nhận. Người nhận mặc định theo tên khách và sửa được.
+- Xưởng ghi khối lượng nhôm trong thành phẩm để quyết toán và Phân phối trừ tồn khi xác nhận bán. Chi tiết phiếu cũ giữ loại đã ghi, kể cả khi mở lại để xem hoặc in.
 - Xưởng phải gắn khách mua trước khi xác nhận để cộng sản lượng và công nợ theo người. Phiếu xác nhận là hàng đã giao, không tạo đơn đặt hàng hoặc số còn phải giao
 - Khi tạo hoặc sửa phiếu bán Xưởng, ô chọn đơn vị nằm ngang hàng với ô khối lượng trên màn hình rộng. Giá nhập tham chiếu được lưu nội bộ và ẩn trên biểu mẫu lẫn chi tiết phiếu bán.
 - Phiếu m² đã xác nhận vẫn xem/in/đảo theo dữ liệu cũ. Phiếu nháp m² phải chuyển sang cân và nhập lại đơn giá trước khi xác nhận
@@ -130,7 +130,7 @@ Nháp ──Hủy nháp──► Đã hủy ──Chuyển thùng rác──► 
 
 Phiếu bán xưởng tự lấy dòng nhập gần nhất làm giá nhôm tham chiếu; giá bán nhập riêng. Phiếu xưởng mới không trừ tồn và không tính giá vốn bán hằng ngày. Mục tồn kho ẩn ở xưởng.
 
-Tồn Phân phối theo số lượng. Phiếu bán gợi ý giá theo loại nhôm và cho sửa giá trên phiếu.
+Tồn Phân phối theo khối lượng. Phiếu bán mới nhập giá tay.
 
 Tạo phiếu bán Phân phối xác nhận và trừ tồn trong một giao dịch. Thiếu tồn thì không tạo phiếu.
 
@@ -161,3 +161,21 @@ Khi chốt sổ tháng Phân phối qua màn Chốt sổ tháng, cùng số cân
 Nhập kho Xưởng có Lịch sử nhập nội bộ theo kỳ và tháng đang chọn ở Tổng quan. Màn chi tiết mở từ lịch sử chỉ xem.
 
 Danh sách phiếu Nhập kho và Bán hàng hiển thị chứng từ trong phần giao giữa tháng và kỳ đã chọn.
+
+Phiếu nhập nhà cung cấp có ô cước vận chuyển. Khi xác nhận, hệ thống tự lập khoản chi cùng ngày, liên kết phiếu nhập. Tổng tiền hàng, công nợ và thanh toán nhà cung cấp tính riêng.
+
+Ô Nhà cung cấp gợi ý tên trong danh mục. Khi lưu phiếu có tên mới, app mời lưu hồ sơ cùng số điện thoại và ghi chú rồi gắn hồ sơ với phiếu.
+
+Trang Nhà cung cấp dùng cửa sổ xem phiếu nhập và lịch sử thanh toán ngay tại trang, kèm thao tác Trả nợ khi còn dư nợ.
+
+Dòng phiếu nhập cho nhập đơn giá hoặc thành tiền. Giá trị vừa nhập làm căn cứ tính ô còn lại. Khi nhập thành tiền, phiếu lưu đúng số tiền đã nhập và đơn giá đ/kg suy ra từ khối lượng hàng. Đơn giá tự tính hiển thị dấu ≈ và làm tròn đến đồng/kg trong form, chi tiết và bản in. Cước vận chuyển được ghi riêng.
+
+Phiếu nhập ngoài đã xác nhận còn dư nợ có nút Trả nợ trong popup nhà cung cấp. Ngày thực trả quyết định tháng ghi sổ. Số đã trả và còn phải trả được tải lại sau khi ghi thành công.
+
+Phiếu nhập nhà cung cấp tự điền Người giao theo tên nhà cung cấp khi ô còn trống hoặc đang dùng tên tự điền. Có thể sửa tên người giao trực tiếp trên phiếu.
+
+Ô Khối lượng trên phiếu nhập nhận 4193,5 hoặc 4193.5 cho 4193 kg và 500 g. Khi rời ô, hiển thị 4,193.5 kg với dấu phẩy hàng nghìn và dấu chấm thập phân.
+
+Bảng dòng hàng trong chi tiết phiếu nhập hiển thị sản phẩm, đơn vị, số lượng, đơn giá và thành tiền.
+
+Khi vào ô Khối lượng, app chọn sẵn giá trị để nhập đè. Sau khi rời ô, số nguyên như 12287 hiển thị thành 12,287 kg.

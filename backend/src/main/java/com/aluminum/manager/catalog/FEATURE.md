@@ -21,3 +21,5 @@ Khi đồng bộ lại, sản phẩm Xưởng đã có chỉ nhận tên/ảnh; 
 Ảnh mới lưu thành file, database giữ tham chiếu. Đồng bộ Phân phối sang Xưởng dùng chung file ảnh và chuyển ảnh base64 cũ của Phân phối sang thư mục ảnh khi đồng bộ.
 
 [products](../../../../../../../../frontend/src/features/products/FEATURE.md)
+
+Mã sản phẩm trong danh mục dùng dạng SP-0001. Khi nâng cấp hoặc dựng lại từ bản sao lưu cũ, hệ thống đổi mã cũ và mã tham chiếu trên dòng phiếu theo cùng bảng ánh xạ.

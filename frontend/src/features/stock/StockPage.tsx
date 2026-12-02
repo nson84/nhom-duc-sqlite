@@ -392,7 +392,7 @@ export function StockPage() {
           size="small"
           dataSource={monthRange ? movements : []}
           columns={[
-            { title: "Thời gian", dataIndex: "movementAt", align: "center", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm") },
+            { title: "Ngày", dataIndex: "movementAt", align: "center", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
             { title: "Phiếu", align: "center", render: (_, movement) => <Space>{movement.documentCode}{movement.internal && <Tag color="blue">Nội bộ</Tag>}</Space> },
             {
               title: "Loại",

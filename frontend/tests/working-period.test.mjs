@@ -83,3 +83,10 @@ test('formatMonthSliceLabel shows date range only when month is split by period 
   assert.equal(formatMonthSliceLabel(ky2, '2026-07'), '07/2026 (16/07 – 31/07)');
   assert.equal(formatMonthSliceLabel(ky2, '2026-08'), '08/2026');
 });
+
+test('workingMonthForPeriod hides a remembered month until the period starts', () => {
+  const { workingMonthForPeriod } = loadWorkingPeriod();
+  assert.equal(workingMonthForPeriod(null, '2026-03'), undefined);
+  assert.equal(workingMonthForPeriod({ started: false }, '2026-03'), undefined);
+  assert.equal(workingMonthForPeriod({ started: true }, '2026-03'), '2026-03');
+});

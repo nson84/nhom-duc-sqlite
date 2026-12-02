@@ -32,8 +32,16 @@ public final class StockDtos {
 			@DecimalMin(value = "0", inclusive = false, message = "Khối lượng trừ tồn phải lớn hơn 0") BigDecimal stockQuantityKg,
 			Long factoryPurchaseItemId,
 			@DecimalMin(value = "0", inclusive = false)
-			@jakarta.validation.constraints.Digits(integer = 12, fraction = 6) BigDecimal enteredCostPerKg
+			@jakarta.validation.constraints.Digits(integer = 12, fraction = 6) BigDecimal enteredCostPerKg,
+			@jakarta.validation.constraints.Pattern(regexp = "LINE|KG|TA|TON") String pricingBasis
 	) {
+		public ItemRequest(Long productId, Long categoryId, Long unitId, BigDecimal quantityDocument,
+				BigDecimal unitPrice, BigDecimal lineDiscount, String billingUnit, BigDecimal widthM,
+				BigDecimal heightM, BigDecimal stockQuantityKg, Long factoryPurchaseItemId, BigDecimal enteredCostPerKg) {
+			this(productId, categoryId, unitId, quantityDocument, unitPrice, lineDiscount, billingUnit,
+					widthM, heightM, stockQuantityKg, factoryPurchaseItemId, enteredCostPerKg, null);
+		}
+
 		public ItemRequest(Long productId, Long categoryId, Long unitId, BigDecimal quantityDocument,
 				BigDecimal unitPrice, BigDecimal lineDiscount, String billingUnit, BigDecimal widthM,
 				BigDecimal heightM, BigDecimal stockQuantityKg, Long factoryPurchaseItemId) {
@@ -56,13 +64,21 @@ public final class StockDtos {
 			@Size(max = 80) String idempotencyKey,
 			@NotEmpty(message = "Phiếu cần ít nhất một dòng hàng") List<@Valid ItemRequest> items,
 			Boolean internal,
-			Boolean paperSource
+			Boolean paperSource,
+			@DecimalMin("0") @jakarta.validation.constraints.Digits(integer = 15, fraction = 0) BigDecimal freightAmount
 	) {
 		public DocumentRequest(String documentType, LocalDateTime documentDate, String counterpartyName,
 				Long customerId, String issuedBy, String receivedBy, String reason, BigDecimal discountAmount,
 				String paymentMethod, String notes, String idempotencyKey, List<ItemRequest> items, Boolean internal) {
 			this(documentType, documentDate, counterpartyName, customerId, issuedBy, receivedBy, reason,
-					discountAmount, paymentMethod, notes, idempotencyKey, items, internal, null);
+					discountAmount, paymentMethod, notes, idempotencyKey, items, internal, null, null);
+		}
+		public DocumentRequest(String documentType, LocalDateTime documentDate, String counterpartyName,
+				Long customerId, String issuedBy, String receivedBy, String reason, BigDecimal discountAmount,
+				String paymentMethod, String notes, String idempotencyKey, List<ItemRequest> items,
+				Boolean internal, Boolean paperSource) {
+			this(documentType, documentDate, counterpartyName, customerId, issuedBy, receivedBy, reason,
+					discountAmount, paymentMethod, notes, idempotencyKey, items, internal, paperSource, null);
 		}
 	}
 
@@ -129,7 +145,8 @@ public final class StockDtos {
 			BigDecimal standardCostTotal,
 			Long factoryPurchaseItemId,
 			BigDecimal factoryReferenceCostPerKg,
-			BigDecimal enteredCostPerKg
+			BigDecimal enteredCostPerKg,
+			String pricingBasis
 	) {
 	}
 
@@ -171,7 +188,9 @@ public final class StockDtos {
 			Long internalPairDocumentId,
 			String internalPairDocumentCode,
 			LocalDateTime trashedAt,
-			boolean paperSource
+			boolean paperSource,
+			Long supplierId,
+			BigDecimal freightAmount
 	) {
 	}
 

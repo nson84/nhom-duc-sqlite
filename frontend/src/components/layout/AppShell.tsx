@@ -1,5 +1,7 @@
 import {
   AccountBookOutlined,
+  ArrowLeftOutlined,
+  ArrowRightOutlined,
   AppstoreOutlined,
   BarChartOutlined,
   BellOutlined,
@@ -22,8 +24,8 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { Avatar, Badge, Button, Drawer, Dropdown, Layout, Menu, Space, Tag, Tooltip, Typography } from "antd";
-import { useEffect, useMemo, useState } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { SHOP_LABELS, useShop } from "../../features/shop/shop-store";
 import { logout } from "../../features/auth/auth-api";
 import { authStore, useSession } from "../../features/auth/auth-store";
@@ -39,6 +41,7 @@ const { Header, Sider, Content } = Layout;
 const ALL_ITEMS = [
   { key: "/", icon: <DashboardOutlined />, label: "Tổng quan" },
   { key: "/khach-mua", icon: <UserOutlined />, label: "Khách mua" },
+  { key: "/nha-cung-cap", icon: <UserOutlined />, label: "Nhà cung cấp" },
   { key: "/san-pham", icon: <AppstoreOutlined />, label: "Sản phẩm" },
   { key: "/nhap-kho", icon: <ImportOutlined />, label: "Nhập kho" },
   { key: "/ban-hang", icon: <ShoppingCartOutlined />, label: "Bán hàng" },
@@ -86,6 +89,17 @@ function useMaxWidth(maxPx: number) {
 export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const historyIndex = window.history.state?.idx ?? 0;
+  const furthestIndex = useRef(historyIndex);
+  useLayoutEffect(() => {
+    if (navigationType === "PUSH") furthestIndex.current = historyIndex;
+    else furthestIndex.current = Math.max(furthestIndex.current, historyIndex);
+  }, [historyIndex, location.key, navigationType]);
+  const browserNavigation = (window as Window & { navigation?: { canGoBack: boolean; canGoForward: boolean } }).navigation;
+  const canGoBack = historyIndex > 0 && (browserNavigation?.canGoBack ?? true);
+  const canGoForward = browserNavigation?.canGoForward ??
+    (navigationType !== "PUSH" && historyIndex < furthestIndex.current);
   const session = useSession();
   const shop = useShop();
   const themeMode = useThemeMode();
@@ -147,7 +161,7 @@ export function AppShell() {
   }, [role, shop]);
 
   const selected =
-    location.pathname.startsWith("/khach-mua")
+    location.pathname.startsWith("/nha-cung-cap") ? "/nha-cung-cap" : location.pathname.startsWith("/khach-mua")
         ? "/khach-mua"
         : menuItems.some((item) => item.key === location.pathname)
           ? location.pathname
@@ -159,12 +173,19 @@ export function AppShell() {
       theme={dark ? "dark" : "light"}
       mode="inline"
       selectedKeys={[selected]}
-      defaultOpenKeys={["closing"]}
-      items={menuItems.filter(item => item.key !== "/chot-nam").map(item =>
-        item.key === "/chot-so-thang"
-          ? { key: "closing", icon: <CalendarOutlined />, label: "Kiểm kê & chốt sổ",
-            children: menuItems.filter(entry => entry.key === "/chot-so-thang" || entry.key === "/chot-nam") }
-          : item)}
+      defaultOpenKeys={PAYROLL_PATHS.has(selected) ? ["closing", "personnel"] : ["closing"]}
+      items={menuItems.flatMap((item) => {
+        if (item.key === "/nhan-vien") {
+          return [{ key: "personnel", icon: <TeamOutlined />, label: "Nhân sự",
+            children: menuItems.filter((entry) => PAYROLL_PATHS.has(entry.key)) }];
+        }
+        if (item.key === "/chot-so-thang") {
+          return [{ key: "closing", icon: <CalendarOutlined />, label: "Kiểm kê & chốt sổ",
+            children: menuItems.filter((entry) => entry.key === "/chot-so-thang" || entry.key === "/chot-nam") }];
+        }
+        if (PAYROLL_PATHS.has(item.key) || item.key === "/chot-nam") return [];
+        return [item];
+      })}
       onClick={({ key }) => navigate(key)}
     />
   );
@@ -221,6 +242,16 @@ export function AppShell() {
                 setCollapsed((value) => !value);
               }}
             />
+            <div className="app-history-controls" role="group" aria-label="Lịch sử điều hướng">
+              <Tooltip title="Quay lại">
+                <Button type="text" aria-label="Quay lại" icon={<ArrowLeftOutlined />}
+                  disabled={!canGoBack} onClick={() => navigate(-1)} />
+              </Tooltip>
+              <Tooltip title="Tiến tới">
+                <Button type="text" aria-label="Tiến tới" icon={<ArrowRightOutlined />}
+                  disabled={!canGoForward} onClick={() => navigate(1)} />
+              </Tooltip>
+            </div>
             <div className="app-header-shop">
               <Tag color="blue">{role === "ADMIN" ? "Quản trị" : SHOP_LABELS[shop]}</Tag>
             </div>
@@ -236,7 +267,7 @@ export function AppShell() {
                       <span className="price-alert-avatar"><BellOutlined /></span>
                       <span className="price-alert-copy">
                         <strong>{alert.categoryName}</strong>: kiểm tra giá bán / kg, / tạ, / tấn
-                        <small>{new Date(alert.createdAt).toLocaleString("vi-VN")}</small>
+                        <small>{new Date(alert.createdAt).toLocaleDateString("vi-VN")}</small>
                       </span>
                       {!alert.seenAt ? <span className="price-alert-unread" aria-label="Chưa xem" /> : null}
                     </div>

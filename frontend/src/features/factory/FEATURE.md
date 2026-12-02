@@ -13,8 +13,8 @@ Bảng đối chiếu dùng tồn đầu kỳ từ bản chốt liền trước,
 Màn hình chỉ xem và kiểm kê kỳ đang chọn ở Tổng quan. Tiêu đề hiển thị tên và ngày của kỳ. Liên kết từ Chốt kỳ đưa đến vị trí kiểm kê. Bảng kiểm kê không hiện số liệu kỳ cũ trong lúc chuyển kỳ.
 
 - Xưởng thao tác; Admin không truy cập. Tổng hợp nhôm nhập, kg nhôm thành phẩm đã bán, kg phế liệu đã bán nhiều lần trong năm
-- Form bán phế liệu chỉ nhập thời gian, khối lượng, đơn vị và đơn giá theo đơn vị đã chọn. Người bán lấy từ tài khoản đang đăng nhập. Có thể ghi thu một phần hoặc đủ sau khi lưu phiếu.
-- Bảng phế liệu chỉ hiện thời gian, người bán, khối lượng, đơn giá và thành tiền. Bấm dòng để xem chi tiết và thao tác.
+- Form bán phế liệu chỉ nhập ngày, khối lượng, đơn vị và đơn giá theo đơn vị đã chọn. Người bán lấy từ tài khoản đang đăng nhập. Có thể ghi thu một phần hoặc đủ sau khi lưu phiếu.
+- Bảng phế liệu chỉ hiện ngày, người bán, khối lượng, đơn giá và thành tiền. Bấm dòng để xem chi tiết và thao tác.
 - Ô kg thành phẩm đã giao trong danh sách phiếu bán hiển thị thêm số kg theo từng loại nhôm trong kỳ và bộ lọc loại đang chọn.
 - Mục kiểm kê tách **Tồn đầu kỳ** theo từng loại khỏi **Nhập trong kỳ** và **Giao trong kỳ**. Giới hạn số cân từng loại dựa trên tồn đầu kỳ cộng nhập trừ giao. Với tổng kiểm kê, trừ thêm phế liệu đã bán. Ô hao hụt chờ đến khi đã nhập số cân của các loại.
 - Biểu mẫu kiểm kê cuối năm ghi nhôm nguyên liệu và phế liệu chưa bán. Có thể để trống phế liệu, khi lưu sẽ tính là 0. Khi lưu kiểm kê, hàng đang làm và thành phẩm chưa bán được tính là 0. Số đã chốt cuối năm chuyển làm đầu năm sau.

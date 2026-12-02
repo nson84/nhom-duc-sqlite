@@ -208,3 +208,13 @@ export const qtyInputNumberProps = {
   parser: parseQtyInput,
   inputMode: "decimal" as const,
 };
+export function parsePurchaseWeightInput(value: string | undefined): number {
+  const input = (value ?? "").replace(/\s/g, "");
+  // Applying an edit to a grouped integer can temporarily make its last group longer.
+  if (/^[1-9][0-9]{0,2}(,[0-9]{3})*,[0-9]{3,}(\.[0-9]*)?$/.test(input) || !input.includes(",")) {
+    return Number(input.replace(/,/g, ""));
+  }
+  const comma = input.lastIndexOf(",");
+  const whole = input.slice(0, comma).replace(/,/g, "");
+  return Number(whole + "." + input.slice(comma + 1));
+}

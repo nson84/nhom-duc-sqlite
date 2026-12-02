@@ -259,7 +259,7 @@ export async function buildDebtListHtml(params: {
       ${shop?.shopPhone ? `<div>Điện thoại: ${escapeHtml(shop.shopPhone)}</div>` : ""}
     </div>
     <h1 class="title">DANH SÁCH CÔNG NỢ KHÁCH HÀNG</h1>
-    <div class="sub">Tính đến ${now.format("HH:mm [ngày] DD/MM/YYYY")}</div>
+    <div class="sub">Tính đến ${now.format("DD/MM/YYYY")}</div>
     <table class="meta">
       <tr><td>Khách hàng:</td><td><b>${escapeHtml(customer.name)}</b></td></tr>
       <tr><td>Số điện thoại:</td><td><b>${escapeHtml(customer.phone) || "—"}</b></td></tr>
@@ -269,7 +269,7 @@ export async function buildDebtListHtml(params: {
     <div class="grand-debt">Tổng còn nợ: ${formatMoney(total)}</div>
     <div class="words"><b>Bằng chữ:</b> ${escapeHtml(vndToWords(total))}.</div>
     ${qrBlock}
-    <div class="footer-note">In lúc ${now.format("DD/MM/YYYY HH:mm")} · Hóa đơn sắp theo thời gian, cũ nhất trước.</div>
+    <div class="footer-note">In ngày ${now.format("DD/MM/YYYY")} · Hóa đơn sắp theo thời gian, cũ nhất trước.</div>
   </div>
 </body>
 </html>`;

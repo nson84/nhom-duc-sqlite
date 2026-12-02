@@ -74,7 +74,7 @@ public class FinanceService {
 		StringBuilder sql = new StringBuilder("""
 				SELECT ft.id, ft.transaction_code, ft.transaction_date, ft.transaction_type, ft.category,
 				       ft.amount, ft.description, ft.spent_by, ft.reference_type, ft.reference_id, ft.status, ft.created_at,
-				       ft.is_internal, s.code AS shop_code, ft.monthly_summary
+				       ft.is_internal, s.code AS shop_code, ft.monthly_summary, ft.paper_source
 				FROM financial_transactions ft
 				JOIN shops s ON s.id = ft.shop_id
 				LEFT JOIN stock_documents d ON d.id = ft.reference_id AND ft.reference_type = 'STOCK_DOCUMENT'
@@ -151,11 +151,11 @@ public class FinanceService {
 				INSERT INTO financial_transactions (
 				    transaction_code, transaction_date, transaction_type, category,
 				    amount, description, spent_by, reference_type, reference_id, status, idempotency_key,
-				    shop_id, is_internal, monthly_summary)
-				VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL', NULL, 'CONFIRMED', ?, ?, 0, ?)
+				    shop_id, is_internal, monthly_summary, paper_source)
+				VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL', NULL, 'CONFIRMED', ?, ?, 0, ?, ?)
 				""",
 				code, SqlDialect.bindDateTime(when), type, category, amount, blank(request.description()), blank(request.spentBy()), key,
-				shops.currentId(), monthly);
+				shops.currentId(), monthly, monthly || Boolean.TRUE.equals(request.paperSource()));
 		audit.record(CurrentAdmin.get().id(), "CREATE_FINANCE_" + type, "financial_transactions",
 				String.valueOf(id), code);
 		return getTransaction(id);
@@ -168,14 +168,21 @@ public class FinanceService {
 		var owned = jdbc.queryForList("""
 				SELECT id FROM financial_transactions WHERE id = ? AND shop_id = ? AND status = 'CONFIRMED'
 				  AND transaction_type = 'EXPENSE' AND reference_type = 'MANUAL'
-				  AND category <> 'PAYROLL' AND is_internal = 0
+				  AND is_internal = 0
 				""", Long.class, id, shopId);
 		String category = request.category().trim();
 		if (owned.isEmpty() || !"EXPENSE".equals(request.transactionType()) ||
-				!MANUAL_EXPENSE_CATEGORIES.contains(category) || "PAYROLL".equals(category)) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ sửa được phiếu chi tự lập còn hiệu lực, ngoài phiếu công thợ", null);
+				!MANUAL_EXPENSE_CATEGORIES.contains(category)) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ sửa được phiếu chi tự lập còn hiệu lực", null);
 		}
 		TransactionDto previous = getTransaction(id);
+		if ("PAYROLL".equals(previous.category()) || "PAYROLL".equals(category)) {
+			shops.requireManufacturing();
+			if (("PAYROLL".equals(previous.category()) && !isEditablePayrollExpense(previous.description()))
+					|| ("PAYROLL".equals(category) && !isEditablePayrollExpense(request.description()))) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ sửa được chi Tiền công thợ hoặc Thưởng lễ ghi thủ công", null);
+			}
+		}
 		LocalDateTime when = request.transactionDate();
 		if (when == null || (shops.isDistribution() && blank(request.spentBy()) == null)) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Nhập ngày chi và thông tin người chi bắt buộc", null);
@@ -192,12 +199,19 @@ public class FinanceService {
 		BigDecimal amount = InventoryMath.snapshotMoney(request.amount());
 		jdbc.update("""
 				UPDATE financial_transactions SET transaction_date = ?, category = ?, amount = ?,
-				    description = ?, spent_by = ?, monthly_summary = ? WHERE id = ? AND shop_id = ?
+				    description = ?, spent_by = ?, monthly_summary = ?, paper_source = ? WHERE id = ? AND shop_id = ?
 				""", SqlDialect.bindDateTime(when), category, amount, blank(request.description()), blank(request.spentBy()),
-				Boolean.TRUE.equals(request.monthlySummary()), id, shopId);
+				Boolean.TRUE.equals(request.monthlySummary()), Boolean.TRUE.equals(request.monthlySummary())
+						|| (request.paperSource() == null ? previous.paperSource() : request.paperSource()), id, shopId);
 		audit.record(CurrentAdmin.get().id(), "EDIT_MANUAL_EXPENSE", "financial_transactions", String.valueOf(id),
 				previous.transactionCode() + ": " + previous.transactionDate() + " / " + previous.amount() + " → " + when + " / " + amount);
 		return getTransaction(id);
+	}
+
+	private static boolean isEditablePayrollExpense(String description) {
+		String value = blank(description);
+		return value != null && (value.equals("Tiền công thợ") || value.startsWith("Tiền công thợ: ")
+				|| value.equals("Thưởng lễ") || value.startsWith("Thưởng lễ: "));
 	}
 
 	private boolean isDateInClosedMonthlyBook(long shopId, LocalDate date) {
@@ -282,7 +296,8 @@ public class FinanceService {
 				rs.getString("status"),
 				SqlDialect.readDateTime(rs, "created_at"),
 				rs.getBoolean("is_internal"),
-				rs.getString("shop_code"), rs.getBoolean("monthly_summary"));
+				rs.getString("shop_code"), rs.getBoolean("monthly_summary"),
+				rs.getBoolean("paper_source") || rs.getBoolean("monthly_summary"));
 	}
 
 	private void assertFactoryYearOpen(LocalDateTime date) {
@@ -960,7 +975,7 @@ public class FinanceService {
 			return sb.toString();
 		}
 		if (shops.isDistribution() && "sales-by-product".equals(kind)) {
-			sb.append("Mã nhôm,Tên sản phẩm,Loại nhôm,Đơn vị,SL bán,Doanh thu\r\n");
+			sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,SL bán,Doanh thu\r\n");
 			for (var row : salesByProduct(from, to, productId, categoryId)) {
 				sb.append(csv(row.productCode())).append(",").append(csv(row.productName())).append(",")
 						.append(csv(row.categoryName())).append(",").append(csv(row.baseUnitName())).append(",")
@@ -969,7 +984,7 @@ public class FinanceService {
 			return sb.toString();
 		}
 		if (shops.isDistribution() && "inventory".equals(kind)) {
-			sb.append("Mã nhôm,Tên sản phẩm,Loại nhôm,Đơn vị,Tồn đầu kỳ,Nhập trong kỳ,Xuất trong kỳ,Tồn cuối kỳ,Giá trị tồn cuối khoảng xem\r\n");
+			sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,Tồn đầu kỳ,Nhập trong kỳ,Xuất trong kỳ,Tồn cuối kỳ,Giá trị tồn cuối khoảng xem\r\n");
 			for (var row : inventoryReport(from, to, categoryId)) {
 				sb.append(csv(row.productCode())).append(",").append(csv(row.productName())).append(",")
 						.append(csv(row.categoryName())).append(",").append(csv(row.baseUnitName())).append(",")
@@ -982,7 +997,7 @@ public class FinanceService {
 		switch (kind) {
 			case "sales-by-product" -> {
 				List<ProductSalesRowDto> rows = salesByProduct(from, to, productId, categoryId);
-				sb.append("Mã nhôm,Tên sản phẩm,Loại nhôm,Đơn vị cơ sở,SL bán (cơ sở),Doanh thu,Giá vốn,"
+				sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị cơ sở,SL bán (cơ sở),Doanh thu,Giá vốn,"
 						+ "Lãi gộp,Giá vốn chuẩn,Lãi gộp chuẩn,Chênh lệch giá nhập\r\n");
 				BigDecimal sumQty = BigDecimal.ZERO;
 				BigDecimal sumRev = BigDecimal.ZERO;
@@ -1022,7 +1037,7 @@ public class FinanceService {
 			}
 			case "price-variance" -> {
 				List<PurchasePriceVarianceRowDto> rows = purchasePriceVariance(from, to, categoryId);
-				sb.append("Mã nhôm,Tên sản phẩm,Loại nhôm,Đơn vị,Giá chuẩn áp dụng từ,Giá nhập chuẩn,"
+				sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,Giá chuẩn áp dụng từ,Giá nhập chuẩn,"
 						+ "SL nhập thực tế,Giá vốn thực tế bình quân,Giá trị nhập thực tế,Chênh lệch,Chênh lệch %\r\n");
 				BigDecimal sumVariance = BigDecimal.ZERO;
 				for (PurchasePriceVarianceRowDto r : rows) {
@@ -1044,7 +1059,7 @@ public class FinanceService {
 			}
 			case "inventory" -> {
 				List<InventoryReportRowDto> rows = inventoryReport(from, to, categoryId);
-				sb.append("Mã nhôm,Tên sản phẩm,Loại nhôm,Đơn vị,Tồn đầu kỳ,Nhập trong kỳ,Xuất trong kỳ,Tồn cuối kỳ,Giá vốn bình quân,Giá trị tồn hiện tại\r\n");
+				sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,Tồn đầu kỳ,Nhập trong kỳ,Xuất trong kỳ,Tồn cuối kỳ,Giá vốn bình quân,Giá trị tồn hiện tại\r\n");
 				BigDecimal sumValue = BigDecimal.ZERO;
 				for (InventoryReportRowDto r : rows) {
 					sb.append(csv(r.productCode())).append(",")

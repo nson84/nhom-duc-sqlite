@@ -29,7 +29,8 @@ public final class FinanceDtos {
 			LocalDateTime createdAt,
 			boolean internal,
 			String shopCode,
-			boolean monthlySummary
+			boolean monthlySummary,
+			boolean paperSource
 	) {
 	}
 
@@ -42,8 +43,13 @@ public final class FinanceDtos {
 			@Size(max = 500) String description,
 			@Size(max = 150) String spentBy,
 			@Size(max = 80) String idempotencyKey,
-			Boolean monthlySummary
+			Boolean monthlySummary,
+			Boolean paperSource
 	) {
+		public CreateTransactionRequest(LocalDateTime transactionDate, String transactionType, String category,
+				BigDecimal amount, String description, String spentBy, String idempotencyKey, Boolean monthlySummary) {
+			this(transactionDate, transactionType, category, amount, description, spentBy, idempotencyKey, monthlySummary, null);
+		}
 	}
 
 	public record VoidTransactionRequest(

@@ -8,3 +8,9 @@ Menu tài khoản hiển thị bản frontend VITE_BUILD_REVISION, backend versi
 
 
 Xưởng và Phân phối có nhóm Kiểm kê & chốt sổ với hai mục Chốt sổ tháng và Chốt kỳ. Menu in sổ hiển thị tên Sổ cuối kỳ.
+
+Menu vận hành của Xưởng và Phân phối có mục Nhà cung cấp.
+
+Thanh đầu trang có hai nút Quay lại và Tiến tới dùng lịch sử điều hướng giữa các trang. Nút bị vô hiệu hóa khi hết lịch sử tương ứng.
+
+Menu Xưởng gom Nhân viên, Chấm công và Tiền công vào nhóm Nhân sự. Nhóm mặc định thu gọn khi mở trang ngoài Nhân sự.

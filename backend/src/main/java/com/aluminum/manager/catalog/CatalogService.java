@@ -359,25 +359,7 @@ public class CatalogService {
 
 	@Transactional(readOnly = true)
 	public String nextProductCode() {
-		List<String> codes = jdbc.queryForList(
-				"SELECT product_code FROM products WHERE shop_id = ? AND UPPER(product_code) GLOB 'NH-[0-9]*' AND SUBSTR(product_code, 4) NOT GLOB '*[^0-9]*'",
-				String.class, shops.currentId());
-		int max = 0;
-		for (String c : codes) {
-			try {
-				int num = Integer.parseInt(c.substring(3));
-				if (num > max) {
-					max = num;
-				}
-			} catch (NumberFormatException ignored) {
-			}
-		}
-		if (max == 0) {
-			Integer count = jdbc.queryForObject(
-					"SELECT COUNT(*) FROM products WHERE shop_id = ?", Integer.class, shops.currentId());
-			max = count == null ? 0 : count;
-		}
-		return "NH-%04d".formatted(max + 1);
+		return jdbc.queryForObject("SELECT printf('SP-%04d', COALESCE(MAX(CAST(substr(product_code,4) AS INTEGER)),0)+1) FROM products WHERE upper(substr(product_code,1,3)) IN ('NH-','SP-') AND substr(product_code,4) <> '' AND substr(product_code,4) NOT GLOB '*[^0-9]*' AND shop_id = ?", String.class, shops.currentId());
 	}
 
 	@Transactional
@@ -403,7 +385,7 @@ public class CatalogService {
 					images.save(request.imagePath()), blankToNull(request.description()),
 					request.active() == null || request.active(), shops.currentId());
 		} catch (DuplicateKeyException ex) {
-			throw duplicate("Mã nhôm đã tồn tại");
+			throw duplicate("Mã sản phẩm đã tồn tại");
 		}
 		ensureRetailTaUnit(id, baseUnit);
 		ensureTonUnit(id, baseUnit);
@@ -474,7 +456,7 @@ public class CatalogService {
 					images.save(request.imagePath()), blankToNull(request.description()),
 					request.active() == null || request.active(), id);
 		} catch (DuplicateKeyException ex) {
-			throw duplicate("Mã nhôm đã tồn tại");
+			throw duplicate("Mã sản phẩm đã tồn tại");
 		}
 		ensureRetailTaUnit(id, UNIT_KG);
 		ensureTonUnit(id, UNIT_KG);

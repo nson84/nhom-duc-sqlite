@@ -79,7 +79,7 @@ Bảng Xưởng tách tồn đầu tháng khỏi kg nhập và giao trong tháng
 Trang Chốt năm có nút Xóa kỳ với hộp xác nhận hiện ngày bắt đầu. Kỳ đã mở tháng hoặc có dữ liệu bị từ chối.
 
 
-Ngày đã lưu không thể xóa bằng bộ chọn ngày. Đổi ngày đầu hoặc ngày kết thúc đã lưu có xác nhận ngày cũ và mới. Lưu ngày bắt đầu mới thành công tự chọn tháng chứa ngày đó. Tổng quan báo lỗi khi chọn một tháng chưa mở mà tháng trước chưa khóa.
+Ngày đã lưu không thể xóa bằng bộ chọn ngày. Đổi ngày đầu hoặc ngày kết thúc đã lưu có xác nhận ngày cũ và mới. Khi kỳ chưa lưu ngày bắt đầu, Tổng quan để trống ô tháng và ẩn tháng đã nhớ khỏi các nhãn số liệu. Lưu ngày bắt đầu mới thành công tự chọn tháng chứa ngày đó. Tổng quan báo lỗi khi chọn một tháng chưa mở mà tháng trước chưa khóa.
 Chế độ **Theo tháng** xem khoảng tháng làm việc. **Từ đầu kỳ** áp dụng ngày bắt đầu đến hôm nay hoặc ngày chốt cho toàn bộ chỉ tiêu, khối lượng giao theo loại và biểu đồ. Bộ chọn tháng làm việc vẫn dùng cho thao tác mở và khóa tháng. Tổng nhôm nhập quy đổi từ kg sang tấn, gồm phiếu nhập nội bộ đã xác nhận.
 Tại **Chốt năm** của Phân phối, dùng **Mở lại kiểm kê** ở kỳ đã chốt, rồi vào Tồn kho cân lại và chốt lại. Chỉ có thể mở lại khi chưa có bản chốt phụ thuộc và chưa có biến động kho sau ngày chốt.
 

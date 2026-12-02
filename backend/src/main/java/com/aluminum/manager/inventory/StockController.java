@@ -98,19 +98,26 @@ public class StockController {
 	}
 
 	@GetMapping("/stock-documents/{id}")
-	public ApiResponse<DocumentDto> get(@PathVariable long id, @RequestParam(defaultValue = "false") boolean internalHistory) {
+	public ApiResponse<DocumentDto> get(@PathVariable long id, @RequestParam(defaultValue = "false") boolean internalHistory,
+			@RequestParam(defaultValue = "false") boolean supplierHistory) {
+		if (supplierHistory) return ApiResponse.ok(service.getSupplierPurchaseHistory(id), null);
 		return ApiResponse.ok(internalHistory ? service.getInternalPurchaseHistory(id) : service.getForView(id), null);
+	}
+
+	@PostMapping("/stock-documents/common-aluminum")
+	public ApiResponse<String> ensureCommonAluminum() {
+		return ApiResponse.ok(service.ensureCommonAluminum(), null);
 	}
 
 	@PostMapping("/stock-documents")
 	public ApiResponse<DocumentDto> create(@Valid @RequestBody DocumentRequest request, @RequestParam(defaultValue = "false") boolean confirm) {
-		if (confirm) return ApiResponse.ok(service.saveConfirmedSale(null, request), "Đã xác nhận phiếu bán");
+		if (confirm) return ApiResponse.ok(service.saveAndConfirm(null, request), "Đã xác nhận phiếu");
 		return ApiResponse.ok(service.createDraft(request), "Đã lưu phiếu nháp");
 	}
 
 	@PutMapping("/stock-documents/{id}")
 	public ApiResponse<DocumentDto> update(@PathVariable long id, @Valid @RequestBody DocumentRequest request, @RequestParam(defaultValue = "false") boolean confirm) {
-		if (confirm) return ApiResponse.ok(service.saveConfirmedSale(id, request), "Đã xác nhận phiếu bán");
+		if (confirm) return ApiResponse.ok(service.saveAndConfirm(id, request), "Đã xác nhận phiếu");
 		return ApiResponse.ok(service.updateDraft(id, request), "Đã lưu phiếu nháp");
 	}
 

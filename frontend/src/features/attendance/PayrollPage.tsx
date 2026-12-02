@@ -210,7 +210,7 @@ export function PayrollPage() {
               type="info"
               showIcon
               style={{ marginBottom: 16 }}
-              message={`Lịch sử mở lại kỳ công gần nhất: ${period.reopenReason} (${period.reopenedAt ? dayjs(period.reopenedAt).format("DD/MM/YYYY HH:mm") : ""})`}
+              message={`Lịch sử mở lại kỳ công gần nhất: ${period.reopenReason} (${period.reopenedAt ? dayjs(period.reopenedAt).format("DD/MM/YYYY") : ""})`}
             />
           ) : null}
           <Table<PayrollDetail>

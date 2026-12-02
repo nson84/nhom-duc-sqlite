@@ -161,11 +161,15 @@ class StockLifecycleSqliteTest {
 		var original = new FinanceDtos.CreateTransactionRequest(
 				day, "EXPENSE", "OPERATING_EXPENSE", new BigDecimal("30000"), "Tiền điện", "Hải", null, false);
 		var changed = new FinanceDtos.CreateTransactionRequest(
-				day.plusDays(1), "EXPENSE", "MAINTENANCE", new BigDecimal("40000"), "Bảo dưỡng", "Thuấn", null, false);
+				day.plusDays(1), "EXPENSE", "MAINTENANCE", new BigDecimal("40000"), "Bảo dưỡng", "Thuấn", null, false, true);
 		var created = transaction(() -> finance.createTransaction(original));
 		var updated = transaction(() -> finance.updateManualExpense(created.id(), changed));
 		assertEquals(created.transactionCode(), updated.transactionCode());
 		assertEquals("Thuấn", updated.spentBy());
+		assertTrue(finance.getTransaction(updated.id()).paperSource());
+		assertFalse(updated.monthlySummary());
+		assertEquals(day.plusDays(1), updated.transactionDate());
+		assertFalse(created.paperSource());
 		assertEquals(0, new BigDecimal("40000").compareTo(updated.amount()));
 		assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM financial_transactions", Integer.class));
 		jdbc.update("UPDATE shop_month_periods SET closed_at = " + SqlDialect.nowExpr() + " WHERE shop_id = ?", shops.currentId());
@@ -774,10 +778,26 @@ class StockLifecycleSqliteTest {
 		var finance = new FinanceService(jdbc, new DocumentSequenceService(jdbc), mock(AuditService.class), clock, shops, periods);
 		var paper = new FinanceDtos.CreateTransactionRequest(day, "EXPENSE", "PAYROLL",
 				new BigDecimal("200000"), "Công thợ đã trả đủ từ sổ giấy: Thợ B", null, UUID.randomUUID().toString(), true);
-		assertTrue(transaction(() -> finance.createTransaction(paper)).monthlySummary());
+		var paperExpense = transaction(() -> finance.createTransaction(paper));
+		assertTrue(paperExpense.monthlySummary());
+		assertTrue(paperExpense.paperSource());
 		var month = finance.monthlyMargins(day.toLocalDate(), day.toLocalDate().withDayOfMonth(28)).get(0);
 		assertEquals(0, new BigDecimal("650000").compareTo(month.payrollCost()));
 		assertEquals(0, new BigDecimal("-650000").compareTo(month.profitAfterExpenses()));
+
+		var manual = new FinanceDtos.CreateTransactionRequest(day, "EXPENSE", "OTHER_EXPENSE",
+				new BigDecimal("30000"), "Chi khác", null, null, false);
+		var workerPay = new FinanceDtos.CreateTransactionRequest(day, "EXPENSE", "PAYROLL",
+				new BigDecimal("30000"), "Tiền công thợ: Thợ A", null, null, false);
+		var holiday = new FinanceDtos.CreateTransactionRequest(day, "EXPENSE", "PAYROLL",
+				new BigDecimal("40000"), "Thưởng lễ", null, null, false);
+		var expense = transaction(() -> finance.createTransaction(manual));
+		assertEquals("PAYROLL", transaction(() -> finance.updateManualExpense(expense.id(), workerPay)).category());
+		var updated = transaction(() -> finance.updateManualExpense(expense.id(), holiday));
+		assertEquals(expense.transactionCode(), updated.transactionCode());
+		assertEquals("Thưởng lễ", updated.description());
+		assertThrows(BusinessException.class, () -> transaction(() -> finance.updateManualExpense(paperExpense.id(), holiday)));
+		assertThrows(BusinessException.class, () -> transaction(() -> finance.updateManualExpense(expense.id(), paper)));
 	}
 
 	@Test

@@ -48,6 +48,10 @@ export function visiblePeriod(period: YearPeriod, month?: string): YearPeriod | 
   return { ...period, periodFrom: from.format("YYYY-MM-DD"), periodTo: to.format("YYYY-MM-DD") };
 }
 
+export function workingMonthForPeriod(period: Pick<YearPeriod, "started"> | null, month?: string): string | undefined {
+  return period?.started ? month : undefined;
+}
+
 export function formatMonthSliceLabel(period: YearPeriod | null | undefined, month?: string): string {
   if (!month) return "";
   const start = dayjs(`${month}-01`);
