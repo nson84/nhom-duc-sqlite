@@ -58,7 +58,7 @@ class SqliteSpringContextTest {
 		assertNotNull(ready);
 		assertNotNull(ready.data());
 		assertEquals("UP", ready.data().status());
-		assertEquals("56", ready.data().schemaVersion());
+		assertEquals("58", ready.data().schemaVersion());
 		assertEquals("sqlite", ready.data().databaseEngine());
 		assertEquals("spring-boot", ready.data().databaseName());
 
