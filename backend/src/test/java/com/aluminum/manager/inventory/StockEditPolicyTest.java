@@ -10,17 +10,16 @@ class StockEditPolicyTest {
 	private final LocalDateTime confirmed = LocalDateTime.of(2026, 11, 13, 10, 30);
 
 	@Test
-	void acceptsUntilExactly24Hours() {
-		assertDoesNotThrow(() -> StockEditPolicy.requireWithin24Hours(confirmed, confirmed.plusHours(24)));
+	void acceptsOlderConfirmedDocuments() {
+		assertDoesNotThrow(() -> StockEditPolicy.requireValidConfirmation(confirmed, confirmed.plusMonths(6)));
 	}
 
 	@Test
-	void rejectsAfter24HoursAndInvalidTimestamps() {
+	void rejectsInvalidTimestamps() {
+		assertDoesNotThrow(() -> StockEditPolicy.requireValidConfirmation(confirmed, confirmed.plusHours(25)));
 		assertThrows(BusinessException.class,
-				() -> StockEditPolicy.requireWithin24Hours(confirmed, confirmed.plusHours(24).plusNanos(1)));
+				() -> StockEditPolicy.requireValidConfirmation(confirmed, confirmed.minusSeconds(1)));
 		assertThrows(BusinessException.class,
-				() -> StockEditPolicy.requireWithin24Hours(confirmed, confirmed.minusSeconds(1)));
-		assertThrows(BusinessException.class,
-				() -> StockEditPolicy.requireWithin24Hours(null, confirmed));
+				() -> StockEditPolicy.requireValidConfirmation(null, confirmed));
 	}
 }

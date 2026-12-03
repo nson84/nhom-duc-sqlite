@@ -101,6 +101,28 @@ class StockLifecycleSqliteTest {
 				new AuthenticatedAdmin(1L, "test", false, UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION), null, List.of()));
 	}
 
+	@Test
+	void customerReceiptIsCountedOnceAndAllowsAdvance() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		jdbc.update("INSERT INTO customers(shop_id,name) VALUES (?, 'Receipt test')", shops.currentId());
+		long id = jdbc.queryForObject("SELECT id FROM customers WHERE name='Receipt test'", Long.class);
+		var accounts = new com.aluminum.manager.customer.CustomerService(jdbc, mock(AuditService.class), shops);
+		var input = new com.aluminum.manager.customer.CustomerService.ReceiptInput(UUID.randomUUID(),
+				day.toLocalDate(), new BigDecimal("50000000"), "TRANSFER", null, "Minh", "Hải");
+		assertEquals(accounts.receive(id, input), accounts.receive(id, input));
+		assertEquals(1, accounts.receipts(id).size());
+        assertEquals("Minh", accounts.receipts(id).get(0).payer());
+        assertEquals("Hải", accounts.receipts(id).get(0).receiver());
+        assertEquals("TRANSFER", accounts.receipts(id).get(0).method());
+		assertEquals(0, input.amount().compareTo(accounts.get(id).receivedAmount()));
+		assertEquals(0, input.amount().negate().compareTo(accounts.get(id).outstandingDebt()));
+        var change = new com.aluminum.manager.customer.CustomerService.ReceiptInput(UUID.randomUUID(), day.toLocalDate(),
+                new BigDecimal("60000000"), "CASH", "Sửa", "Minh", "Thuấn");
+        accounts.updateReceipt(id, accounts.receipts(id).get(0).code(), change);
+        assertEquals(1, accounts.receipts(id).size());
+        assertEquals(0, change.amount().compareTo(accounts.get(id).receivedAmount()));
+	}
+
 	@AfterEach
 	void clearContext() {
 		ShopContext.clear();

@@ -36,6 +36,7 @@ export type CustomerSummary = {
 };
 
 export type CustomerDocument = {
+  quantityKg?: number;
   id: number;
   documentCode: string;
   documentDate: string;

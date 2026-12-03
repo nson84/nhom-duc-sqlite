@@ -113,7 +113,8 @@ public class StockDocumentService {
 		StringBuilder sql = new StringBuilder("""
 				SELECT d.id, d.document_code, d.document_type, d.status, d.document_date, d.counterparty_name,
 				       d.customer_id, d.total_amount, d.payment_status, d.is_internal, d.internal_pair_document_id,
-				       p.document_code AS pair_code, d.trashed_at
+				       p.document_code AS pair_code, d.trashed_at,
+				       COALESCE((SELECT decimal_sum(i.quantity_base) FROM stock_document_items i WHERE i.document_id = d.id), '0') AS quantity_kg
 				FROM stock_documents d
 				LEFT JOIN stock_documents p ON p.id = d.internal_pair_document_id
 				LEFT JOIN customers cust ON cust.id = d.customer_id
@@ -176,7 +177,8 @@ public class StockDocumentService {
 				rs.getBoolean("is_internal"),
 				SqlDialect.readNullableLong(rs, "internal_pair_document_id"),
 				rs.getString("pair_code"),
-				SqlDialect.readDateTime(rs, "trashed_at")),
+				SqlDialect.readDateTime(rs, "trashed_at"),
+				rs.getBigDecimal("quantity_kg")),
 				args.toArray());
 	}
 
@@ -491,7 +493,7 @@ public class StockDocumentService {
 		LocalDateTime now = LocalDateTime.now(clock);
 		LocalDateTime confirmedAt = SqlDialect.queryDateTime(jdbc,
 				"SELECT confirmed_at FROM stock_documents WHERE id = ?", id);
-		StockEditPolicy.requireWithin24Hours(confirmedAt, now);
+		StockEditPolicy.requireValidConfirmation(confirmedAt, now);
 		Boolean internal = jdbc.queryForObject("SELECT is_internal FROM stock_documents WHERE id = ?", Boolean.class, id);
 		if (Boolean.TRUE.equals(internal) || Boolean.TRUE.equals(request.internal())) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
@@ -560,7 +562,7 @@ public class StockDocumentService {
 				SqlDialect.bindDateTime(confirmedAt), newTotal.signum() == 0 || paidAmount.compareTo(newTotal) == 0 ? "PAID"
 						: paidAmount.signum() > 0 ? "PARTIAL" : "UNPAID", id);
 		audit.record(CurrentAdmin.get().id(), "EDIT_CONFIRMED_" + doc.type(), "stock_documents",
-				String.valueOf(id), "Sửa phiếu " + doc.code() + " trong 24 giờ sau xác nhận");
+				String.valueOf(id), "Sửa phiếu " + doc.code());
 		return get(id);
 	}
 

@@ -207,7 +207,8 @@ public final class StockDtos {
 			boolean internal,
 			Long internalPairDocumentId,
 			String internalPairDocumentCode,
-			LocalDateTime trashedAt
+			LocalDateTime trashedAt,
+			BigDecimal quantityKg
 	) {
 	}
 

@@ -42,17 +42,19 @@ export function CustomersPage() {
 
   const scope = isAdmin ? ("all" as const) : undefined;
 
+  const filterMonth = shop === "MANUFACTURING" ? undefined : workingYear.month;
+
   useEffect(() => {
     let active = true;
     setPeriodReady(false);
     getYearPeriod(workingYear.year).then((value) => {
       if (!active) return;
-      const shown = visiblePeriod(value, workingYear.month);
+      const shown = visiblePeriod(value, filterMonth);
       setRange(shown?.started ? [dayjs(shown.periodFrom), dayjs(shown.periodTo)] : null);
       setPeriodReady(true);
     }).catch(() => { if (active) setPeriodReady(true); });
     return () => { active = false; };
-  }, [shop, workingYear.year, workingYear.month]);
+  }, [shop, workingYear.year, filterMonth]);
 
   const load = useCallback(async () => {
     if (!periodReady || !range) { setRows([]); setDue([]); return; }
@@ -123,7 +125,7 @@ export function CustomersPage() {
           onSearch={setQuery}
         />
         <RangePicker
-          disabled={!!workingYear.month}
+          disabled={shop === "MANUFACTURING" || !!workingYear.month}
           format="DD/MM/YYYY"
           value={range}
           onChange={(value) => setRange(value as [Dayjs, Dayjs] | null)}
@@ -137,9 +139,9 @@ export function CustomersPage() {
           <DeliveredByCategory hideCommonOnly from={range?.[0]?.format("YYYY-MM-DD")} to={range?.[1]?.format("YYYY-MM-DD")}
             customerIds={rows.map((row) => row.id)} scope={scope} shopKey={scope} />
         </Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Tiền hàng phải thu" value={formatMoney(rows.reduce((sum, row) => sum + row.totalSales, 0))} /></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title={<span title="Tổng đã thu đến nay của các hóa đơn đang lọc">Đã thu đến nay</span>} value={formatMoney(rows.reduce((sum, row) => sum + (row.receivedAmount ?? 0), 0))} /></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Khách còn nợ" value={formatMoney(rows.reduce((sum, row) => sum + row.outstandingDebt, 0))} /></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title={shop === "MANUFACTURING" ? "Tiền hàng trong kỳ" : "Tiền hàng phải thu"} value={formatMoney(rows.reduce((sum, row) => sum + row.totalSales, 0))} /></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title={shop === "MANUFACTURING" ? "Đã thu trong kỳ" : "Đã thu đến nay"} value={formatMoney(rows.reduce((sum, row) => sum + (row.receivedAmount ?? 0), 0))} /></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Khách còn nợ" value={formatMoney(rows.reduce((sum, row) => sum + Math.max(0, row.outstandingDebt), 0))} /></Card></Col>
       </Row>
       <PagedTable<Customer>
         rowKey="id"
@@ -162,12 +164,12 @@ export function CustomersPage() {
             : []),
           { title: "Tên khách", dataIndex: "name", align: "center", render: (name: string, row) => <>{name} {row.internalTransfer && <Tag color="blue">Nội bộ</Tag>}</> },
           {
-            title: "Tiền hàng phải thu",
+            title: shop === "MANUFACTURING" ? "Tiền hàng trong kỳ" : "Tiền hàng phải thu",
             dataIndex: "totalSales",
             align: "center",
             render: (v: number) => formatMoney(v),
           },
-          { title: "Đã thu từ hóa đơn (đến nay)", dataIndex: "receivedAmount", align: "center", render: (v: number) => formatMoney(v) },
+          { title: shop === "MANUFACTURING" ? "Đã thu trong kỳ" : "Đã thu đến nay", dataIndex: "receivedAmount", align: "center", render: (v: number) => formatMoney(v) },
           { title: "Đã giao (kg)", dataIndex: "deliveredKg", align: "center", render: (v: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(v) },
           {
             title: "Còn nợ",
@@ -176,10 +178,10 @@ export function CustomersPage() {
             render: (v: number, r) =>
               v > 0 ? (
                 <Tag color="red">
-                  {formatMoney(v)} ({r.openInvoiceCount})
+                  {formatMoney(v)}{r.shopCode !== "MANUFACTURING" && ` (${r.openInvoiceCount})`}
                 </Tag>
               ) : (
-                <Tag color="green">0</Tag>
+                <Tag color="green">{v < 0 ? `Trả trước ${formatMoney(-v)}` : "0 đ"}</Tag>
               ),
           },
           {

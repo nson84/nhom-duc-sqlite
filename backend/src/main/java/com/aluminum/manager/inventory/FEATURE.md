@@ -14,7 +14,7 @@ Khi xác nhận thanh toán nợ cũ trong tháng đã khóa mà yêu cầu khô
 
 `GET /stock-balances` cộng cả phiếu nhập Xưởng nội bộ và ngoài vào tồn sổ hiện tại; ngày đầu kỳ không lọc tồn hiện tại. `GET /stock-movements` trả `internal` từ phiếu gốc để màn Tồn kho gắn nhãn trên dòng biến động.
 
-Phiếu nhập/bán đã xác nhận (không phải chuyển nội bộ) được sửa trong 24 giờ tính từ `confirmed_at`. Dịch vụ hoàn tác biến động kho cũ, cập nhật dòng hàng rồi xác nhận lại trong một transaction, giữ nguyên mã phiếu, thời điểm xác nhận gốc và các khoản thanh toán. Tổng mới phải không nhỏ hơn tiền đã thanh toán; kỳ đã chốt bị khóa. Phiếu chuyển nội bộ phải đảo cả cặp trước khi lập lại.
+Phiếu nhập/bán đã xác nhận (không phải chuyển nội bộ) được sửa khi tháng và kỳ của phiếu còn mở. Dịch vụ hoàn tác biến động kho cũ, cập nhật dòng hàng rồi xác nhận lại trong một transaction, giữ nguyên mã phiếu, thời điểm xác nhận gốc và các khoản thanh toán. Tổng mới phải không nhỏ hơn tiền đã thanh toán; kỳ đã chốt bị khóa. Phiếu chuyển nội bộ phải đảo cả cặp trước khi lập lại.
 
 Phiếu Xưởng bị khóa khi ngày phiếu thuộc khoảng ngày của kỳ kiểm kê đã chốt, kể cả khi kỳ chốt đi qua 31/12. Giao dịch sau ngày chốt vẫn ghi được trong cùng năm dương lịch.
 
@@ -84,3 +84,5 @@ API nhập bán theo tháng lưu tất cả dòng trong một giao dịch. Các 
 Phiếu bán ngoài Xưởng dùng đơn vị giá KG có thể nhập đơn giá riêng từng dòng. Thành tiền tính theo kg của dòng nhân đơn giá đã nhập.
 
 Xác nhận nhiều phiếu bán nháp dùng quy tắc xác nhận từng phiếu trong cùng một giao dịch. Nếu một phiếu không hợp lệ, cả đợt không được ghi.
+
+Danh sách chứng từ trả thêm `quantityKg` từ tổng khối lượng quy đổi của các dòng.

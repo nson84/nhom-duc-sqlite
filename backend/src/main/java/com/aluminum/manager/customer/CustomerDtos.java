@@ -65,7 +65,7 @@ public final class CustomerDtos {
 			BigDecimal paidAmount,
 			BigDecimal remainingAmount,
 			String paymentStatus,
-			boolean internalTransfer
+			boolean internalTransfer, BigDecimal quantityKg
 	) {
 	}
 

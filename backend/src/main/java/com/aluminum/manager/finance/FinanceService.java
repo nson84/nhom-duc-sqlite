@@ -1131,16 +1131,16 @@ public class FinanceService {
 	// ---------- Helpers ----------
 
 	private BigDecimal sumDocumentPayments(String type, String category, DateRange range) {
-		return queryMoney("""
+		return scaleMoney(jdbc.queryForObject("""
 				SELECT COALESCE(decimal_sum(ft.amount), '0')
 				FROM financial_transactions ft
-				JOIN stock_documents d ON d.id = ft.reference_id AND ft.reference_type = 'STOCK_DOCUMENT'
+				LEFT JOIN stock_documents d ON d.id = ft.reference_id AND ft.reference_type = 'STOCK_DOCUMENT'
 				WHERE ft.transaction_type = ? AND ft.category = ? AND ft.status = 'CONFIRMED'
-				  AND d.status = 'CONFIRMED' AND d.is_internal = 0
+				  AND (ft.reference_type = 'CUSTOMER_RECEIPT' OR (d.status = 'CONFIRMED' AND d.is_internal = 0))
 				  AND ft.transaction_date >= ? AND ft.transaction_date < ?
-				""", type, category,
+				""" + shops.scope("ft"), BigDecimal.class, type, category,
 				SqlDialect.bindDateTime(range.from().atStartOfDay()),
-				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()));
+				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay())));
 	}
 
 	private BigDecimal sumByCategory(String type, String category, DateRange range) {

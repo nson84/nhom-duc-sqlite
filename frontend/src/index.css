@@ -1837,3 +1837,19 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
   .login-card-body { padding: 72px 24px 24px; }
   .login-heading { margin-bottom: 24px; }
 }
+
+
+.sale-product-options .ant-select-dropdown-list-holder {
+  overscroll-behavior-y: contain;
+}
+
+.sale-line-card.sale-line-card-removable {
+  position: relative;
+  padding-inline-end: 48px;
+}
+
+.sale-line-remove {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+}

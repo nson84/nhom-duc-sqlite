@@ -57,6 +57,21 @@ public class CustomerController {
 		return ApiResponse.ok(customers.get(id, from, to), null);
 	}
 
+	@GetMapping("/customers/{id}/receipts")
+	public ApiResponse<List<CustomerService.ReceiptRow>> receipts(@PathVariable long id) {
+		return ApiResponse.ok(customers.receipts(id), null);
+	}
+
+	@PutMapping("/customers/{id}/receipts/{code}")
+    public ApiResponse<String> updateReceipt(@PathVariable long id, @PathVariable String code, @RequestBody CustomerService.ReceiptInput input) {
+        return ApiResponse.ok(customers.updateReceipt(id, code, input), "Đã cập nhật phiếu thu");
+    }
+
+    @PostMapping("/customers/{id}/receipts")
+	public ApiResponse<String> receipt(@PathVariable long id, @RequestBody CustomerService.ReceiptInput input) {
+		return ApiResponse.ok(customers.receive(id, input), "Đã ghi nhận khách trả tiền");
+	}
+
 	@PostMapping("/customers")
 	public ApiResponse<CustomerDto> create(@Valid @RequestBody CustomerRequest request) {
 		return ApiResponse.ok(customers.create(request), "Đã thêm khách hàng");

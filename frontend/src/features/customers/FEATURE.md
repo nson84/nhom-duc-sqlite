@@ -1,5 +1,7 @@
 # Chức năng customers
 
+Trong chi tiết khách Xưởng, **Ghi nhận khách trả tiền** tạo phiếu thu chung theo ngày thực nhận, phương thức và số tiền. Sổ thu tiền tổng hợp toàn bộ lịch sử, kể cả tiền đã thu theo hóa đơn. Bảng bên dưới liệt kê riêng phiếu thu chung. Mỗi yêu cầu lưu có mã chống ghi lặp, cùng một giao dịch được hiển thị trong Thu chi.
+
 Chi tiết khách cho lọc theo tháng lập phiếu, chọn từng phiếu nợ hoặc tất cả phiếu còn nợ trong bộ lọc và thu hết số còn nợ trong một đợt (tối đa 500 phiếu). Ngày thực nhận xác định tháng ghi Thu chi. Sau khi thu từng phiếu hoặc theo đợt, màn hình mở biên nhận để in/PDF. Biên nhận và lịch sử in có VietQR tài khoản nhận nếu đã cấu hình, với số tiền để trống. Danh sách nợ vẫn dùng QR điền số còn nợ.
 
 Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cập nhật cùng thay đổi. Xem [mục lục](../../../../docs/feature.md) và [quy tắc chung](../../../../docs/requirements.md).
@@ -75,3 +77,13 @@ Chi tiết khách mặc định xem cả kỳ đang chọn. Bộ chọn Tháng �
 Chi tiết khách ẩn dòng khối lượng theo loại khi chỉ có Nhôm chung, vì số này đã hiện trong tổng đã giao.
 
 Thẻ khối lượng đã giao trên danh sách khách mua ẩn dòng Nhôm chung khi đây là loại duy nhất.
+
+Khối lượng đã giao trong chi tiết khách dùng dấu phẩy ngăn hàng nghìn và dấu chấm cho phần lẻ, ví dụ 11,277.5 kg.
+
+Xưởng xem khối lượng, tiền hàng và trạng thái xác nhận theo phiếu. Sổ khách tổng hợp công nợ toàn thời gian và hiển thị cả lần thu theo hóa đơn trước đây. Nút ghi nhận tiền đặt trong sổ khách.
+
+Sổ thu hiển thị tên khách, phương thức, người trả và người nhận riêng. Khi mở phiếu thu, người trả mặc định là khách đang xem và có thể sửa.
+
+Chi tiết khách Xưởng gộp lịch sử giao hàng vào Phiếu bán, lọc theo tháng trong kỳ. Tổng và bản in tính các phiếu bán khách hàng đã xác nhận trong khoảng đang xem.
+
+Khách mua của Xưởng hiển thị cả kỳ. Tiền thu tính theo ngày thực nhận, còn nợ gồm số dư đầu kỳ và phát sinh đến cuối khoảng. Bộ lọc tháng nằm trong bảng Phiếu bán.

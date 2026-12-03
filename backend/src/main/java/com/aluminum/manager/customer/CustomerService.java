@@ -64,7 +64,7 @@ public class CustomerService {
 		}
 		if (from != null || to != null) {
 			sql.append("""
-					 AND EXISTS (
+					 AND (s.code = 'MANUFACTURING' OR EXISTS (
 					    SELECT 1 FROM stock_documents d
 					    WHERE d.customer_id = c.id
 					      AND d.document_type = 'SALE'
@@ -81,12 +81,13 @@ public class CustomerService {
 				sql.append(" AND d.document_date < ?");
 				args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
 			}
-			sql.append(")");
+			sql.append("))");
 		}
 		sql.append(" ORDER BY c.name LIMIT 500");
 		return jdbc.query(sql.toString(), (rs, i) -> {
 			long id = rs.getLong("id");
-			DebtTotals debt = debtTotals(id, from, to);
+			DebtTotals account = "MANUFACTURING".equals(rs.getString("shop_code"))
+					? workshopPeriodTotals(id, from, to) : debtTotals(id, from, to);
 			return new CustomerDto(
 					id,
 					rs.getString("name"),
@@ -95,9 +96,9 @@ public class CustomerService {
 					rs.getBoolean("is_active"),
 					rs.getString("shop_code"),
 					rs.getString("shop_name"),
-					debt.totalSales(),
-					debt.outstanding(),
-					debt.openCount(), debt.receivedAmount(), debt.deliveredKg(), debt.internalCount() > 0);
+					account.totalSales(),
+					account.outstanding(),
+					account.openCount(), account.receivedAmount(), account.deliveredKg(), account.internalCount() > 0);
 		}, args.toArray());
 	}
 
@@ -109,7 +110,8 @@ public class CustomerService {
 	@Transactional(readOnly = true)
 	public CustomerSummary get(long id, LocalDate from, LocalDate to) {
 		CustomerRow row = requireCustomer(id, true);
-		DebtTotals debt = debtTotals(id, from, to);
+		DebtTotals debt = "MANUFACTURING".equals(row.shopCode())
+				? workshopPeriodTotals(id, from, to) : debtTotals(id, from, to);
 		Integer saleCount = jdbc.queryForObject("""
 				SELECT COUNT(*) FROM stock_documents
 				WHERE customer_id = ? AND document_type = 'SALE' AND status = 'CONFIRMED'
@@ -175,15 +177,19 @@ public class CustomerService {
 
 	@Transactional(readOnly = true)
 	public List<CustomerDocumentRow> documents(long customerId, String paymentStatus, LocalDate from, LocalDate to) {
-		requireCustomer(customerId, true);
+		var customer = requireCustomer(customerId, true);
 		StringBuilder sql = new StringBuilder("""
 				SELECT d.id, d.document_code, d.document_date, d.status, d.total_amount, d.payment_status, d.is_internal,
-				       COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id), '0') AS paid_amount
+				       COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id), '0') AS paid_amount,
+                       COALESCE((SELECT decimal_sum(i.quantity_base) FROM stock_document_items i WHERE i.document_id=d.id),'0') AS quantity_kg
 				FROM stock_documents d
 				WHERE d.customer_id = ? AND d.document_type = 'SALE'
 				""");
 		List<Object> args = new ArrayList<>();
 		args.add(customerId);
+        if ("MANUFACTURING".equals(customer.shopCode())) {
+            sql.append(" AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)");
+        }
 		if (from != null) { sql.append(" AND d.document_date >= ?"); args.add(SqlDialect.bindDateTime(from.atStartOfDay())); }
 		if (to != null) { sql.append(" AND d.document_date < ?"); args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())); }
 		if (paymentStatus != null && !paymentStatus.isBlank()) {
@@ -208,7 +214,7 @@ public class CustomerService {
 					total,
 					paid,
 					remaining,
-					rs.getString("payment_status"), internal);
+					rs.getString("payment_status"), internal, rs.getBigDecimal("quantity_kg"));
 		}, args.toArray());
 	}
 
@@ -382,6 +388,30 @@ public class CustomerService {
 		args.add(shops.currentId());
 	}
 
+	private DebtTotals workshopPeriodTotals(long customerId, LocalDate from, LocalDate to) {
+		DebtTotals period = debtTotals(customerId, from, to);
+		BigDecimal salesThroughEnd = from == null ? period.totalSales() : debtTotals(customerId, null, to).totalSales();
+		var start = from == null ? null : SqlDialect.bindDateTime(from.atStartOfDay());
+		var end = to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
+		return jdbc.queryForObject("""
+				WITH receipts AS (
+				  SELECT amount, transaction_date AS received_on FROM financial_transactions
+				  WHERE reference_type='CUSTOMER_RECEIPT' AND reference_id=? AND status='CONFIRMED'
+				  UNION ALL
+				  SELECT p.amount, p.payment_date FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
+				  WHERE d.customer_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
+				    AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
+				    AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
+				)
+				SELECT decimal_sum(amount) AS paid_through_end,
+				       decimal_sum(CASE WHEN ? IS NULL OR received_on>=? THEN amount ELSE '0' END) AS paid_in_period
+				FROM receipts WHERE ? IS NULL OR received_on<?
+				""", (rs, i) -> new DebtTotals(period.totalSales(),
+				salesThroughEnd.subtract(scale(rs.getBigDecimal("paid_through_end"))), period.openCount(),
+				scale(rs.getBigDecimal("paid_in_period")), period.deliveredKg(), period.internalCount()),
+				customerId, customerId, start, start, end, end);
+	}
+
 	private DebtTotals debtTotals(long customerId) {
 		return debtTotals(customerId, null, null);
 	}
@@ -389,6 +419,11 @@ public class CustomerService {
 	private DebtTotals debtTotals(long customerId, LocalDate from, LocalDate to) {
 		var start = from == null ? null : SqlDialect.bindDateTime(from.atStartOfDay());
 		var end = to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
+		BigDecimal receipts = jdbc.queryForObject("""
+				SELECT COALESCE(decimal_sum(amount),'0') FROM financial_transactions
+				WHERE reference_type='CUSTOMER_RECEIPT' AND reference_id=? AND status='CONFIRMED'
+				  AND (? IS NULL OR transaction_date>=?) AND (? IS NULL OR transaction_date<?)
+				""", BigDecimal.class, customerId, start, start, end, end);
 		return jdbc.query("""
 				SELECT
 				  COALESCE(decimal_sum(CASE WHEN d.is_internal = 0 THEN
@@ -414,8 +449,8 @@ public class CustomerService {
 				  AND (? IS NULL OR d.document_date < ?)
 				""", (rs, i) -> new DebtTotals(
 				scale(rs.getBigDecimal("total_sales")),
-				scale(rs.getBigDecimal("outstanding")).max(BigDecimal.ZERO),
-				rs.getInt("open_count"), scale(rs.getBigDecimal("received_amount")),
+				scale(rs.getBigDecimal("outstanding")).subtract(receipts),
+				rs.getInt("open_count"), scale(rs.getBigDecimal("received_amount")).add(receipts),
 				rs.getBigDecimal("delivered_kg"), rs.getInt("internal_count")), customerId, start, start, end, end).get(0);
 	}
 
@@ -451,6 +486,83 @@ public class CustomerService {
 
 	private static String blank(String value) {
 		return value == null || value.isBlank() ? null : value.trim();
+	}
+
+	public record ReceiptRow(String code, String date, BigDecimal amount, String description, String status, String method, String payer, String receiver) {}
+
+	@Transactional(readOnly = true)
+	public List<ReceiptRow> receipts(long id) {
+		var customer = requireCustomer(id, true);
+		return jdbc.query("""
+				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer, receipt_receiver FROM financial_transactions
+				WHERE shop_id=? AND reference_type='CUSTOMER_RECEIPT' AND reference_id=?
+				UNION ALL
+                SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END, 'CONFIRMED', p.payment_method, NULL, p.collected_by_name
+                FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
+                WHERE d.customer_id=? AND d.shop_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
+                  AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
+                ORDER BY 2 DESC, 1 DESC
+				""", (rs, i) -> new ReceiptRow(rs.getString(1), rs.getString(2), rs.getBigDecimal(3),
+				rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8)), customer.shopId(), id, id, customer.shopId());
+	}
+
+	public record ReceiptInput(java.util.UUID requestId, LocalDate date, BigDecimal amount, String method, String note, String payer, String receiver) {}
+
+	@Transactional
+	public String receive(long id, ReceiptInput input) {
+        return saveReceipt(id, input, null);
+    }
+
+    @Transactional
+    public String updateReceipt(long id, String code, ReceiptInput input) {
+        return saveReceipt(id, input, code);
+    }
+
+    private String saveReceipt(long id, ReceiptInput input, String editingCode) {
+		var customer = requireCustomer(id, false);
+		if (customer.shopId() != shops.currentId() || !"MANUFACTURING".equals(customer.shopCode())
+				|| input.requestId() == null || input.date() == null || input.date().isAfter(LocalDate.now())
+				|| input.amount() == null || input.amount().signum() <= 0 || input.amount().stripTrailingZeros().scale() > 0
+				|| !("CASH".equals(input.method()) || "TRANSFER".equals(input.method()))
+				|| blank(input.payer()) == null || input.payer().length() > 150
+                || blank(input.receiver()) == null || input.receiver().length() > 150
+                || (input.note() != null && input.note().length() > 200)) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Thông tin phiếu thu chưa hợp lệ", null);
+		}
+		String day = SqlDialect.bindDate(input.date());
+		if (jdbc.queryForObject("SELECT COUNT(*) FROM factory_year_counts WHERE status='CLOSED' AND period_from <= ? AND period_to >= ?", Integer.class, day, day) > 0)
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ngày thu thuộc kỳ đã chốt", null);
+		String code = "PT-KH-" + input.requestId();
+		String description = customer.name() + " · " + ("CASH".equals(input.method()) ? "Tiền mặt" : "Chuyển khoản")
+				+ (blank(input.note()) == null ? "" : " · " + input.note().trim());
+		String date = SqlDialect.bindDateTime(input.date().atStartOfDay());
+		if (editingCode != null) {
+            int updated = jdbc.update("""
+                    UPDATE financial_transactions SET transaction_date=?, amount=?, description=?, receipt_method=?, receipt_payer=?, receipt_receiver=?
+                    WHERE transaction_code=? AND shop_id=? AND reference_id=? AND reference_type='CUSTOMER_RECEIPT' AND status='CONFIRMED'
+                    AND NOT EXISTS (SELECT 1 FROM factory_year_counts WHERE status='CLOSED'
+                      AND date(financial_transactions.transaction_date) BETWEEN period_from AND period_to)
+                    """, date,input.amount(),description,input.method(),input.payer().trim(),input.receiver().trim(),editingCode,customer.shopId(),id);
+            if (updated != 1) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu không thể sửa hoặc kỳ đã chốt", null);
+            audit.record(CurrentAdmin.get().id(), "UPDATE_CUSTOMER_RECEIPT", "customers", String.valueOf(id), editingCode);
+            return editingCode;
+        }
+        int inserted = jdbc.update("""
+				INSERT INTO financial_transactions (shop_id, transaction_code, transaction_date, transaction_type,
+				  category, amount, reference_type, reference_id, description, idempotency_key, receipt_method, receipt_payer, receipt_receiver)
+				VALUES (?, ?, ?, 'INCOME', 'SALE_RECEIPT', ?, 'CUSTOMER_RECEIPT', ?, ?, ?, ?, ?, ?)
+				ON CONFLICT(idempotency_key) DO NOTHING
+				""", customer.shopId(), code, date, input.amount(), id, description, code, input.method(), input.payer().trim(), input.receiver().trim());
+		if (inserted > 0) {
+			audit.record(CurrentAdmin.get().id(), "CUSTOMER_RECEIPT", "customers", String.valueOf(id), code);
+		} else if (jdbc.queryForObject("""
+				SELECT COUNT(*) FROM financial_transactions WHERE idempotency_key=? AND shop_id=? AND reference_id=?
+				  AND transaction_date=? AND decimal_compare(amount,?)=0 AND description=? AND receipt_method=? AND receipt_payer=? AND receipt_receiver=?
+				""", Integer.class, code, customer.shopId(), id, date, input.amount(), description, input.method(), input.payer().trim(), input.receiver().trim()) != 1) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Yêu cầu trước đã ghi với thông tin khác", null);
+		}
+		return code;
 	}
 
 	private record CustomerRow(

@@ -8,10 +8,10 @@ final class StockEditPolicy {
 	private StockEditPolicy() {
 	}
 
-	static void requireWithin24Hours(LocalDateTime confirmedAt, LocalDateTime now) {
-		if (confirmedAt == null || now.isBefore(confirmedAt) || now.isAfter(confirmedAt.plusHours(24))) {
+	static void requireValidConfirmation(LocalDateTime confirmedAt, LocalDateTime now) {
+		if (confirmedAt == null || now.isBefore(confirmedAt)) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Chỉ sửa phiếu trong 24 giờ kể từ khi xác nhận", null);
+					"Thời điểm xác nhận phiếu không hợp lệ", null);
 		}
 	}
 }

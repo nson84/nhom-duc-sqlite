@@ -88,6 +88,7 @@ export type DocumentSummary = {
   counterpartyName: string | null;
   customerId?: number | null;
   totalAmount: number;
+  quantityKg?: number;
   paymentStatus: StockDocument["paymentStatus"];
   internal?: boolean;
   internalPairDocumentId?: number | null;

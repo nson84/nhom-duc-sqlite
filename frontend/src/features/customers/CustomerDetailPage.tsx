@@ -1,3 +1,4 @@
+import { api } from "../../services/api-client";
 import { PaymentDateEditor } from "../stock/PaymentDateEditor";
 import { ArrowLeftOutlined, BellOutlined, CheckOutlined, CloseOutlined, DollarOutlined, EditOutlined, PlusOutlined, PrinterOutlined } from "@ant-design/icons";
 import {
@@ -30,7 +31,7 @@ import { isValidPaymentAmountVnd, PAYMENT_AMOUNT_STEP_ERROR, vndInputNumberProps
 import { useCanWrite, useSession } from "../auth/auth-store";
 import { listBankAccounts, type BankAccount } from "../settings/bank-accounts-api";
 import { getSettings, type ShopSettings } from "../settings/settings-api";
-import { getCustomerYear, type CustomerYear } from "../factory/factory-api";
+
 import { SHOP_LABELS, useShop } from "../shop/shop-store";
 import { useWorkingYear } from "../dashboard/working-year";
 import { getYearPeriod } from "../dashboard/dashboard-api";
@@ -39,7 +40,7 @@ import { addPayment, collectCustomerDebt, getDocument, type StockDocument } from
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 import { bankName } from "../../utils/vietqr";
 import { buildDebtListHtml, hasBankAccount, openDebtDocuments } from "./debt-print";
-import { PrintDocument } from "../../components/print-document";
+import { printPage, printDate, printEscape, printMoney, PrintDocument } from "../../components/print-document";
 import { buildCustomerHistoryHtml } from "./customer-history-print";
 import { buildCollectionReceipt, receivingAccountQr } from "./collection-receipt";
 import { CustomerFormModal } from "./CustomersPage";
@@ -55,6 +56,8 @@ import {
   type CustomerSummary,
 } from "./customers-api";
 
+const deliveredWeightFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
+
 const paymentTag: Record<string, { color: string; text: string }> = {
   UNPAID: { color: "red", text: "Chưa thanh toán" },
   PARTIAL: { color: "orange", text: "Thanh toán một phần" },
@@ -69,6 +72,10 @@ function paymentMethodLabel(raw: string | null | undefined): string {
   if (upper === "TRANSFER" || upper.includes("TRANSFER") || value === "Chuyển khoản") return "Chuyển khoản";
   if (upper === "OTHER" || value === "Khác") return "Khác";
   return value;
+}
+
+function receiptMethodLabel(row: {method?:string; description:string}) {
+  return paymentMethodLabel(row.method || row.description?.split(" · ").find(part => part === "Tiền mặt" || part === "Chuyển khoản"));
 }
 
 type Receipt = Parameters<typeof buildCollectionReceipt>[2];
@@ -93,12 +100,19 @@ export function CustomerDetailPage() {
   const scope = isAdmin ? ("all" as const) : undefined;
 
   const [summary, setSummary] = useState<CustomerSummary | null>(null);
+  const [account, setAccount] = useState<CustomerSummary>();
+  const [receipts, setReceipts] = useState<{code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string}[]>([]);
+  const [detailReceipt, setDetailReceipt] = useState<(typeof receipts)[number]>();
+  const [editingCode, setEditingCode] = useState<string>();
+  const [receiptKey, setReceiptKey] = useState<string>();
+  const [savingReceipt, setSavingReceipt] = useState(false);
+  const [receiptForm] = Form.useForm<{date: Dayjs; amount: number; method: string; payer: string; receiver: string; note?: string}>();
   const [editingCustomer, setEditingCustomer] = useState(false);
-  const salesYear = workingYear.year;
+  const [invoiceMonth, setInvoiceMonth] = useState("");
   const [showWholePeriod, setShowWholePeriod] = useState(true);
+  const [accountEnd, setAccountEnd] = useState<string>();
   const [selectedRange, setSelectedRange] = useState<[string, string] | null>(null);
   const [periodReady, setPeriodReady] = useState(false);
-  const [yearSummary, setYearSummary] = useState<CustomerYear | null>(null);
   const [docs, setDocs] = useState<CustomerDocument[]>([]);
   const [reminders, setReminders] = useState<CustomerReminder[]>([]);
   const [paymentFilter, setPaymentFilter] = useState<string | undefined>();
@@ -141,7 +155,11 @@ export function CustomerDetailPage() {
     setSelectedRange(null);
     getYearPeriod(workingYear.year).then((value) => {
       if (!active) return;
-      const shown = visiblePeriod(value, showWholePeriod ? undefined : workingYear.month);
+      const period = shop === "MANUFACTURING" && !value.closed && value.plannedEnd
+        ? { ...value, periodTo: value.plannedEnd }
+        : value;
+      const shown = visiblePeriod(period, shop === "MANUFACTURING" || showWholePeriod ? undefined : workingYear.month);
+      setAccountEnd(value.closed ? value.periodTo : [value.periodTo, value.plannedEnd ?? value.periodTo].sort()[0]);
       setSelectedRange(shown?.started ? [shown.periodFrom, shown.periodTo] : null);
       setPeriodReady(true);
     }).catch(() => { if (active) setPeriodReady(true); });
@@ -157,6 +175,17 @@ export function CustomerDetailPage() {
         listCustomerDocuments(customerId, paymentFilter, scope, selectedRange?.[0], selectedRange?.[1]),
         listCustomerReminders(customerId, scope),
       ]);
+      if (s.shopCode === "MANUFACTURING") {
+        const [all, history] = await Promise.all([
+          getCustomer(customerId, scope, selectedRange[0], accountEnd ?? selectedRange[1]),
+          api.get<{data: typeof receipts}>(`/api/v1/customers/${customerId}/receipts`, {params:{scope}})
+        ]);
+        setAccount(all);
+        setReceipts(history.data.data);
+      } else {
+        setAccount(undefined);
+        setReceipts([]);
+      }
       setSummary(s);
       setDocs(d);
       setReminders(r);
@@ -166,29 +195,51 @@ export function CustomerDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [customerId, paymentFilter, scope, navigate, selectedRange, periodReady, workingYear.month]);
+  }, [customerId, paymentFilter, scope, navigate, selectedRange, periodReady, accountEnd]);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    if (!customerId || summary?.shopCode !== "MANUFACTURING") {
-      setYearSummary(null);
-      return;
-    }
-    let active = true;
-    getCustomerYear(customerId, salesYear)
-      .then((value) => { if (active) setYearSummary(value); })
-      .catch((error) => { if (active) message.error(toApiError(error).message); });
-    return () => { active = false; };
-  }, [customerId, salesYear, summary?.shopCode]);
 
   if (periodReady && !selectedRange) return <Alert type="info" showIcon message="Chọn kỳ có ngày bắt đầu ở Tổng quan để xem hóa đơn." />;
   if (!summary || !periodReady) {
     return <Card loading={loading} title="Khách mua" />;
   }
 
+  const workshop = summary.shopCode === "MANUFACTURING";
+  const months: string[] = [];
+  if (selectedRange) {
+    for (let m = dayjs(selectedRange[0]).startOf("month"); !m.isAfter(dayjs(selectedRange[1]), "month"); m = m.add(1, "month")) {
+      months.push(m.format("YYYY-MM"));
+    }
+  }
+  const month = workshop && months.includes(invoiceMonth) ? invoiceMonth : "";
+  const shownDocs = month ? docs.filter(row => row.documentDate.slice(0,7) === month) : docs;
+  const confirmed = shownDocs.filter(row => row.status === "CONFIRMED" && !row.internalTransfer);
+  const totalKg = confirmed.reduce((sum,row) => sum + Number(row.quantityKg ?? 0), 0);
+  const totalMoney = confirmed.reduce((sum,row) => sum + Number(row.totalAmount), 0);
+  const rangeFrom = month && selectedRange ? [selectedRange[0],month+"-01"].sort()[1] : selectedRange?.[0];
+  const rangeTo = month && selectedRange ? [selectedRange[1],dayjs(month+"-01").endOf("month").format("YYYY-MM-DD")].sort()[0] : selectedRange?.[1];
+  async function printSales() {
+    if (!summary || !rangeFrom || !rangeTo) return;
+    setPrintingHistory(true);
+    try {
+      const documents: StockDocument[] = [];
+      const rows = [...confirmed].reverse();
+      for (let i = 0; i < rows.length; i += 8) {
+        documents.push(...await Promise.all(rows.slice(i,i+8).map(row => getDocument(row.id))));
+      }
+      const title = "Phiếu bán hàng" + (month ? " tháng " + dayjs(month+"-01").format("MM/YYYY") : "");
+      const body = documents.map(doc => `<section><h2>${printEscape(doc.documentCode)} · ${printDate(doc.documentDate.slice(0,10))}</h2>
+        <table><thead><tr><th>Sản phẩm</th><th>Khối lượng (kg)</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>
+        ${doc.items.map(item => `<tr><td>${printEscape(item.productName)}</td><td>${deliveredWeightFormat.format(item.quantityBase)}</td><td>${printMoney(item.unitPrice)}</td><td>${printMoney(item.lineTotal)}</td></tr>`).join("")}
+        </tbody></table><p>Tiền hàng: ${printMoney(doc.totalAmount)}</p></section>`).join("");
+      setHistoryHtml(printPage(title, `<h1>${title}</h1><p>${printEscape(summary.shopName)} · Khách hàng: ${printEscape(summary.name)}</p>
+        <p>${printDate(rangeFrom)} – ${printDate(rangeTo)}</p>${body}
+        <p><strong>Tổng đã giao: ${deliveredWeightFormat.format(totalKg)} kg · Tổng tiền hàng: ${printMoney(totalMoney)}</strong></p>`));
+    } catch (error) { message.error(toApiError(error).message); }
+    finally { setPrintingHistory(false); }
+  }
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Card
@@ -205,10 +256,10 @@ export function CustomerDetailPage() {
           {canWrite && <AppActionButton tone="edit" icon={<EditOutlined />} onClick={() => setEditingCustomer(true)}>
             Sửa thông tin
           </AppActionButton>}
-          <AppActionButton tone="secondary" icon={<DollarOutlined />} onClick={() => setDebtRangeOpen(true)}>Chốt công nợ theo khoảng ngày</AppActionButton>
+          {!workshop && <><AppActionButton tone="secondary" icon={<DollarOutlined />} onClick={() => setDebtRangeOpen(true)}>Chốt công nợ theo khoảng ngày</AppActionButton>
           <AppActionButton tone="print" icon={<PrinterOutlined />} onClick={() => setPrintingDebt(true)}>
             In danh sách nợ
-          </AppActionButton>
+          </AppActionButton></>}
         </Space>}
       >
         <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small">
@@ -219,21 +270,122 @@ export function CustomerDetailPage() {
           ) : null}
           <Descriptions.Item label="SĐT">{summary.phone || "—"}</Descriptions.Item>
           <Descriptions.Item label="Khối lượng đã giao"><div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
-            <span>{formatQtyInput(summary.deliveredKg)} kg</span>
+            <span>{deliveredWeightFormat.format(account?.deliveredKg ?? summary.deliveredKg)} kg</span>
             <DeliveredByCategory inline hideCommonOnly customerIds={[customerId]} from={selectedRange?.[0]} to={selectedRange?.[1]} scope={scope} shopKey={summary.shopCode} />
           </div></Descriptions.Item>
-          <Descriptions.Item label="Tiền hàng phải thu">{formatMoney(summary.totalSales)}</Descriptions.Item>
+          {!workshop && <><Descriptions.Item label="Tiền hàng phải thu">{formatMoney(summary.totalSales)}</Descriptions.Item>
           <Descriptions.Item label={<span title="Tổng tiền đã thu đến nay của các hóa đơn đang lọc theo ngày bán">Đã thu đến nay</span>}>{formatMoney(summary.receivedAmount)}</Descriptions.Item>
           <Descriptions.Item label="Còn nợ">
             {summary.outstandingDebt > 0 ? (
               <Tag color="red">{formatMoney(summary.outstandingDebt)}</Tag>
             ) : (
-              <Tag color="green">0</Tag>
+              <Tag color="green">{summary.outstandingDebt < 0 ? `Khách trả trước ${formatMoney(-summary.outstandingDebt)}` : "0"}</Tag>
             )}
           </Descriptions.Item>
+          </>}
           <Descriptions.Item label="Số phiếu bán">{summary.saleCount}</Descriptions.Item>
         </Descriptions>
       </Card>
+      {account?.id === customerId && <><Card title="Tổng công nợ cả kỳ">
+        <Descriptions size="small" bordered column={{xs:1, md:3}}>
+          <Descriptions.Item label="Tiền hàng trong kỳ">{formatMoney(account.totalSales)}</Descriptions.Item>
+          <Descriptions.Item label="Đã thu trong kỳ">{formatMoney(account.receivedAmount)}</Descriptions.Item>
+          <Descriptions.Item label={account.outstandingDebt < 0 ? "Khách trả trước" : "Còn nợ cuối khoảng"}>
+            {formatMoney(Math.abs(account.outstandingDebt))}
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <Card title="Lịch sử thu tiền" extra={canWrite && shop === "MANUFACTURING" && summary.shopCode === shop &&
+            <AppActionButton tone="pay" icon={<DollarOutlined />} onClick={() => {
+              setEditingCode(undefined);
+              receiptForm.resetFields();
+              receiptForm.setFieldValue("payer", summary.name);
+              setReceiptKey(crypto.randomUUID());
+            }}>Ghi nhận khách trả tiền</AppActionButton>}>
+        <Table size="small" rowKey="code" dataSource={receipts.filter(row => !selectedRange || (row.date.slice(0,10) >= selectedRange[0] && row.date.slice(0,10) <= (accountEnd ?? selectedRange[1])))} onRow={row => ({className:"app-row-clickable", tabIndex:0, onClick:()=>setDetailReceipt(row), onKeyDown:e=>{if(e.key==="Enter")setDetailReceipt(row)}})} pagination={{pageSize:5}}
+          locale={{emptyText:"Chưa có khoản thu của khách"}} columns={[
+            {title:"Ngày thực nhận", dataIndex:"date", render:(date:string)=>dayjs(date).format("DD/MM/YYYY")},
+            {title:"Tên khách hàng", render:()=>summary.name},
+            {title:"Phương thức", render:(_,r)=>receiptMethodLabel(r)},
+            {title:"Người trả", dataIndex:"payer", render:(name:string)=>name || "—"},
+            {title:"Người nhận", dataIndex:"receiver", render:(name:string)=>name || "—"},
+            {title:"Số tiền", dataIndex:"amount", render:formatMoney},
+            {title:"Trạng thái", dataIndex:"status", render:(s:string)=>s==="VOID"?"Đã hủy":"Đã thu"}
+          ]}/>
+      </Card></>}
+      <Modal open={!!detailReceipt} title="Chi tiết phiếu thu" styles={{ footer: { borderTop: 0 } }} onCancel={()=>setDetailReceipt(undefined)}
+        footer={<Space><AppActionButton tone="secondary" icon={<CloseOutlined />} onClick={()=>setDetailReceipt(undefined)}>Đóng</AppActionButton>
+          {canWrite && shop===summary.shopCode && detailReceipt?.status==="CONFIRMED" && detailReceipt.code.startsWith("PT-KH-") &&
+          <AppActionButton tone="edit" icon={<EditOutlined />} onClick={()=>{
+            const r=detailReceipt;
+            setEditingCode(r.code);
+            setReceiptKey(crypto.randomUUID());
+            receiptForm.setFieldsValue({date:dayjs(r.date),amount:r.amount,method:receiptMethodLabel(r)==="Chuyển khoản"?"TRANSFER":"CASH",
+              payer:r.payer || summary.name,receiver:r.receiver || "",note:r.description.split(" · ").slice(2).join(" · ")});
+            setDetailReceipt(undefined);
+          }}>Sửa phiếu thu</AppActionButton>}</Space>}>
+        {detailReceipt && <Descriptions bordered size="small" column={1}>
+          <Descriptions.Item label="Khách hàng">{summary.name}</Descriptions.Item>
+          <Descriptions.Item label="Ngày thực nhận">{dayjs(detailReceipt.date).format("DD/MM/YYYY")}</Descriptions.Item>
+          <Descriptions.Item label="Số tiền">{formatMoney(detailReceipt.amount)}</Descriptions.Item>
+          <Descriptions.Item label="Phương thức">{receiptMethodLabel(detailReceipt)}</Descriptions.Item>
+          <Descriptions.Item label="Người trả">{detailReceipt.payer || "—"}</Descriptions.Item>
+          <Descriptions.Item label="Người nhận">{detailReceipt.receiver || "—"}</Descriptions.Item>
+          <Descriptions.Item label="Diễn giải">{detailReceipt.description}</Descriptions.Item>
+          <Descriptions.Item label="Trạng thái">{detailReceipt.status==="VOID"?"Đã hủy":"Đã thu"}</Descriptions.Item>
+        </Descriptions>}
+      </Modal>
+      <Modal open={!!receiptKey} title={`${editingCode ? "Sửa phiếu thu" : "Ghi nhận khách trả tiền"} · ${summary.name}`}
+        onCancel={() => { if (!savingReceipt) setReceiptKey(undefined); }} onOk={() => receiptForm.submit()}
+        confirmLoading={savingReceipt} okText={editingCode ? "Lưu thay đổi" : "Ghi nhận"} cancelText="Đóng">
+        <Form form={receiptForm} layout="vertical" initialValues={{method: "CASH"}}
+          onFinish={async values => {
+            if (!receiptKey || savingReceipt) return;
+            const sameReceipt = receipts.find(r => r.code !== editingCode && r.status === "CONFIRMED" && r.amount == values.amount &&
+              dayjs(r.date).format("YYYY-MM-DD") === values.date.format("YYYY-MM-DD") &&
+              receiptMethodLabel(r) === paymentMethodLabel(values.method));
+            if (sameReceipt && !await new Promise<boolean>(resolve => Modal.confirm({
+              title: "Đã có khoản thu tương tự",
+              content: `Đã thu ${formatMoney(values.amount)} của ${summary.name} cùng ngày và phương thức. Bạn đang ghi một lần trả tiền khác?`,
+              okText: "Đúng, đây là khoản khác", cancelText: "Quay lại", onOk: () => resolve(true), onCancel: () => resolve(false)
+            }))) return;
+            setSavingReceipt(true);
+            try {
+              const payload = {
+                requestId: receiptKey, date: values.date.format("YYYY-MM-DD"), amount: values.amount,
+                method: values.method, payer: values.payer.trim(), receiver: values.receiver.trim(), note: values.note?.trim()
+              };
+              const url = `/api/v1/customers/${customerId}/receipts`;
+              if (editingCode) await api.put(`${url}/${encodeURIComponent(editingCode)}`, payload);
+              else await api.post(url, payload);
+              setReceiptKey(undefined);
+              message.success("Đã ghi phiếu thu cho " + summary.name);
+              await load();
+            } catch (error) { message.error(toApiError(error).message); }
+            finally { setSavingReceipt(false); }
+          }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0 16px" }}>
+          <Form.Item name="date" label="Ngày thực nhận" rules={[{required: true, message: "Chọn ngày khách trả tiền"}]}>
+            <DatePicker format="DD/MM/YYYY" disabledDate={d => d.isAfter(dayjs(), "day")} />
+          </Form.Item>
+            <Form.Item label={(account?.outstandingDebt ?? 0) < 0 ? "Khách trả trước" : "Khách còn nợ"} style={{ flex: "1 1 180px" }}>
+              <Input readOnly aria-label="Số dư sau các lần trả đã lưu"
+                value={account ? formatMoney(Math.abs(account.outstandingDebt)) : "—"} />
+            </Form.Item>
+          </div>
+          <Form.Item name="amount" label="Số tiền khách trả" rules={[{required: true}, ...vndPaymentAmountRules]}>
+            <InputNumber {...vndInputNumberProps} min={500} style={{width:"100%"}} />
+          </Form.Item>
+          <Form.Item name="payer" label="Người trả" rules={[{required:true, whitespace:true, message:"Nhập tên người trả"}]}><Input maxLength={150}/></Form.Item>
+          <Form.Item name="receiver" label="Người nhận" rules={[{ required: true, message: "Chọn người nhận" }]}>
+            <Select placeholder="Chọn Hải hoặc Thuấn" options={[{ value: "Hải" }, { value: "Thuấn" }]} />
+          </Form.Item>
+          <Form.Item name="method" label="Phương thức"><Select options={[
+            {value:"CASH",label:"Tiền mặt"},{value:"TRANSFER",label:"Chuyển khoản"}
+          ]}/></Form.Item>
+          <Form.Item name="note" label="Ghi chú"><Input maxLength={200}/></Form.Item>
+        </Form>
+      </Modal>
       {editingCustomer && canWrite && <CustomerFormModal customer={summary} onClose={() => setEditingCustomer(false)}
         onSaved={(saved) => {
           setSummary(current => current?.id === saved.id
@@ -242,46 +394,21 @@ export function CustomerDetailPage() {
           setEditingCustomer(false);
         }} />}
 
-      {summary.shopCode === "MANUFACTURING" && (showWholePeriod || !workingYear.month) ? (
-        <Card
-          title="Sản lượng thành phẩm đã giao"
-        >
-          <Descriptions column={{ xs: 1, sm: 2, lg: 4 }} size="small">
-            <Descriptions.Item label="Đã giao"><div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
-              <span>{yearSummary ? `${formatQtyInput(yearSummary.quantityKg)} kg` : "—"}</span>
-              <>{selectedRange && <DeliveredByCategory inline hideCommonOnly customerIds={[customerId]} from={selectedRange[0]} to={selectedRange[1]} scope={scope} shopKey={summary.shopCode} />}</>
-            </div></Descriptions.Item>
-            <Descriptions.Item label="Doanh thu">{formatMoney(yearSummary?.revenue ?? 0)}</Descriptions.Item>
-            <Descriptions.Item label="Đã thu của các phiếu">{formatMoney(yearSummary?.paidAmount ?? 0)}</Descriptions.Item>
-            <Descriptions.Item label="Còn nợ các phiếu">{formatMoney(yearSummary?.outstandingAmount ?? 0)}</Descriptions.Item>
-          </Descriptions>
-          <PagedTable
-            rowKey={(row: CustomerYear["rows"][number], index) => `${row.documentId}-${row.productName}-${index ?? 0}`}
-            dataSource={yearSummary?.rows ?? []}
-            size="middle"
-            columns={[
-              { title: "Ngày", dataIndex: "documentDate", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
-              { title: "Số phiếu", dataIndex: "documentCode" },
-              { title: "Sản phẩm", dataIndex: "productName" },
-              { title: "Kg", dataIndex: "quantityKg", render: (v: number) => formatQtyInput(v) },
-              { title: "Đơn giá", render: (_, row) => `${formatMoney(row.unitPrice)} / ${row.unitName}` },
-              { title: "Thành tiền", dataIndex: "lineTotal", render: (v: number) => formatMoney(v) },
-              { title: "Người bán", dataIndex: "sellerName" },
-            ]}
-            onRow={(row) => ({ className: "app-row-clickable", onClick: () => setViewingId(row.documentId) })}
-          />
-        </Card>
-      ) : null}
-
       <Card
-        title="Hóa đơn"
+        title={workshop ? "Phiếu bán" : "Hóa đơn"}
         extra={
           <Space wrap>
-          <Select aria-label="Khoảng xem hóa đơn" value={showWholePeriod ? "period" : "month"}
+          {workshop ? <Select aria-label="Lọc phiếu bán theo tháng" value={month} style={{minWidth:140}} listHeight={192}
+            placement="bottomLeft"
+            builtinPlacements={{ bottomLeft: { points: ["tl", "bl"], offset: [0, 4], overflow: { adjustX: true, adjustY: false, shiftY: false } } }}
+            getPopupContainer={trigger => trigger.parentElement ?? trigger}
+            options={[{value:"",label:"Cả kỳ"}, ...months.map(value=>({value,label:dayjs(value+"-01").format("MM/YYYY")}))]}
+            onChange={setInvoiceMonth}/> : <Select aria-label="Khoảng xem hóa đơn" value={showWholePeriod ? "period" : "month"}
             options={[{ value: "period", label: "Cả kỳ" }, { value: "month", label: "Tháng đang chọn", disabled: !workingYear.month }]}
-            onChange={value => setShowWholePeriod(value === "period")} />
-          {selectedRange && <Typography.Text>{dayjs(selectedRange[0]).format("DD/MM/YYYY")} – {dayjs(selectedRange[1]).format("DD/MM/YYYY")}</Typography.Text>}
-          <Select
+            onChange={value => setShowWholePeriod(value === "period")} />}
+          {rangeFrom && rangeTo && <Typography.Text>{dayjs(rangeFrom).format("DD/MM/YYYY")} – {dayjs(rangeTo).format("DD/MM/YYYY")}</Typography.Text>}
+          {workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} loading={printingHistory} disabled={loading || !confirmed.length} onClick={()=>void printSales()}>{month ? "In phiếu bán tháng" : "In phiếu bán cả kỳ"}</AppActionButton>}
+          {!workshop && <Select
             allowClear
             placeholder="Tất cả hóa đơn"
             style={{ width: 200 }}
@@ -293,11 +420,11 @@ export function CustomerDetailPage() {
               { value: "PARTIAL", label: "Thanh toán một phần" },
               { value: "PAID", label: "Đã thanh toán" },
             ]}
-          />
-          <AppActionButton tone="print" icon={<PrinterOutlined />} loading={printingHistory} onClick={() => void printHistory()}>
+          />}
+          {!workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} loading={printingHistory} onClick={() => void printHistory()}>
             In hóa đơn đã lọc
-          </AppActionButton>
-          {canWrite && <>
+          </AppActionButton>}
+          {!workshop && canWrite && <>
             <Checkbox checked={selectable.length > 0 && selected.length === selectable.length}
               indeterminate={selected.length > 0 && selected.length < selectable.length} disabled={!selectable.length || loading}
               onChange={event => setSelectedIds(event.target.checked ? selectable.map(row => row.id) : [])}>
@@ -310,11 +437,12 @@ export function CustomerDetailPage() {
           </Space>
         }
       >
+        {workshop && <Descriptions bordered size="small" style={{marginBottom:16}} column={2}><Descriptions.Item label="Tổng kg đã giao">{deliveredWeightFormat.format(totalKg)} kg</Descriptions.Item><Descriptions.Item label="Tổng tiền hàng">{formatMoney(totalMoney)}</Descriptions.Item></Descriptions>}
         <PagedTable<CustomerDocument>
           rowKey="id"
           loading={loading}
-          dataSource={docs}
-          rowSelection={canWrite ? {
+          dataSource={shownDocs}
+          rowSelection={!workshop && canWrite ? {
             hideSelectAll: true,
             selectedRowKeys: selectedIds,
             preserveSelectedRowKeys: true,
@@ -326,7 +454,13 @@ export function CustomerDetailPage() {
             className: "app-row-clickable",
             onClick: () => setViewingId(row.id),
           })}
-          columns={[
+          columns={workshop ? [
+            { title:"Số phiếu", dataIndex:"documentCode" },
+            { title:"Ngày giao", dataIndex:"documentDate", render:(v:string)=>dayjs(v).format("DD/MM/YYYY") },
+            { title:"Khối lượng (kg)", dataIndex:"quantityKg", render:(v:number)=>v == null ? "—" : deliveredWeightFormat.format(v) },
+            { title:"Tiền hàng", dataIndex:"totalAmount", render:formatMoney },
+            { title:"Trạng thái phiếu", dataIndex:"status", render:(v:string)=> v==="CONFIRMED"?"Đã xác nhận":v==="DRAFT"?"Nháp":"Đã hủy" }
+          ] : [
             { title: "Số phiếu", dataIndex: "documentCode", align: "center", render: (code: string, row) => <>{code} {row.internalTransfer && <Tag color="blue">Nội bộ</Tag>}</> },
             {
               title: "Ngày",
@@ -384,7 +518,7 @@ export function CustomerDetailPage() {
         />
       </Card>
 
-      {viewingId ? <InvoiceDetailModal documentId={viewingId} onClose={() => setViewingId(null)} /> : null}
+      {viewingId ? <InvoiceDetailModal workshop={workshop} documentId={viewingId} onClose={() => setViewingId(null)} /> : null}
 
       <AppActionButton tone="secondary" icon={<BellOutlined />} onClick={() => setRemindersOpen(true)}>Lịch nhắc nợ</AppActionButton>
       <Modal open={remindersOpen} onCancel={() => setRemindersOpen(false)} footer={null} width={850}>
@@ -706,7 +840,7 @@ function payMethodLabel(raw: string | null | undefined): string {
   return value;
 }
 
-function InvoiceDetailModal({ documentId, onClose }: { documentId: number; onClose: () => void }) {
+function InvoiceDetailModal({ documentId, workshop, onClose }: { documentId: number; workshop: boolean; onClose: () => void }) {
   const [doc, setDoc] = useState<StockDocument | null>(null);
 
   useEffect(() => {
@@ -733,9 +867,9 @@ function InvoiceDetailModal({ documentId, onClose }: { documentId: number; onClo
           <Descriptions size="small" column={{ xs: 1, md: 2 }} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="Nguồn phiếu">{doc.paperSource ? "Ghi từ sổ" : "Ghi từ app"}</Descriptions.Item>
             <Descriptions.Item label="Ngày">{dayjs(doc.documentDate).format("DD/MM/YYYY")}</Descriptions.Item>
-            <Descriptions.Item label="Thanh toán">
+            {workshop ? <Descriptions.Item label="Trạng thái phiếu">{doc.status === "CONFIRMED" ? "Đã xác nhận" : doc.status === "DRAFT" ? "Nháp" : "Đã hủy"}</Descriptions.Item> : <Descriptions.Item label="Thanh toán">
               <Tag color={status.color}>{methodText ? `${status.text} · ${methodText}` : status.text}</Tag>
-            </Descriptions.Item>
+            </Descriptions.Item>}
             <Descriptions.Item label="Người xuất">{doc.issuedBy || "—"}</Descriptions.Item>
             <Descriptions.Item label="Người nhận">{doc.receivedBy || "—"}</Descriptions.Item>
           </Descriptions>
@@ -755,8 +889,8 @@ function InvoiceDetailModal({ documentId, onClose }: { documentId: number; onClo
           <p style={{ textAlign: "center", marginTop: 12, marginBottom: (doc.payments ?? []).length > 0 ? 8 : 0 }}>
             {doc.internal ? <>Giá trị chuyển nội bộ: <b>{formatMoney(doc.totalAmount)}</b> · Không phát sinh tiền phải thu khách hàng</> : <>
               Thành tiền: <b>{formatMoney(doc.totalAmount)}</b>
-              {" · "}Đã thu: <b>{formatMoney(doc.paidAmount)}</b>
-              {" · "}Còn phải thu: <b>{formatMoney(Math.max(0, doc.totalAmount - doc.paidAmount))}</b>
+              {!workshop && <>{" · "}Đã thu: <b>{formatMoney(doc.paidAmount)}</b>
+              {" · "}Còn phải thu: <b>{formatMoney(Math.max(0, doc.totalAmount - doc.paidAmount))}</b></>}
             </>}
           </p>
           {(doc.payments ?? []).length > 0 ? (

@@ -112,7 +112,7 @@ Popup ghi chi và ghi thu bố trí hai ô mỗi hàng trên màn hình rộng v
 |----------------------------|-----------|---------|
 | **Nháp** (`DRAFT`) | In PDF, Sửa, **Hủy nháp**, Xác nhận | **Không** có “Chuyển thùng rác”. Muốn dọn → Hủy nháp trước |
 | **Đã hủy** (`CANCELLED`) | In PDF, **Chuyển thùng rác** | Ẩn khỏi danh sách chính |
-| **Đã xác nhận**, chưa đảo | In PDF, Sửa trong 24 giờ (trừ chuyển nội bộ), Thu/Chi (nếu còn nợ), Đảo phiếu… | Không vào thùng rác |
+| **Đã xác nhận**, chưa đảo | In PDF, Sửa khi kỳ và tháng còn mở (trừ chuyển nội bộ), Thu/Chi (nếu còn nợ), Đảo phiếu… | Không vào thùng rác |
 | **Đã xác nhận + đã đảo** | In PDF, **Chuyển thùng rác** | Chỉ ẩn danh sách; **không** xóa cứng (đã gắn kho / phiếu đảo) |
 | **Trong thùng rác** | In PDF, **Khôi phục** | Lọc danh sách “Thùng rác” |
 
@@ -211,3 +211,11 @@ Khi bấm Tạo phiếu bán, app kiểm tra thông tin, báo số dòng và cu�
 Danh sách Nháp của Bán hàng cho chọn từng phiếu hoặc chọn tất cả kết quả bộ lọc rồi xác nhận một lần, tối đa 500 phiếu. Hộp xác nhận hiện số phiếu và tổng tiền.
 
 Các nút xác nhận phiếu nháp và số phiếu đã chọn nằm trên một hàng riêng dưới bộ lọc.
+
+Gợi ý sản phẩm trong phiếu bán hiển thị tối đa bốn dòng cùng lúc và cuộn để xem thêm. Tìm theo phần tên, bỏ qua hoa thường và dấu tiếng Việt.
+
+Phiếu bán cho chọn giá từng dòng hoặc giá chung cả phiếu ở luồng đơn giá đ/kg. Giá chung tự áp dụng vào thành tiền của từng dòng và các phiếu được tách từ đợt nhập tháng.
+
+Danh sách Bán hàng hiển thị cột Khối lượng (kg), cộng khối lượng thực của các dòng trong mỗi phiếu.
+
+Phiếu bán theo ngày và theo tháng mở form Thêm khách hàng khi bấm tạo với tên mới. Sau khi lưu khách, form giữ các dòng hàng và chờ người dùng bấm tạo phiếu.
