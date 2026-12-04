@@ -54,7 +54,7 @@ export async function listCloudObjects(): Promise<CloudObject[]> {
 }
 
 export async function syncCloud(): Promise<number> {
-  return (await api.post<Envelope<number>>("/api/v1/backups/cloud/sync")).data.data;
+  return (await api.post<Envelope<number>>("/api/v1/backups/cloud/sync", undefined, { timeout: 120_000 })).data.data;
 }
 
 export async function downloadCloud(key: string): Promise<string> {

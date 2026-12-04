@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { Alert, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Tag, Typography, message } from "antd";
 import { PagedTable } from "../../components/PagedTable";
 import dayjs from "dayjs";
@@ -301,7 +302,14 @@ export function BackupsPage() {
       {cloud?.configured ? <Button loading={syncingCloud} style={{ marginBottom: 16 }} onClick={async () => {
         setSyncingCloud(true);
         try { const count = await syncCloud(); message.success(`Đã tải ${count} bản sao lưu lên R2`); await load(); }
-        catch (error) { message.error(toApiError(error).message); }
+        catch (error) {
+          if (isAxiosError(error) && ["ECONNABORTED", "ETIMEDOUT"].includes(error.code ?? "")) {
+            message.warning("Đã hết thời gian chờ. Đồng bộ có thể vẫn đang chạy. Xem lại số bản chờ trước khi thử lại.");
+          } else {
+            message.error(toApiError(error).message);
+          }
+          await load();
+        }
         finally { setSyncingCloud(false); }
       }}>Đồng bộ R2 ngay</Button> : null}
 

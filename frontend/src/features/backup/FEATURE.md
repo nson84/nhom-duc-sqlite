@@ -45,3 +45,5 @@ Khi đang dùng DB phục hồi, lần dựng tiếp theo vẫn ghi hồ sơ và
 - Ứng dụng chỉ dùng SQLite cục bộ (`aluminum_app_sqlite`): loại bỏ hoàn toàn ô nhập tài khoản/mật khẩu MySQL, thành phần `MysqlRestoreFields` và hướng dẫn cài MySQL 8 khỏi `BackupsPage.tsx`.
 - `prepareLocal(id)` và `prepareCloud(key, recoveryKey)` gọi API dựng tệp SQLite riêng; Tauri `activate_recovery(profilePath, recoveryKey)` chỉ lưu khóa phục hồi trong Windows Credential Manager và tự chuyển/quay lại tệp SQLite mà không ghi đè dữ liệu cũ.
 - Hiển thị rõ trạng thái `SQLite cục bộ`, thông báo khi bản sao đã lưu trên máy nhưng đang chờ đồng bộ đám mây và khóa nút chống bấm trùng khi kiểm tra/tải/dựng thử.
+
+Đồng bộ R2 thủ công chờ tối đa 120 giây và báo riêng khi hết thời gian chờ.
