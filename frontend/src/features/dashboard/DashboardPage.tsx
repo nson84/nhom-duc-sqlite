@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Col, DatePicker, Row, Segmented, Select, Statistic, Modal, Space, Tag, Typography, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -62,6 +62,20 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
   const [yearEndRefresh, setYearEndRefresh] = useState(0);
   const [savingPeriod, setSavingPeriod] = useState(false);
   const [monthStatus, setMonthStatus] = useState<MonthStatus>("NOT_OPEN");
+  const dashboardRef = useRef<HTMLDivElement>(null);
+  const [openCalendar, setOpenCalendar] = useState<"month" | "start" | "end" | null>(null);
+
+  useEffect(() => {
+    if (!openCalendar) return;
+    function closeCalendarOnScroll(event: Event) {
+      const dashboard = dashboardRef.current;
+      if (dashboard && event.target instanceof Node && event.target.contains(dashboard)) {
+        setOpenCalendar(null);
+      }
+    }
+    document.addEventListener("scroll", closeCalendarOnScroll, true);
+    return () => document.removeEventListener("scroll", closeCalendarOnScroll, true);
+  }, [openCalendar]);
 
 
   useEffect(() => {
@@ -292,7 +306,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
 
 
   return (
-    <div className="dashboard-page">
+    <div className="dashboard-page" ref={dashboardRef}>
       <div className="page-toolbar">
         <h2>{annualOnly ? "Chốt kỳ" : "Tổng quan"}</h2>
         {annualOnly ? <Link to="/">Đổi kỳ ở Tổng quan</Link> : <><Typography.Text>Chọn kỳ làm việc</Typography.Text>
@@ -302,6 +316,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
             ...(periodIndex === -1 ? [{ value: viewYear, label: `${defaultPeriodName} · Chưa lưu ngày bắt đầu` }] : []),
           ]} onChange={(year) => workingYearStore.set(shop, { year, locked: false })} /></>}
         {!annualOnly && <><DatePicker picker="month" aria-label="Chọn tháng làm việc" placeholder="Chọn tháng" format="MM/YYYY" allowClear={false}
+          open={openCalendar === "month"} onOpenChange={open => setOpenCalendar(current => open ? "month" : current === "month" ? null : current)}
           value={shownMonth ? dayjs(`${shownMonth}-01`) : null}
           disabled={!period?.started}
           disabledDate={(date) => !!period?.started && (date.endOf("month").isBefore(dayjs(period.periodFrom), "day") || date.startOf("month").isAfter(dayjs(period.periodTo), "day"))}
@@ -389,10 +404,14 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
             {!annualOnly && period.closed && latestPeriod?.year === viewYear && nextKey != null && <AppActionButton tone="create" icon={<PlayCircleOutlined />}
               onClick={() => workingYearStore.set(shop, { year: nextKey, locked: false })}>Mở kỳ tiếp theo</AppActionButton>}
             {!period.closed && <>
-              <DatePicker aria-label="Ngày bắt đầu kỳ" placeholder="Ngày bắt đầu" allowClear={false} value={startDate} format="DD/MM/YYYY" maxDate={dayjs()} onChange={(value) => { if (value) setStartDate(value); setError(null); }} />
+              <DatePicker aria-label="Ngày bắt đầu kỳ" placeholder="Ngày bắt đầu" allowClear={false} value={startDate} format="DD/MM/YYYY" maxDate={dayjs()}
+                open={openCalendar === "start"} onOpenChange={open => setOpenCalendar(current => open ? "start" : current === "start" ? null : current)}
+                onChange={(value) => { if (value) setStartDate(value); setError(null); }} />
               <AppActionButton tone="edit" icon={<SaveOutlined />} disabled={!startChanged} loading={savingPeriod}
                 onClick={() => confirmDateChange("start")}>Lưu ngày bắt đầu</AppActionButton>
-              {period.started && <><DatePicker aria-label="Ngày kết thúc dự kiến" placeholder="Ngày kết thúc dự kiến" allowClear={false} value={endDate} format="DD/MM/YYYY" disabled={startChanged} onChange={value => { if (value) setEndDate(value); }} />
+              {period.started && <><DatePicker aria-label="Ngày kết thúc dự kiến" placeholder="Ngày kết thúc dự kiến" allowClear={false} value={endDate} format="DD/MM/YYYY" disabled={startChanged}
+                open={openCalendar === "end"} onOpenChange={open => setOpenCalendar(current => open ? "end" : current === "end" ? null : current)}
+                onChange={value => { if (value) setEndDate(value); }} />
               <AppActionButton tone="edit" icon={<SaveOutlined />} disabled={!period.started || startChanged || !endChanged} loading={savingPeriod}
                 onClick={() => confirmDateChange("end")}>Lưu ngày dự kiến</AppActionButton></>}</>}
             {!annualOnly ? <Link to={periodicFactory ? "/quyet-toan-xuong/chot-ky" : "/chot-nam"}>Mở Chốt kỳ</Link> : periodicFactory ? <Link to="/quyet-toan-xuong/chot-ky">

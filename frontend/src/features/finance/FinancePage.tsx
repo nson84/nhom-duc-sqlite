@@ -48,6 +48,14 @@ const expenseEntryLabels = {
   PAPER_MONTH: "Tổng tháng từ sổ giấy",
 };
 
+const downwardFilterPopup = {
+  placement: "bottomLeft" as const,
+  listHeight: 192,
+  builtinPlacements: {
+    bottomLeft: { points: ["tl", "bl"], offset: [0, 4], overflow: { adjustX: true, adjustY: false, shiftY: false } },
+  },
+};
+
 function expenseEntryMode(tx: FinanceTransaction): keyof typeof expenseEntryLabels {
   return tx.monthlySummary ? "PAPER_MONTH" : tx.paperSource ? "PAPER_DAY" : "ACTUAL_DAY";
 }
@@ -236,10 +244,11 @@ export function FinancePage() {
             ]}
           />
         ) : null}
-        <Select aria-label="Lọc thu chi theo tháng" style={{ width: 135 }} options={monthOptions}
+        <Select {...downwardFilterPopup} aria-label="Lọc thu chi theo tháng" style={{ width: 135 }} options={monthOptions}
           disabled={!viewPeriod?.started} value={monthFilter ?? workingYear.month ?? ""} onChange={setMonthFilter} />
         {from && to && <span>{periodInfo.name}: {dayjs(from).format("DD/MM/YYYY")} – {dayjs(to).format("DD/MM/YYYY")}</span>}
         <Select
+          {...downwardFilterPopup}
           allowClear
           placeholder="Loại phiếu"
           style={{ width: 150 }}
@@ -251,6 +260,7 @@ export function FinancePage() {
           ]}
         />
         <Select
+          {...downwardFilterPopup}
           allowClear
           placeholder="Nhóm giao dịch"
           style={{ width: 210 }}

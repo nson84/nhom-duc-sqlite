@@ -1,6 +1,7 @@
 import { App as AntApp, ConfigProvider, theme as antTheme, type ThemeConfig } from "antd";
 import viVN from "antd/locale/vi_VN";
 import { RouterProvider } from "react-router-dom";
+import { useEffect } from "react";
 import { ReadyGate } from "../components/startup/ReadyGate";
 import { paletteFor, type AppThemeMode } from "../features/theme/palette";
 import { useThemeMode } from "../features/theme/theme-store";
@@ -133,6 +134,21 @@ function buildAntTheme(mode: AppThemeMode): ThemeConfig {
 
 export function Providers() {
   const mode = useThemeMode();
+  useEffect(() => {
+    // Select menus render in a portal and can stay visible after their field scrolls away.
+    function closeSelectOnParentScroll(event: Event) {
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement)) return;
+      const select = focused.closest(".ant-select-open");
+      const scroller = event.target;
+      if (select && scroller instanceof Node && scroller !== select && scroller.contains(select)) {
+        focused.blur();
+      }
+    }
+
+    document.addEventListener("scroll", closeSelectOnParentScroll, true);
+    return () => document.removeEventListener("scroll", closeSelectOnParentScroll, true);
+  }, []);
   return (
     <ConfigProvider locale={viVN} theme={buildAntTheme(mode)}>
       <AntApp>

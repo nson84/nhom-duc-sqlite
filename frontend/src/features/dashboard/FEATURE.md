@@ -89,4 +89,6 @@ Chốt sổ tháng của Xưởng có giá tồn đ/kg nhập tay và giá trị
 
 Màn Chốt tháng của Xưởng dùng bảng và thẻ tổng hợp gọn. Chi tiết tồn đầu tháng mở khi cần xem.
 
+Lịch chọn tháng làm việc, ngày bắt đầu kỳ và ngày kết thúc dự kiến đóng khi cuộn vùng nội dung Tổng quan.
+
 Khi chuyển khỏi tháng đang mở, Tổng quan cho phép khóa rồi chuyển, chuyển và giữ tháng mở, hoặc ở lại. Chốt kỳ yêu cầu khóa các tháng đã mở hoặc có phát sinh trong khoảng kỳ. Tháng chưa mở và trống được bỏ qua.

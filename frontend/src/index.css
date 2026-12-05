@@ -976,9 +976,12 @@ body,
  */
 .app-search.ant-input-search,
 .ant-input-search.app-search,
+.live-search .ant-select-content > .ant-space-compact,
 .ant-space-compact.app-search {
+  --search-radius: 10px;
+  position: relative;
   border: 1px solid var(--color-border) !important;
-  border-radius: 8px !important;
+  border-radius: var(--search-radius) !important;
   overflow: hidden !important;
   background: var(--color-surface) !important;
   box-shadow: none !important;
@@ -990,6 +993,7 @@ body,
 .ant-space-compact.app-search:hover,
 .app-search.ant-input-search:focus-within,
 .ant-input-search.app-search:focus-within,
+.live-search .ant-select-content > .ant-space-compact:focus-within,
 .ant-space-compact.app-search:focus-within {
   border-color: var(--color-primary) !important;
   box-shadow: none !important;
@@ -1020,13 +1024,33 @@ body,
 }
 
 .app-search .ant-input-search-btn.ant-btn,
+.live-search .ant-select-content > .ant-space-compact > button.ant-btn,
 .app-search button.ant-input-search-btn {
   border: none !important;
-  border-radius: 0 !important;
+  border-radius: 0 calc(var(--search-radius) - 1px) calc(var(--search-radius) - 1px) 0 !important;
   border-inline-start: 1px solid var(--color-border) !important;
   box-shadow: none !important;
+  outline: none !important;
   background: var(--color-primary) !important;
   color: var(--color-primary-contrast) !important;
+}
+
+.app-search.ant-input-search:focus-within,
+.live-search .ant-select-content > .ant-space-compact:focus-within,
+.ant-space-compact.app-search:focus-within {
+  box-shadow: 0 0 0 2px var(--color-focus-ring) !important;
+}
+
+.app-search.ant-input-search:focus-within::after,
+.live-search .ant-select-content > .ant-space-compact:focus-within::after,
+.ant-space-compact.app-search:focus-within::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 1px solid var(--color-primary);
+  border-radius: calc(var(--search-radius) - 1px);
+  pointer-events: none;
 }
 
 .app-search .ant-input-search-btn.ant-btn:hover,
@@ -1835,7 +1859,7 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
 }
 
 
-.sale-product-options .ant-select-dropdown-list-holder {
+.ant-select-dropdown .ant-select-dropdown-list-holder {
   overscroll-behavior-y: contain;
 }
 
