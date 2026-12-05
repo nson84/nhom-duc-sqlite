@@ -57,6 +57,16 @@ public class CustomerController {
 		return ApiResponse.ok(customers.get(id, from, to), null);
 	}
 
+	@GetMapping("/customers/{id}/paper-ledger")
+	public ApiResponse<List<CustomerService.PaperEntry>> paper(@PathVariable long id, @RequestParam LocalDate to) {
+		return ApiResponse.ok(customers.paperEntries(id,to),null);
+	}
+
+	@PostMapping("/customers/{id}/paper-ledger")
+	public ApiResponse<Boolean> recordPaper(@PathVariable long id,@RequestBody CustomerService.PaperInput input) {
+		customers.recordPaper(id,input);
+		return ApiResponse.ok(true,"Đã ghi đối chiếu");
+	}
 	@GetMapping("/customers/{id}/receipts")
 	public ApiResponse<List<CustomerService.ReceiptRow>> receipts(@PathVariable long id) {
 		return ApiResponse.ok(customers.receipts(id), null);

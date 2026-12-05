@@ -141,3 +141,9 @@ Sổ công nợ khách hỗ trợ chọn khoảng ngày giao qua nhiều tháng 
 Nhập cả tháng trên phiếu bán cho ghi ngày giao và giá theo kg riêng từng dòng. Sổ khách tính các phiếu từ ngày giao thực tế.
 
 Định giá nhôm tồn ở Xưởng theo số cân thực tế và đơn giá đ/kg nhập tay khi chốt tháng hoặc chốt kỳ. Phế liệu có số cân và giá trị riêng.
+
+Sổ cũ của khách Xưởng lưu ngày chốt trước kỳ và số tiền nợ. Nhập, sửa, xóa và đánh dấu chờ đối chiếu được lưu theo lịch sử. Tổng sau đối chiếu bằng số dư sổ cũ cộng tiền hàng trừ tiền đã thu phát sinh sau ngày chốt đến ngày xem. Khi chờ đối chiếu, tổng hiện Chưa xác định. Không tạo giao dịch tài chính.
+
+Đối chiếu nợ sổ cũ được ghi theo ngày thao tác trên máy chủ kể cả khi tháng làm việc đã khóa. Kỳ quyết toán đã chốt vẫn được bảo vệ.
+
+Khi chuyển khỏi tháng đang mở, Tổng quan cho phép khóa rồi chuyển, chuyển và giữ tháng mở, hoặc ở lại. Chốt kỳ yêu cầu khóa các tháng đã mở hoặc có phát sinh trong khoảng kỳ. Tháng chưa mở và trống được bỏ qua.

@@ -109,6 +109,39 @@ class SqliteBusinessLifecycleTest {
 		ShopContext.clear();
 	}
 
+	@Test
+	@org.springframework.transaction.annotation.Transactional
+	void paperDebtConsumesOnlyUnallocatedCashAndPreservesHistory() {
+		actAs("xuong",UserRole.MANUFACTURING,ShopContext.MANUFACTURING);
+		long id=customers.create(new CustomerRequest("Khách đối chiếu",null,null,true)).id();
+		LocalDate date=LocalDate.now().minusDays(2);
+		jdbc.update("INSERT INTO stock_documents(document_code,document_type,status,document_date,customer_id,total_amount) VALUES('PAPER-TEST','SALE','CONFIRMED',?,?,'68541000')",date.atStartOfDay().toString().replace('T',' '),id);
+		customers.receive(id,new CustomerService.ReceiptInput(UUID.randomUUID(),date,new BigDecimal("100000000"),"TRANSFER",null,"Khách","Hải"));
+		LocalDate today=date.plusDays(2);
+		LocalDate paperDate=date.minusYears(10);
+		jdbc.update("INSERT INTO shop_month_periods(shop_id,month_start,period_year,closed_at) VALUES(1,?,?,CURRENT_TIMESTAMP) ON CONFLICT(shop_id,month_start,period_year) DO UPDATE SET closed_at=CURRENT_TIMESTAMP", today.withDayOfMonth(1).toString(),today.getYear());
+		customers.recordPaper(id,new CustomerService.PaperInput("PENDING",date,null,null,null,null,0L));
+		assertTrue(customers.paperEntries(id,date).isEmpty());
+		assertTrue(customers.list("Khách đối chiếu",true,null,today).get(0).paperPending());
+		long pending=customers.paperEntries(id,today).get(0).id();
+		customers.recordPaper(id,new CustomerService.PaperInput("OPEN",today,120000000L,paperDate,null,null,pending));
+		assertFalse(customers.list("Khách đối chiếu",true,null,today).get(0).paperPending());
+		long opening=customers.paperEntries(id,today).get(1).id();
+		assertEquals(-31459000L,customers.get(id,null,date).outstandingDebt().longValueExact());
+		assertEquals(88541000L,customers.get(id,null,today).outstandingDebt().longValueExact());
+		var edit=new CustomerService.PaperInput("EDIT",today,110000000L,paperDate,null,null,opening);
+		customers.recordPaper(id,edit);
+		assertThrows(BusinessException.class,()->customers.recordPaper(id,edit));
+		assertEquals(78541000L,customers.get(id,null,today).outstandingDebt().longValueExact());
+		long edited=customers.paperEntries(id,today).get(2).id();
+		customers.recordPaper(id,new CustomerService.PaperInput("DELETE",today,null,null,null,null,edited));
+		var account=customers.get(id,null,today);
+		assertEquals(-31459000L,account.outstandingDebt().longValueExact());
+		assertEquals(68541000L,account.totalSales().longValueExact());
+		assertEquals(100000000L,account.receivedAmount().longValueExact());
+		assertEquals(1,customers.receipts(id).size());
+	}
+
 	private void actAs(String username, UserRole role, String shopCode) {
 		Long userId = jdbc.queryForObject("SELECT id FROM admin_users WHERE username = ?", Long.class, username);
 		var actor = new AuthenticatedAdmin(userId, username, false, role, shopCode);

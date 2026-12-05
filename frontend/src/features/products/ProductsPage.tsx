@@ -358,6 +358,7 @@ export function ProductModal({
     <Modal
       open
       title={product ? "Sửa sản phẩm" : "Thêm sản phẩm"}
+      styles={{ body: { overflowX: "hidden", minWidth: 0 } }}
       okText="Lưu"
       cancelText="Hủy"
       okButtonProps={{ style: appButtonStyle("create"), icon: <SaveOutlined /> }}

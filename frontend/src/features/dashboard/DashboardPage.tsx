@@ -1,4 +1,4 @@
-import { Alert, Card, Col, DatePicker, Row, Segmented, Select, Statistic, Modal, Space, Tag, Typography, message } from "antd";
+import { Alert, Button, Card, Col, DatePicker, Row, Segmented, Select, Statistic, Modal, Space, Tag, Typography, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -238,14 +238,46 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
     });
   }
 
-  async function selectWorkingMonth(value: Dayjs | null) {
+  async function selectWorkingMonth(value: Dayjs | null, skipPrompt = false) {
     if (!value || !period?.started) return;
     const month = value.format("YYYY-MM");
     if (month === workingYear.month) return;
+    const statusInPeriod = (key: string) => getMonthStatus(key, key + "-01" < period.periodFrom ? period.periodFrom : key + "-01");
     try {
-      if (month !== period.periodFrom.slice(0, 7) && await getMonthStatus(month) === "NOT_OPEN") {
+      const currentMonth = workingYear.month;
+      if (!skipPrompt && canWrite && !period.closed && currentMonth && await statusInPeriod(currentMonth) === "OPEN") {
+        if (workingYearStore.get(shop) !== workingYear) return;
+        const dialog = Modal.confirm({
+          title: `Tháng ${dayjs(currentMonth + "-01").format("MM/YYYY")} vẫn đang mở`,
+          content: "Bạn có muốn khóa tháng đang làm việc trước khi chuyển không?",
+          okText: "Khóa tháng và chuyển",
+          cancelText: "Ở lại",
+          autoFocusButton: "cancel",
+          footer: (_, { OkBtn, CancelBtn }) => <>
+            <CancelBtn />
+            <Button onClick={() => {
+              dialog.destroy();
+              void selectWorkingMonth(value, true);
+            }}>Chuyển tháng</Button>
+            <OkBtn />
+          </>,
+          onOk: async () => {
+            try {
+              await closeMonth(viewYear, currentMonth);
+              setMonthStatus("CLOSED");
+              message.success("Đã khóa tháng");
+              await selectWorkingMonth(value, true);
+            } catch (error) {
+              message.error(toApiError(error).message);
+              throw error;
+            }
+          },
+        });
+        return;
+      }
+      if (month !== period.periodFrom.slice(0, 7) && await statusInPeriod(month) === "NOT_OPEN") {
         const previous = value.subtract(1, "month").format("YYYY-MM");
-        if (await getMonthStatus(previous) !== "CLOSED") {
+        if (await statusInPeriod(previous) !== "CLOSED") {
           setError(`Hãy hoàn tất và khóa tháng ${value.subtract(1, "month").format("MM/YYYY")} trước khi chuyển sang tháng ${value.format("MM/YYYY")}.`);
           return;
         }

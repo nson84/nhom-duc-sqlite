@@ -15,6 +15,7 @@ export type Customer = {
   openInvoiceCount: number;
   receivedAmount: number;
   deliveredKg: number;
+  paperPending?: boolean;
   internalTransfer: boolean;
 };
 

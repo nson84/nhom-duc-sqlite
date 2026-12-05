@@ -137,3 +137,5 @@ Mở tháng cần nhập, lập phiếu và chọn Ghi từ sổ. Dùng ngày g�
 
 
 Bản desktop và backend web dev chạy mặc định trên hai cổng riêng. Khi cần bàn giao backend dev, cấu hình backend đó dùng cổng 18080. [Quy trình chuyển dữ liệu](docs/recovery-runbook.md).
+
+Chạy web với cổng dự phòng bằng ""scripts/dev-web.ps1 -DatabasePath backend/target/local-dev.sqlite"". Web dùng 15000 hoặc 15001, backend dùng 18080 hoặc 18081.

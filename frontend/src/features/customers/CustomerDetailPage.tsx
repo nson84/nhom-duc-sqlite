@@ -1,3 +1,5 @@
+import {PaperLedger, type PaperEntry} from "./PaperLedger";
+import { voidFinanceTransaction } from "../finance/finance-api";
 import { api } from "../../services/api-client";
 import { PaymentDateEditor } from "../stock/PaymentDateEditor";
 import { ArrowLeftOutlined, BellOutlined, CheckOutlined, CloseOutlined, DollarOutlined, EditOutlined, PlusOutlined, PrinterOutlined } from "@ant-design/icons";
@@ -100,8 +102,9 @@ export function CustomerDetailPage() {
   const scope = isAdmin ? ("all" as const) : undefined;
 
   const [summary, setSummary] = useState<CustomerSummary | null>(null);
+  const [paper,setPaper]=useState<PaperEntry[]>([]);
   const [account, setAccount] = useState<CustomerSummary>();
-  const [receipts, setReceipts] = useState<{code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string}[]>([]);
+  const [receipts, setReceipts] = useState<{code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string; transactionId?:number | null}[]>([]);
   const [detailReceipt, setDetailReceipt] = useState<(typeof receipts)[number]>();
   const [editingCode, setEditingCode] = useState<string>();
   const [receiptKey, setReceiptKey] = useState<string>();
@@ -176,11 +179,12 @@ export function CustomerDetailPage() {
         listCustomerReminders(customerId, scope),
       ]);
       if (s.shopCode === "MANUFACTURING") {
-        const [all, history] = await Promise.all([
+        const [all, history, ledger] = await Promise.all([
           getCustomer(customerId, scope, selectedRange[0], accountEnd ?? selectedRange[1]),
-          api.get<{data: typeof receipts}>(`/api/v1/customers/${customerId}/receipts`, {params:{scope}})
+          api.get<{data: typeof receipts}>(`/api/v1/customers/${customerId}/receipts`, {params:{scope}}),
+          api.get<{data:PaperEntry[]}>(`/api/v1/customers/${customerId}/paper-ledger`,{params:{scope,to:accountEnd ?? selectedRange[1]}})
         ]);
-        setAccount(all);
+        setPaper(ledger.data.data); setAccount(all);
         setReceipts(history.data.data);
       } else {
         setAccount(undefined);
@@ -286,12 +290,12 @@ export function CustomerDetailPage() {
           <Descriptions.Item label="Số phiếu bán">{summary.saleCount}</Descriptions.Item>
         </Descriptions>
       </Card>
-      {account?.id === customerId && <><Card title="Tổng công nợ cả kỳ">
+      {selectedRange && account?.id === customerId && <><PaperLedger key={customerId} id={customerId} entries={paper} periodNet={account.totalSales-account.receivedAmount} balance={account.outstandingDebt} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} writable={canWrite && shop==="MANUFACTURING" && summary.shopCode===shop} reload={load}/><Card title="Tổng công nợ cả kỳ">
         <Descriptions size="small" bordered column={{xs:1, md:3}}>
           <Descriptions.Item label="Tiền hàng trong kỳ">{formatMoney(account.totalSales)}</Descriptions.Item>
           <Descriptions.Item label="Đã thu trong kỳ">{formatMoney(account.receivedAmount)}</Descriptions.Item>
-          <Descriptions.Item label={account.outstandingDebt < 0 ? "Khách trả trước" : "Còn nợ cuối khoảng"}>
-            {formatMoney(Math.abs(account.outstandingDebt))}
+          <Descriptions.Item label={account.totalSales < account.receivedAmount ? "Dư trong kỳ" : "Nợ trong kỳ"}>
+            {formatMoney(Math.abs(account.totalSales-account.receivedAmount))}
           </Descriptions.Item>
         </Descriptions>
       </Card>
@@ -323,7 +327,33 @@ export function CustomerDetailPage() {
             receiptForm.setFieldsValue({date:dayjs(r.date),amount:r.amount,method:receiptMethodLabel(r)==="Chuyển khoản"?"TRANSFER":"CASH",
               payer:r.payer || summary.name,receiver:r.receiver || "",note:r.description.split(" · ").slice(2).join(" · ")});
             setDetailReceipt(undefined);
-          }}>Sửa phiếu thu</AppActionButton>}</Space>}>
+          }}>Sửa phiếu thu</AppActionButton>}
+          {canWrite && shop === summary.shopCode && detailReceipt?.status === "CONFIRMED" && detailReceipt.transactionId != null &&
+            <AppActionButton tone="delete" icon={<CloseOutlined />} onClick={() => {
+              const receipt = detailReceipt;
+              const transactionId = receipt.transactionId;
+              if (transactionId == null) return;
+              Modal.confirm({
+                title: "Hủy phiếu thu?",
+                content: `Khoản ${formatMoney(receipt.amount)} ngày ${dayjs(receipt.date).format("DD/MM/YYYY")} của ${summary.name} sẽ bị loại khỏi tiền đã thu. Công nợ sẽ được tính lại và phiếu vẫn hiện trong lịch sử với trạng thái Đã hủy.`,
+                okText: "Hủy phiếu thu",
+                cancelText: "Quay lại",
+                okButtonProps: { danger: true },
+                autoFocusButton: "cancel",
+                onOk: async () => {
+                  try {
+                    await voidFinanceTransaction(transactionId, "Hủy từ sổ thu tiền khách hàng", dayjs(receipt.date).format("YYYY-MM"));
+                  } catch (error) {
+                    message.error(toApiError(error).message);
+                    return Promise.reject(error);
+                  }
+                  setDetailReceipt(undefined);
+                  message.success("Đã hủy phiếu thu");
+                  await load();
+                },
+              });
+            }}>Hủy phiếu thu</AppActionButton>}
+        </Space>}>
         {detailReceipt && <Descriptions bordered size="small" column={1}>
           <Descriptions.Item label="Khách hàng">{summary.name}</Descriptions.Item>
           <Descriptions.Item label="Ngày thực nhận">{dayjs(detailReceipt.date).format("DD/MM/YYYY")}</Descriptions.Item>

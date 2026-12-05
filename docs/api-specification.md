@@ -207,3 +207,5 @@ Kiểm kê Xưởng theo kỳ và chốt sổ tháng hỗ trợ trường đơn 
 Xác nhận nhiều phiếu bán nháp qua `POST /api/v1/stock-documents/sales/confirm-batch`, gửi `{ids: number[]}` tối đa 500 mã và nhận số phiếu được xác nhận.
 
 Danh sách chứng từ kho trả thêm `quantityKg` cho tổng khối lượng thực của mỗi phiếu.
+
+GET /api/v1/customers/{id}/paper-ledger?to=YYYY-MM-DD trả lịch sử đến ngày. POST cùng đường dẫn ghi PENDING, OPEN, EDIT hoặc DELETE với date, amount, paperDate, receiptId, note và lastId để phát hiện cập nhật trùng.

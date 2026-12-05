@@ -15,3 +15,9 @@ Chi tiết từng khách trả thêm cùng hai số này để hiện đủ kh�
 ## Màn hình liên quan
 
 [customers](../../../../../../../../frontend/src/features/customers/FEATURE.md)
+
+Sổ cũ của khách Xưởng lưu ngày chốt trước kỳ và số tiền nợ. Nhập, sửa, xóa và đánh dấu chờ đối chiếu được lưu theo lịch sử. Tổng sau đối chiếu bằng số dư sổ cũ cộng tiền hàng trừ tiền đã thu phát sinh sau ngày chốt đến ngày xem. Khi chờ đối chiếu, tổng hiện Chưa xác định. Không tạo giao dịch tài chính.
+
+Đối chiếu nợ sổ cũ được ghi theo ngày thao tác trên máy chủ kể cả khi tháng làm việc đã khóa. Kỳ quyết toán đã chốt vẫn được bảo vệ.
+
+Danh sách khách hiển thị nhãn Chờ đối chiếu cạnh tên theo trạng thái sổ cũ đến cuối khoảng đang xem.

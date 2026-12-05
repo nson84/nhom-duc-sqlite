@@ -162,7 +162,7 @@ export function CustomersPage() {
                 },
               ]
             : []),
-          { title: "Tên khách", dataIndex: "name", align: "center", render: (name: string, row) => <>{name} {row.internalTransfer && <Tag color="blue">Nội bộ</Tag>}</> },
+          { title: "Tên khách", dataIndex: "name", align: "center", render: (name: string, row) => <><span style={{ position: "relative", display: "inline-block", maxWidth: "100%" }}>{name}{row.paperPending && <Tag color="gold" style={{ position: "absolute", bottom: "100%", insetInlineEnd: 0, transform: "translateX(25%)", margin: 0, paddingInline: 3, fontSize: 10, lineHeight: "13px", whiteSpace: "nowrap" }}>Chờ đối chiếu</Tag>}</span> {row.internalTransfer && <Tag color="blue">Nội bộ</Tag>}</> },
           {
             title: shop === "MANUFACTURING" ? "Tiền hàng trong kỳ" : "Tiền hàng phải thu",
             dataIndex: "totalSales",

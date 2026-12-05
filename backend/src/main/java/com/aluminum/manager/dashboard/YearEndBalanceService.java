@@ -144,6 +144,42 @@ public class YearEndBalanceService {
                 .stream().findFirst().orElse("NOT_OPEN");
     }
 
+    public void requireMonthsClosed(int year, LocalDate from, LocalDate to) {
+        var waiting = jdbc.queryForList("""
+                WITH bounds(shop, first_day, after_last) AS (VALUES (?, ?, ?)),
+                activity(day) AS (
+                    SELECT document_date FROM stock_documents, bounds
+                    WHERE shop_id=shop AND status IN ('DRAFT','CONFIRMED') AND trashed_at IS NULL
+                      AND document_date>=first_day AND document_date<after_last
+                    UNION ALL
+                    SELECT transaction_date FROM financial_transactions, bounds
+                    WHERE shop_id=shop AND status='CONFIRMED'
+                      AND transaction_date>=first_day AND transaction_date<after_last
+                    UNION ALL
+                    SELECT sale_date FROM factory_scrap_sales, bounds
+                    WHERE shop_id=shop AND status='CONFIRMED' AND sale_date>=first_day AND sale_date<after_last
+                    UNION ALL
+                    SELECT a.work_date FROM attendance_records a JOIN employees e ON e.id=a.employee_id CROSS JOIN bounds
+                    WHERE e.shop_id=shop AND a.work_date>=date(first_day) AND a.work_date<date(after_last)
+                ),
+                required(month_start) AS (
+                    SELECT date(day,'start of month') FROM activity
+                    UNION
+                    SELECT month_start FROM shop_month_periods, bounds
+                    WHERE shop_id=shop AND period_year=? AND month_start>=date(first_day,'start of month')
+                      AND month_start<=date(after_last,'-1 day','start of month')
+                )
+                SELECT strftime('%m/%Y', r.month_start) FROM required r
+                WHERE NOT EXISTS (SELECT 1 FROM shop_month_periods m, bounds
+                  WHERE m.shop_id=shop AND m.period_year=? AND m.month_start=r.month_start AND m.closed_at IS NOT NULL)
+                ORDER BY r.month_start
+                """, String.class, shops.currentId(), SqlDialect.bindDateTime(from.atStartOfDay()),
+                SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()), year, year);
+        if (!waiting.isEmpty()) {
+            throw invalid("Cần khóa các tháng trước khi chốt kỳ: " + String.join(", ", waiting));
+        }
+    }
+
     public boolean isMonthClosed(YearMonth month) {
         return "CLOSED".equals(monthStatus(month));
     }

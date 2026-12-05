@@ -170,6 +170,10 @@ public class DashboardService {
 		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
 		DateRange range = range(from, to);
 		if (range.to().isAfter(LocalDate.now(clock))) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không chốt ngày tương lai", null);
+		if (annual || (range.from().equals(range.to().withDayOfYear(1))
+				&& range.to().equals(range.to().withMonth(12).withDayOfMonth(31)))) {
+			yearEndBalances.requireMonthsClosed(annual && year != null ? year : range.to().getYear(), range.from(), range.to());
+		}
 		String cutoff = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 		Integer missing = jdbc.queryForObject("""
 				SELECT COUNT(*) FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id

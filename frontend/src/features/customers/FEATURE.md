@@ -87,3 +87,9 @@ Sổ thu hiển thị tên khách, phương thức, người trả và người 
 Chi tiết khách Xưởng gộp lịch sử giao hàng vào Phiếu bán, lọc theo tháng trong kỳ. Tổng và bản in tính các phiếu bán khách hàng đã xác nhận trong khoảng đang xem.
 
 Khách mua của Xưởng hiển thị cả kỳ. Tiền thu tính theo ngày thực nhận, còn nợ gồm số dư đầu kỳ và phát sinh đến cuối khoảng. Bộ lọc tháng nằm trong bảng Phiếu bán.
+
+Sổ cũ của khách Xưởng lưu ngày chốt trước kỳ và số tiền nợ. Nhập, sửa, xóa và đánh dấu chờ đối chiếu được lưu theo lịch sử. Tổng sau đối chiếu bằng số dư sổ cũ cộng tiền hàng trừ tiền đã thu phát sinh sau ngày chốt đến ngày xem. Khi chờ đối chiếu, tổng hiện Chưa xác định. Không tạo giao dịch tài chính.
+
+Popup Lịch sử đối chiếu hiển thị tối đa 5 dòng mỗi trang, không cuộn bên trong bảng.
+
+Danh sách khách hiển thị nhãn Chờ đối chiếu cỡ nhỏ ở góc trên bên phải tên theo trạng thái sổ cũ đến cuối khoảng đang xem.

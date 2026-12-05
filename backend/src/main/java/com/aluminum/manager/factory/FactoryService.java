@@ -512,6 +512,7 @@ public class FactoryService {
 		if (prior != null && !"CLOSED".equals(prior.status())) {
 			throw invalid("Cần chốt năm trước trước khi chốt năm này");
 		}
+		yearEndBalances.requireMonthsClosed(year, count.periodFrom(), count.periodTo());
 		List<FactoryDtos.RawCountInput> rawInputs = rawCounts(year).stream()
 				.filter(r -> r.quantityKg() != null)
 				.map(r -> new FactoryDtos.RawCountInput(r.categoryId(), r.quantityKg(), r.unitPricePerKg())).toList();

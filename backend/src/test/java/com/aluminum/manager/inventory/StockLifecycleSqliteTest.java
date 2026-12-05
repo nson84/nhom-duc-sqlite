@@ -438,6 +438,10 @@ class StockLifecycleSqliteTest {
 		var dashboard = new DashboardService(jdbc, clock, shops, periods);
 		var end = day.toLocalDate().plusDays(2);
 		transaction(() -> periods.saveDraftPeriod(2025, day.toLocalDate(), end));
+		var failure = assertThrows(BusinessException.class,
+				() -> transaction(() -> dashboard.closeDistribution(day.toLocalDate(), end, true, 2025)));
+		assertTrue(failure.getMessage().contains("02/2025"));
+		transaction(() -> periods.closeMonth(2025, YearMonth.from(day)));
 		var closing = transaction(() -> dashboard.closeDistribution(day.toLocalDate(), end, true, 2025));
 		assertEquals(0, new BigDecimal("2000000").compareTo(closing.profit()));
 		assertTrue(periods.period(2025).closed());

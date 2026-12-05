@@ -1,7 +1,14 @@
 $ErrorActionPreference = "Stop"
+$selectedWebPort = $env:ALUMINUM_API_PORT
+$selectedWebDatabase = $env:ALUMINUM_SQLITE_PATH
 $localEnv = Join-Path $PSScriptRoot "dev-env.local.ps1"
 if (Test-Path $localEnv) {
     . $localEnv
+}
+if ($env:ALUMINUM_WEB_API_TARGET) {
+    $env:ALUMINUM_CORS_ALLOWED_ORIGINS = $env:ALUMINUM_WEB_ORIGIN
+    $env:ALUMINUM_API_PORT = $selectedWebPort
+    $env:ALUMINUM_SQLITE_PATH = $selectedWebDatabase
 }
 if (-not $env:ALUMINUM_IMAGE_DIR) {
     $env:ALUMINUM_IMAGE_DIR = Join-Path (Split-Path -Parent $PSScriptRoot) "image"

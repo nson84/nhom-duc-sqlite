@@ -635,6 +635,7 @@ function EditorModal({
   const customerSuggestSeq = useRef(0);
   const customerSuggestTimer = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const nextSaleLineAllowedAt = useRef(0);
   const dirty = useRef(false);
   const blocker = useBlocker(() => dirty.current || saving);
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
@@ -1017,9 +1018,7 @@ function EditorModal({
       unitId: unit?.id,
       unitPrice: commonAluminum ? list[index]?.unitPrice : suggested,
       suggestedPrice: suggested,
-      quantityDocument: list[index]?.quantityDocument && list[index]?.billingUnit !== "m2"
-        ? list[index].quantityDocument
-        : 1,
+      quantityDocument: list[index]?.billingUnit === "m2" ? 1 : list[index]?.quantityDocument,
     };
     return list;
   }
@@ -1111,10 +1110,27 @@ function EditorModal({
     validateLineField(index, "unitPrice");
   }
 
+  function canAddSaleLine() {
+    const now = performance.now();
+    if (now < nextSaleLineAllowedAt.current) return false;
+    nextSaleLineAllowedAt.current = now + 2000;
+    return true;
+  }
+
+  function revealSaleLine(index: number, scrollBody?: HTMLElement | null) {
+    window.requestAnimationFrame(() => {
+      form.scrollToField(["items", index, "quantityDocument"], { block: "center", focus: true });
+      const input = form.getFieldInstance(["items", index, "quantityDocument"]);
+      input?.nativeElement?.closest(".sale-line-card")?.scrollIntoView({ block: "nearest" });
+      if (scrollBody) scrollBody.scrollTop = scrollBody.scrollHeight;
+    });
+  }
+
   /** Blur số lượng: 1.5 và 1,5 đều chuẩn hóa về giá trị số, ô hiện 1,5. */
   function onQuantityBlur(index: number) {
     const list = [...(form.getFieldValue("items") as EditorValues["items"])];
     const raw = list[index]?.quantityDocument;
+    if (kind === "SALE" && (raw == null || !Number.isFinite(Number(raw)))) return;
     const normalized =
       typeof raw === "number" ? raw : parseQtyInput(raw == null ? "" : String(raw));
     list[index] = { ...list[index], quantityDocument: normalized };
@@ -1745,7 +1761,7 @@ function EditorModal({
                             formatter={(value, info) => info.userTyping
                               ? info.input
                               : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
-                            parser={parsePurchaseWeightInput}
+                            parser={value => kind === "SALE" && !value?.trim() ? NaN : parsePurchaseWeightInput(value)}
                             style={{ width: "100%" }}
                             onBlur={() => onQuantityBlur(field.name)}
                           />
@@ -1811,13 +1827,12 @@ function EditorModal({
                           icon={<CopyOutlined />}
                           aria-label="Sao chép dòng"
                           title="Sao chép dòng"
-                          onClick={() => {
+                          onClick={event => {
+                            if (!canAddSaleLine()) return;
                             const source = form.getFieldValue(["items", field.name]);
                             const nextIndex = field.name + 1;
                             add({ ...source, quantityDocument: undefined }, nextIndex);
-                            window.requestAnimationFrame(() => {
-                              form.scrollToField(["items", nextIndex, "quantityDocument"], { block: "nearest", focus: true });
-                            });
+                            revealSaleLine(nextIndex, nextIndex === fields.length ? event.currentTarget.closest<HTMLElement>(".ant-modal-body") : null);
                           }}
                         />}
 
@@ -1843,14 +1858,16 @@ function EditorModal({
               <AppActionButton
                 tone="create"
                 icon={<PlusOutlined />}
-                onClick={() =>
+                onClick={event => {
+                  if (kind === "SALE" && !canAddSaleLine()) return;
                   add({
                     quantityDocument: 1,
                     billingUnit: "kg" as const,
                     weightInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                     priceInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
-                  })
-                }
+                  });
+                  if (kind === "SALE") revealSaleLine(fields.length, event.currentTarget.closest<HTMLElement>(".ant-modal-body"));
+                }}
               >
                 Thêm dòng
               </AppActionButton>

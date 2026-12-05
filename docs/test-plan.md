@@ -317,3 +317,5 @@ Tại tháng giao hai kỳ, đối chiếu danh sách nhập/bán và hao hụt 
 Bài kiểm thử bộ cài Windows xác nhận backend desktop tự khởi động và tắt theo ứng dụng trên cổng loopback 18080. Test frontend xác nhận bản web mặc định gọi cổng 8080.
 
 Công nợ nhà cung cấp: xác nhận phiếu có cước, lưu hồ sơ từ phiếu, trả tiền hàng hai lần và đối chiếu số còn nợ. Kiểm tra gợi ý tên đã lưu, gắn phiếu cũ và phạm vi từng cửa hàng.
+
+Sổ cũ: kiểm tra thêm, sửa, xóa số dư, ngày hiệu lực, gửi lặp và giữ nguyên tổng tiền hàng và phiếu thu.

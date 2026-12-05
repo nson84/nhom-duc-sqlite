@@ -43,15 +43,22 @@ public class CustomerService {
 		this.shops = shops;
 	}
 
+	private static final String PAPER_PENDING_SQL = """
+			COALESCE((SELECT action FROM customer_paper_ledger
+			  WHERE customer_id=c.id AND action IN ('PENDING','OPEN','EDIT','DELETE')
+			    AND (? IS NULL OR effective_date<=?) ORDER BY id DESC LIMIT 1)='PENDING',0)
+			""";
 	@Transactional(readOnly = true)
 	public List<CustomerDto> list(String q, Boolean activeOnly, LocalDate from, LocalDate to) {
 		StringBuilder sql = new StringBuilder("""
-				SELECT c.id, c.name, c.phone, c.note, c.is_active, s.code AS shop_code, s.name AS shop_name
+				SELECT c.id, c.name, c.phone, c.note, c.is_active, s.code AS shop_code, s.name AS shop_name, %s AS paper_pending
 				FROM customers c
 				JOIN shops s ON s.id = c.shop_id
 				WHERE 1 = 1
-				""");
+				""".formatted(PAPER_PENDING_SQL));
 		List<Object> args = new ArrayList<>();
+		args.add(SqlDialect.bindDate(to));
+		args.add(SqlDialect.bindDate(to));
 		appendShopFilter(sql, args, "c");
 		if (activeOnly == null || activeOnly) {
 			sql.append(" AND c.is_active = 1");
@@ -98,7 +105,7 @@ public class CustomerService {
 					rs.getString("shop_name"),
 					account.totalSales(),
 					account.outstanding(),
-					account.openCount(), account.receivedAmount(), account.deliveredKg(), account.internalCount() > 0);
+					account.openCount(), account.receivedAmount(), account.deliveredKg(), account.internalCount() > 0, rs.getBoolean("paper_pending"));
 		}, args.toArray());
 	}
 
@@ -345,7 +352,7 @@ public class CustomerService {
 		return new CustomerDto(
 				row.id(), row.name(), row.phone(), row.note(), row.active(),
 				row.shopCode(), row.shopName(),
-				debt.totalSales(), debt.outstanding(), debt.openCount(), debt.receivedAmount(), debt.deliveredKg(), debt.internalCount() > 0);
+				debt.totalSales(), debt.outstanding(), debt.openCount(), debt.receivedAmount(), debt.deliveredKg(), debt.internalCount() > 0, jdbc.queryForObject("SELECT "+PAPER_PENDING_SQL+" FROM customers c WHERE c.id=?", Boolean.class,null,null,row.id()));
 	}
 
 	/**
@@ -388,9 +395,71 @@ public class CustomerService {
 		args.add(shops.currentId());
 	}
 
+	public record PaperEntry(long id, LocalDate date, String action, long amount, String paperDate, Long receiptId, String note) {}
+	public record PaperInput(String action, LocalDate date, Long amount, LocalDate paperDate, Long receiptId, String note, Long lastId) {}
+
+	public List<PaperEntry> paperEntries(long id, LocalDate to) {
+		requireCustomer(id, true);
+		return jdbc.query("""
+				SELECT * FROM customer_paper_ledger WHERE customer_id=? AND effective_date<=? ORDER BY id
+				""", (rs,n) -> new PaperEntry(rs.getLong("id"), LocalDate.parse(rs.getString("effective_date")),
+				rs.getString("action"),rs.getLong("amount"),rs.getString("paper_date"),
+				SqlDialect.readNullableLong(rs,"receipt_id"),rs.getString("note")),id,to.toString());
+	}
+
+	private void checkPaper(boolean valid, String message) {
+		if (!valid) throw new BusinessException(ErrorCode.VALIDATION_ERROR,message,null);
+	}
+
+	@Transactional
+	public void recordPaper(long id, PaperInput input) {
+		var customer = requireCustomer(id,false);
+		checkPaper("MANUFACTURING".equals(customer.shopCode()),"Chỉ áp dụng cho khách Xưởng");
+		var date = LocalDate.now();
+		checkPaper(input.date()!=null && !input.date().isAfter(date),"Ngày đối chiếu không hợp lệ");
+		var day = date.toString();
+		checkPaper(jdbc.queryForObject("""
+				SELECT EXISTS(SELECT 1 FROM factory_year_counts WHERE status='CLOSED'
+				  AND (? BETWEEN period_from AND period_to OR ? BETWEEN period_from AND period_to))
+				""",Integer.class,day,input.date().toString())==0,"Kỳ quyết toán đã chốt");
+		var history = paperEntries(id,LocalDate.of(9999,12,31));
+		var last = history.isEmpty() ? null : history.get(history.size()-1);
+		checkPaper(input.lastId()!=null && input.lastId()==(last==null ? 0L : last.id()),"Sổ đã thay đổi. Mở lại để đối chiếu");
+		checkPaper(last==null || !date.isBefore(last.date()),"Ngày đối chiếu phải sau hoặc bằng lần gần nhất");
+		long amount = input.amount()==null ? 0 : input.amount();
+		var previous = history.stream().filter(e -> !e.action().equals("APPLY") && !e.action().equals("RELEASE"))
+				.reduce((first,second) -> second).orElse(null);
+		boolean hasBalance = previous != null && (previous.action().equals("OPEN") || previous.action().equals("EDIT"));
+		boolean empty = previous == null || previous.action().equals("DELETE");
+		checkPaper(input.action()!=null && input.receiptId()==null,"Thao tác không hợp lệ");
+		switch(input.action()) {
+			case "PENDING" -> checkPaper(empty,"Đã có sổ nợ ngoài kỳ");
+			case "OPEN","EDIT" -> {
+				checkPaper(hasBalance == input.action().equals("EDIT"),"Số dư đã thay đổi");
+				String start=jdbc.queryForObject("SELECT MAX(period_from) FROM year_period_starts WHERE shop_id=? AND period_from<=?",String.class,customer.shopId(),day);
+				LocalDate boundary=start==null ? date : LocalDate.parse(start);
+				checkPaper(input.paperDate()!=null && input.paperDate().isBefore(boundary),"Ngày chốt nợ cũ phải trước ngày bắt đầu kỳ");
+				checkPaper(input.amount()!=null && amount>=0 && amount<=9007199254740991L,"Số tiền nợ cũ không hợp lệ");
+			}
+			case "DELETE" -> checkPaper(!empty,"Không có nợ sổ cũ để xóa");
+			default -> throw new BusinessException(ErrorCode.VALIDATION_ERROR,"Thao tác không hợp lệ",null);
+		}
+		jdbc.update("INSERT INTO customer_paper_ledger(customer_id,effective_date,action,amount,paper_date,receipt_id,note) VALUES(?,?,?,?,?,?,?)",
+				id,day,input.action(),amount,SqlDialect.bindDate(input.paperDate()),input.receiptId(),blank(input.note()));
+		audit.record(CurrentAdmin.get().id(),"CUSTOMER_PAPER_"+input.action(),"customers",String.valueOf(id),day);
+	}
 	private DebtTotals workshopPeriodTotals(long customerId, LocalDate from, LocalDate to) {
+		var opening = jdbc.query("""
+				SELECT amount,paper_date,action FROM customer_paper_ledger
+				WHERE customer_id=? AND action IN ('OPEN','EDIT','DELETE') AND (? IS NULL OR effective_date<=?)
+				ORDER BY id DESC LIMIT 1
+				""",(rs,n)->new PaperEntry(0,null,rs.getString("action"),rs.getLong("amount"),rs.getString("paper_date"),null,null),
+				customerId,SqlDialect.bindDate(to),SqlDialect.bindDate(to)).stream().filter(e->!e.action().equals("DELETE")).findFirst();
+		BigDecimal openingPaperDebt = BigDecimal.valueOf(opening.map(PaperEntry::amount).orElse(0L));
+		LocalDate afterPaper = opening.map(e->LocalDate.parse(e.paperDate()).plusDays(1)).orElse(null);
+		var cashStart = afterPaper==null ? null : SqlDialect.bindDateTime(afterPaper.atStartOfDay());
 		DebtTotals period = debtTotals(customerId, from, to);
-		BigDecimal salesThroughEnd = from == null ? period.totalSales() : debtTotals(customerId, null, to).totalSales();
+		BigDecimal salesThroughEnd = java.util.Objects.equals(from,afterPaper) ? period.totalSales() : debtTotals(customerId,afterPaper,to).totalSales();
 		var start = from == null ? null : SqlDialect.bindDateTime(from.atStartOfDay());
 		var end = to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
 		return jdbc.queryForObject("""
@@ -403,13 +472,13 @@ public class CustomerService {
 				    AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
 				    AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
 				)
-				SELECT decimal_sum(amount) AS paid_through_end,
+				SELECT decimal_sum(CASE WHEN ? IS NULL OR received_on>=? THEN amount ELSE '0' END) AS paid_through_end,
 				       decimal_sum(CASE WHEN ? IS NULL OR received_on>=? THEN amount ELSE '0' END) AS paid_in_period
 				FROM receipts WHERE ? IS NULL OR received_on<?
 				""", (rs, i) -> new DebtTotals(period.totalSales(),
-				salesThroughEnd.subtract(scale(rs.getBigDecimal("paid_through_end"))), period.openCount(),
+				salesThroughEnd.add(openingPaperDebt).subtract(scale(rs.getBigDecimal("paid_through_end"))), period.openCount(),
 				scale(rs.getBigDecimal("paid_in_period")), period.deliveredKg(), period.internalCount()),
-				customerId, customerId, start, start, end, end);
+				customerId, customerId, cashStart, cashStart, start, start, end, end);
 	}
 
 	private DebtTotals debtTotals(long customerId) {
@@ -488,23 +557,23 @@ public class CustomerService {
 		return value == null || value.isBlank() ? null : value.trim();
 	}
 
-	public record ReceiptRow(String code, String date, BigDecimal amount, String description, String status, String method, String payer, String receiver) {}
+	public record ReceiptRow(String code, String date, BigDecimal amount, String description, String status, String method, String payer, String receiver, Long transactionId) {}
 
 	@Transactional(readOnly = true)
 	public List<ReceiptRow> receipts(long id) {
 		var customer = requireCustomer(id, true);
 		return jdbc.query("""
-				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer, receipt_receiver FROM financial_transactions
+				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer, receipt_receiver, id AS transaction_id FROM financial_transactions
 				WHERE shop_id=? AND reference_type='CUSTOMER_RECEIPT' AND reference_id=?
 				UNION ALL
-                SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END, 'CONFIRMED', p.payment_method, NULL, p.collected_by_name
+                SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END, 'CONFIRMED', p.payment_method, NULL, p.collected_by_name, NULL
                 FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
                 WHERE d.customer_id=? AND d.shop_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
                   AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
                 ORDER BY 2 DESC, 1 DESC
 				""", (rs, i) -> new ReceiptRow(rs.getString(1), rs.getString(2), rs.getBigDecimal(3),
-				rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8)), customer.shopId(), id, id, customer.shopId());
+				rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), SqlDialect.readNullableLong(rs, "transaction_id")), customer.shopId(), id, id, customer.shopId());
 	}
 
 	public record ReceiptInput(java.util.UUID requestId, LocalDate date, BigDecimal amount, String method, String note, String payer, String receiver) {}

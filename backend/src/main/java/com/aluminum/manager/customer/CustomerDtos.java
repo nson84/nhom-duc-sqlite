@@ -34,7 +34,8 @@ public final class CustomerDtos {
 			int openInvoiceCount,
 			BigDecimal receivedAmount,
 			BigDecimal deliveredKg,
-			boolean internalTransfer
+			boolean internalTransfer,
+			boolean paperPending
 	) {
 	}
 

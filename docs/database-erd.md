@@ -74,3 +74,7 @@ V55 thêm suppliers theo shop với khóa duy nhất trên tên chuẩn hóa và
 V56 thêm financial_transactions.paper_source mặc định 0. Phiếu tổng tháng cũ vẫn được nhận diện bằng monthly_summary.
 
 SQLite V57 thêm `factory_raw_counts.unit_price_per_kg` cho giá tồn nhập tay của Xưởng. Đơn giá chốt tháng được lưu trong JSON bản chốt.
+
+V59 thêm customer_paper_ledger lưu sự kiện theo khách, ngày hiệu lực và phiếu thu nguồn. Mỗi khách có tối đa một số dư sổ giấy ban đầu.
+
+V60 giữ lại sự kiện cũ, thêm phiên bản EDIT và DELETE. Số dư có hiệu lực là phiên bản cuối tại ngày xem.

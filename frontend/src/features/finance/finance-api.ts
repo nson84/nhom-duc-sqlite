@@ -183,8 +183,8 @@ export async function createFinanceTransaction(input: {
   return response.data.data;
 }
 
-export async function voidFinanceTransaction(id: number, reason: string): Promise<FinanceTransaction> {
-  return (await api.post<Envelope<FinanceTransaction>>(`/api/v1/finance/transactions/${id}/void`, { reason })).data.data;
+export async function voidFinanceTransaction(id: number, reason: string, workingMonth?: string): Promise<FinanceTransaction> {
+  return (await api.post<Envelope<FinanceTransaction>>(`/api/v1/finance/transactions/${id}/void`, { reason }, workingMonth ? { params: { workingMonth } } : undefined)).data.data;
 }
 
 export async function getProfitReport(from: string, to: string, scope?: "all"): Promise<ProfitReport> {
