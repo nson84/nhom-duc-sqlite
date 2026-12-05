@@ -67,7 +67,30 @@ public class CustomerController {
 		customers.recordPaper(id,input);
 		return ApiResponse.ok(true,"Đã ghi đối chiếu");
 	}
-	@GetMapping("/customers/{id}/receipts")
+	@GetMapping("/customers/{id}/offsets")
+    public ApiResponse<List<CustomerService.OffsetRow>> offsets(@PathVariable long id) {
+        return ApiResponse.ok(customers.offsets(id),null);
+    }
+
+    @PostMapping("/customers/{id}/offsets")
+    public ApiResponse<Boolean> offset(@PathVariable long id,@RequestBody CustomerService.OffsetInput input) {
+        customers.offset(id,input);
+        return ApiResponse.ok(true,"Đã bù trừ công nợ");
+    }
+
+    @PostMapping("/customers/{id}/offsets/{code}/void")
+    public ApiResponse<Boolean> voidOffset(@PathVariable long id,@PathVariable String code,@RequestBody Map<String,String> input) {
+        customers.voidOffset(id,code,input.get("reason"));
+        return ApiResponse.ok(true,"Đã hủy bù trừ");
+    }
+
+    @GetMapping("/customers/{id}/settlement-balance")
+    public ApiResponse<java.math.BigDecimal> settlementBalance(@PathVariable long id,@RequestParam LocalDate from,
+            @RequestParam LocalDate to,@RequestParam(required=false) String excludeCode) {
+        return ApiResponse.ok(customers.settlementBalance(id,from,to,excludeCode),null);
+    }
+
+    @GetMapping("/customers/{id}/receipts")
 	public ApiResponse<List<CustomerService.ReceiptRow>> receipts(@PathVariable long id) {
 		return ApiResponse.ok(customers.receipts(id), null);
 	}

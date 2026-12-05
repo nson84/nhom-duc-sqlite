@@ -1,3 +1,4 @@
+import { DebtOffsets } from "./DebtOffsets";
 import {PaperLedger, type PaperEntry} from "./PaperLedger";
 import { voidFinanceTransaction } from "../finance/finance-api";
 import { api } from "../../services/api-client";
@@ -19,6 +20,7 @@ import {
   Tag,
   Typography,
   message,
+  notification,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -104,15 +106,16 @@ export function CustomerDetailPage() {
   const [summary, setSummary] = useState<CustomerSummary | null>(null);
   const [paper,setPaper]=useState<PaperEntry[]>([]);
   const [account, setAccount] = useState<CustomerSummary>();
-  const [receipts, setReceipts] = useState<{code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string; transactionId?:number | null}[]>([]);
+  const [receipts, setReceipts] = useState<{code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string; discount?:number; settlementFrom?:string; settlementTo?:string; transactionId?:number | null}[]>([]);
   const [detailReceipt, setDetailReceipt] = useState<(typeof receipts)[number]>();
   const [editingCode, setEditingCode] = useState<string>();
   const [receiptKey, setReceiptKey] = useState<string>();
   const [savingReceipt, setSavingReceipt] = useState(false);
-  const [receiptForm] = Form.useForm<{date: Dayjs; amount: number; method: string; payer: string; receiver: string; note?: string}>();
+  const [receiptForm] = Form.useForm<{date: Dayjs; amount: number; method: string; payer: string; receiver: string; note?: string; reduce?:boolean; discount?:number; settlementFrom?:Dayjs; settlementTo?:Dayjs}>();
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [invoiceMonth, setInvoiceMonth] = useState("");
   const [showWholePeriod, setShowWholePeriod] = useState(true);
+  const [offsetsInPeriod,setOffsetsInPeriod] = useState(0);
   const [accountEnd, setAccountEnd] = useState<string>();
   const [selectedRange, setSelectedRange] = useState<[string, string] | null>(null);
   const [periodReady, setPeriodReady] = useState(false);
@@ -205,6 +208,25 @@ export function CustomerDetailPage() {
     void load();
   }, [load]);
 
+  const reduce = Form.useWatch("reduce", receiptForm);
+  const firstDay = Form.useWatch("settlementFrom", receiptForm);
+  const rangeStart = firstDay?.format("YYYY-MM-DD");
+  const rangeEnd = Form.useWatch("settlementTo", receiptForm)?.format("YYYY-MM-DD");
+  const cashInput = Form.useWatch("amount",receiptForm) ?? 0;
+  const discountInput = Form.useWatch("discount",receiptForm) ?? 0;
+  const [batchBalance,setBatchBalance] = useState<number>();
+  useEffect(() => {
+    let active = true;
+    setBatchBalance(undefined);
+    if (receiptKey && reduce && rangeStart && rangeEnd && rangeStart <= rangeEnd) {
+      api.get(`/api/v1/customers/${customerId}/settlement-balance`,{params:{from:rangeStart,to:rangeEnd,excludeCode:editingCode,scope}})
+        .then(res=>{if(active)setBatchBalance(Number(res.data.data))})
+        .catch(error=>{if(active)message.error(toApiError(error).message)});
+    }
+    return ()=>{active=false};
+  },[receiptKey,reduce,rangeStart,rangeEnd,customerId,editingCode,scope]);
+  const discountsInPeriod = receipts.filter(r=>r.status==="CONFIRMED" && selectedRange && r.date.slice(0,10)>=selectedRange[0] &&
+    r.date.slice(0,10)<=(accountEnd ?? selectedRange[1])).reduce((sum,r)=>sum+Number(r.discount || 0),0);
   if (periodReady && !selectedRange) return <Alert type="info" showIcon message="Chọn kỳ có ngày bắt đầu ở Tổng quan để xem hóa đơn." />;
   if (!summary || !periodReady) {
     return <Card loading={loading} title="Khách mua" />;
@@ -290,16 +312,18 @@ export function CustomerDetailPage() {
           <Descriptions.Item label="Số phiếu bán">{summary.saleCount}</Descriptions.Item>
         </Descriptions>
       </Card>
-      {selectedRange && account?.id === customerId && <><PaperLedger key={customerId} id={customerId} entries={paper} periodNet={account.totalSales-account.receivedAmount} balance={account.outstandingDebt} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} writable={canWrite && shop==="MANUFACTURING" && summary.shopCode===shop} reload={load}/><Card title="Tổng công nợ cả kỳ">
-        <Descriptions size="small" bordered column={{xs:1, md:3}}>
+      {selectedRange && account?.id === customerId && <><PaperLedger key={customerId} id={customerId} entries={paper} periodNet={account.totalSales-account.receivedAmount-discountsInPeriod-offsetsInPeriod} balance={account.outstandingDebt} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} writable={canWrite && shop==="MANUFACTURING" && summary.shopCode===shop} reload={load}/><Card title="Tổng công nợ cả kỳ">
+        <Descriptions size="small" bordered column={{xs:1, sm:2}} styles={{label:{width:"25%"},content:{width:"25%"}}}>
           <Descriptions.Item label="Tiền hàng trong kỳ">{formatMoney(account.totalSales)}</Descriptions.Item>
           <Descriptions.Item label="Đã thu trong kỳ">{formatMoney(account.receivedAmount)}</Descriptions.Item>
-          <Descriptions.Item label={account.totalSales < account.receivedAmount ? "Dư trong kỳ" : "Nợ trong kỳ"}>
-            {formatMoney(Math.abs(account.totalSales-account.receivedAmount))}
+          <Descriptions.Item label="Đã giảm nợ">{formatMoney(discountsInPeriod)}</Descriptions.Item>
+          {offsetsInPeriod>0 && <Descriptions.Item label="Đã bù trừ" span="filled">{formatMoney(offsetsInPeriod)}</Descriptions.Item>}
+          <Descriptions.Item label={account.totalSales < account.receivedAmount + discountsInPeriod + offsetsInPeriod ? "Dư trong kỳ" : "Nợ trong kỳ"}>
+            {formatMoney(Math.abs(account.totalSales-account.receivedAmount-discountsInPeriod-offsetsInPeriod))}
           </Descriptions.Item>
         </Descriptions>
       </Card>
-      <Card title="Lịch sử thu tiền" extra={canWrite && shop === "MANUFACTURING" && summary.shopCode === shop &&
+      {summary.shopCode === "MANUFACTURING" && <DebtOffsets key={customerId} id={customerId} name={summary.name} writable={canWrite && shop===summary.shopCode} reload={load} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} onTotal={setOffsetsInPeriod}/>}<Card title="Lịch sử thu tiền" extra={canWrite && shop === "MANUFACTURING" && summary.shopCode === shop &&
             <AppActionButton tone="pay" icon={<DollarOutlined />} onClick={() => {
               setEditingCode(undefined);
               receiptForm.resetFields();
@@ -313,7 +337,8 @@ export function CustomerDetailPage() {
             {title:"Phương thức", render:(_,r)=>receiptMethodLabel(r)},
             {title:"Người trả", dataIndex:"payer", render:(name:string)=>name || "—"},
             {title:"Người nhận", dataIndex:"receiver", render:(name:string)=>name || "—"},
-            {title:"Số tiền", dataIndex:"amount", render:formatMoney},
+            {title:"Thực thu", dataIndex:"amount", render:formatMoney},
+            {title:"Giảm nợ", dataIndex:"discount", render:(_, row)=>formatMoney(row.discount ?? 0)},
             {title:"Trạng thái", dataIndex:"status", render:(s:string)=>s==="VOID"?"Đã hủy":"Đã thu"}
           ]}/>
       </Card></>}
@@ -325,6 +350,7 @@ export function CustomerDetailPage() {
             setEditingCode(r.code);
             setReceiptKey(crypto.randomUUID());
             receiptForm.setFieldsValue({date:dayjs(r.date),amount:r.amount,method:receiptMethodLabel(r)==="Chuyển khoản"?"TRANSFER":"CASH",
+              reduce:!!r.discount,discount:r.discount,settlementFrom:r.settlementFrom ? dayjs(r.settlementFrom) : undefined,settlementTo:r.settlementTo ? dayjs(r.settlementTo) : undefined,
               payer:r.payer || summary.name,receiver:r.receiver || "",note:r.description.split(" · ").slice(2).join(" · ")});
             setDetailReceipt(undefined);
           }}>Sửa phiếu thu</AppActionButton>}
@@ -335,7 +361,7 @@ export function CustomerDetailPage() {
               if (transactionId == null) return;
               Modal.confirm({
                 title: "Hủy phiếu thu?",
-                content: `Khoản ${formatMoney(receipt.amount)} ngày ${dayjs(receipt.date).format("DD/MM/YYYY")} của ${summary.name} sẽ bị loại khỏi tiền đã thu. Công nợ sẽ được tính lại và phiếu vẫn hiện trong lịch sử với trạng thái Đã hủy.`,
+                content: `Khoản ${formatMoney(receipt.amount)} ngày ${dayjs(receipt.date).format("DD/MM/YYYY")} của ${summary.name} sẽ bị loại khỏi tiền đã thu. Khoản giảm nợ ${formatMoney(receipt.discount || 0)} cũng sẽ bị hủy. Công nợ sẽ được tính lại và phiếu vẫn hiện trong lịch sử với trạng thái Đã hủy.`,
                 okText: "Hủy phiếu thu",
                 cancelText: "Quay lại",
                 okButtonProps: { danger: true },
@@ -358,6 +384,7 @@ export function CustomerDetailPage() {
           <Descriptions.Item label="Khách hàng">{summary.name}</Descriptions.Item>
           <Descriptions.Item label="Ngày thực nhận">{dayjs(detailReceipt.date).format("DD/MM/YYYY")}</Descriptions.Item>
           <Descriptions.Item label="Số tiền">{formatMoney(detailReceipt.amount)}</Descriptions.Item>
+          {!!detailReceipt.discount && <><Descriptions.Item label="Giảm nợ">{formatMoney(detailReceipt.discount)}</Descriptions.Item><Descriptions.Item label="Đợt đối chiếu">{dayjs(detailReceipt.settlementFrom).format("DD/MM/YYYY")} – {dayjs(detailReceipt.settlementTo).format("DD/MM/YYYY")}</Descriptions.Item></>}
           <Descriptions.Item label="Phương thức">{receiptMethodLabel(detailReceipt)}</Descriptions.Item>
           <Descriptions.Item label="Người trả">{detailReceipt.payer || "—"}</Descriptions.Item>
           <Descriptions.Item label="Người nhận">{detailReceipt.receiver || "—"}</Descriptions.Item>
@@ -368,9 +395,26 @@ export function CustomerDetailPage() {
       <Modal open={!!receiptKey} title={`${editingCode ? "Sửa phiếu thu" : "Ghi nhận khách trả tiền"} · ${summary.name}`}
         onCancel={() => { if (!savingReceipt) setReceiptKey(undefined); }} onOk={() => receiptForm.submit()}
         confirmLoading={savingReceipt} okText={editingCode ? "Lưu thay đổi" : "Ghi nhận"} cancelText="Đóng">
-        <Form form={receiptForm} layout="vertical" initialValues={{method: "CASH"}}
+        <Form name="customer-receipt" form={receiptForm} layout="vertical" initialValues={{method: "CASH"}}
+          onFinishFailed={({errorFields}) => {
+            const firstError = errorFields[0];
+            if (!firstError) return;
+            notification.warning({title:"Kiểm tra thông tin phiếu thu", description:firstError.errors[0]});
+            receiptForm.scrollToField(firstError.name, {block:"center", focus:true});
+          }}
           onFinish={async values => {
             if (!receiptKey || savingReceipt) return;
+            if (values.reduce && (batchBalance === undefined || values.amount + (values.discount ?? 0) > batchBalance)) {
+              const field = batchBalance === undefined ? "settlementFrom" : "discount";
+              notification.warning({
+                title:"Kiểm tra thông tin phiếu thu",
+                description:batchBalance === undefined
+                  ? "Chưa xác định được số nợ của đợt. Kiểm tra lại ngày đối chiếu."
+                  : "Tiền giảm vượt phần nợ còn lại của đợt sau khi trừ tiền khách trả.",
+              });
+              receiptForm.scrollToField(field, {block:"center", focus:true});
+              return;
+            }
             const sameReceipt = receipts.find(r => r.code !== editingCode && r.status === "CONFIRMED" && r.amount == values.amount &&
               dayjs(r.date).format("YYYY-MM-DD") === values.date.format("YYYY-MM-DD") &&
               receiptMethodLabel(r) === paymentMethodLabel(values.method));
@@ -383,7 +427,8 @@ export function CustomerDetailPage() {
             try {
               const payload = {
                 requestId: receiptKey, date: values.date.format("YYYY-MM-DD"), amount: values.amount,
-                method: values.method, payer: values.payer.trim(), receiver: values.receiver.trim(), note: values.note?.trim()
+                discount: values.reduce ? values.discount : 0, settlementFrom: values.reduce ? rangeStart : null,
+                settlementTo: values.reduce ? rangeEnd : null, method: values.method, payer: values.payer.trim(), receiver: values.receiver.trim(), note: values.note?.trim()
               };
               const url = `/api/v1/customers/${customerId}/receipts`;
               if (editingCode) await api.put(`${url}/${encodeURIComponent(editingCode)}`, payload);
@@ -406,6 +451,29 @@ export function CustomerDetailPage() {
           <Form.Item name="amount" label="Số tiền khách trả" rules={[{required: true}, ...vndPaymentAmountRules]}>
             <InputNumber {...vndInputNumberProps} min={500} style={{width:"100%"}} />
           </Form.Item>
+          {editingCode && <Typography.Paragraph type="secondary">
+            Phiếu đang lưu · Thực thu {formatMoney(receipts.find(r=>r.code===editingCode)?.amount ?? 0)} · Giảm nợ {formatMoney(receipts.find(r=>r.code===editingCode)?.discount ?? 0)}
+          </Typography.Paragraph>}
+          <Form.Item name="reduce" valuePropName="checked"><Checkbox>Có giảm nợ khi chốt sổ</Checkbox></Form.Item>
+          {reduce && <>
+            <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+              <Form.Item name="settlementFrom" label="Ngày bắt đầu đối chiếu" rules={[{required:true,message:"Nhập ngày bắt đầu"}]}>
+                <DatePicker format="DD/MM/YYYY" placeholder="DD/MM/YYYY" disabledDate={d=>d.isAfter(receiptForm.getFieldValue("date") || dayjs(),"day")}/>
+              </Form.Item>
+              <Form.Item name="settlementTo" label="Ngày kết thúc đối chiếu" dependencies={["settlementFrom","date"]} rules={[{required:true,message:"Nhập ngày kết thúc"},
+                ({getFieldValue})=>({validator(_,value){
+                  if(value && value.isBefore(getFieldValue("settlementFrom"),"day") && getFieldValue("settlementFrom")) return Promise.reject(new Error("Ngày kết thúc phải từ ngày bắt đầu trở đi"));
+                  if(value && value.isAfter(getFieldValue("date") || dayjs(),"day")) return Promise.reject(new Error("Ngày kết thúc phải trước hoặc bằng ngày thực nhận"));
+                  return Promise.resolve();
+                }})]}>
+                <DatePicker format="DD/MM/YYYY" placeholder="DD/MM/YYYY" defaultPickerValue={firstDay} disabledDate={d=>(!!firstDay && d.isBefore(firstDay,"day")) || d.isAfter(receiptForm.getFieldValue("date") || dayjs(),"day")}/>
+              </Form.Item>
+            </div>
+            <Form.Item name="discount" label="Số tiền giảm nợ" rules={[{required:true,type:"number",min:1,message:"Nhập số tiền giảm lớn hơn 0"}]}>
+              <InputNumber {...vndInputNumberProps} precision={0} min={1} style={{width:"100%"}}/>
+            </Form.Item>
+            {batchBalance!==undefined && <p>Nợ của đợt trước lần thu này <b>{formatMoney(batchBalance)}</b> · Sau khi ghi nhận <b>{formatMoney(batchBalance-cashInput-discountInput)}</b>{cashInput+discountInput>batchBalance && " · Tiền giảm vượt phần nợ còn lại của đợt."}</p>}
+          </>}
           <Form.Item name="payer" label="Người trả" rules={[{required:true, whitespace:true, message:"Nhập tên người trả"}]}><Input maxLength={150}/></Form.Item>
           <Form.Item name="receiver" label="Người nhận" rules={[{ required: true, message: "Chọn người nhận" }]}>
             <Select placeholder="Chọn Hải hoặc Thuấn" options={[{ value: "Hải" }, { value: "Thuấn" }]} />

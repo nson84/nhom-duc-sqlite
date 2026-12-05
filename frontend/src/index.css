@@ -962,10 +962,6 @@ body,
   background: var(--color-table-hover) !important;
 }
 
-.ant-modal .ant-modal-footer {
-  border-top: 1px solid var(--color-border);
-}
-
 /* Nút X đóng modal chi tiết phiếu — đỏ */
 .doc-detail-modal .ant-modal-close {
   color: var(--color-danger) !important;

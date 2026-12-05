@@ -20,7 +20,7 @@ import {
 } from "antd";
 import { Link } from "react-router-dom";
 import dayjs, { type Dayjs } from "dayjs";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppActionButton } from "../../components/AppButtons";
 import { PagedTable } from "../../components/PagedTable";
 import { LiveSearch } from "../../components/LiveSearch";
@@ -72,10 +72,24 @@ export function FinancePage() {
   const shop = useShop();
   const workingYear = useWorkingYear(shop);
   const [scope, setScope] = useState<"shop" | "all">("shop");
-  const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs().startOf("month"), dayjs()]);
+  const [monthFilter, setMonthFilter] = useState<string>();
   const year = workingYear.year;
   const periodInfo = useWorkingPeriodInfo(year);
-  const [period, setPeriod] = useState<YearPeriod | null>(null);
+  const [yearPeriod, setYearPeriod] = useState<YearPeriod | null>(null);
+  const period = yearPeriod && visiblePeriod(yearPeriod, workingYear.month);
+  const viewPeriod = useMemo(() => {
+    if (!yearPeriod) return null;
+    return { ...yearPeriod, periodTo: yearPeriod.closed ? yearPeriod.periodTo : yearPeriod.plannedEnd ?? yearPeriod.periodTo };
+  }, [yearPeriod]);
+  const view = viewPeriod && visiblePeriod(viewPeriod, monthFilter ?? workingYear.month);
+  const from = view?.started ? view.periodFrom : undefined;
+  const to = view?.started ? view.periodTo : undefined;
+  const monthOptions = [{ value: "", label: "Cả kỳ" }];
+  if (viewPeriod?.started) {
+    for (let month = dayjs(viewPeriod.periodFrom).startOf("month"); !month.isAfter(dayjs(viewPeriod.periodTo), "month"); month = month.add(1, "month")) {
+      monthOptions.push({ value: month.format("YYYY-MM"), label: month.format("MM/YYYY") });
+    }
+  }
   const [monthStatus, setMonthStatus] = useState<MonthStatus>("NOT_OPEN");
   useEffect(() => {
     if (!workingYear.month) { setMonthStatus("NOT_OPEN"); return; }
@@ -94,6 +108,7 @@ export function FinancePage() {
   const [viewing, setViewing] = useState<FinanceTransaction | null>(null);
   const [voiding, setVoiding] = useState<FinanceTransaction | null>(null);
   const [editing, setEditing] = useState<FinanceTransaction | null>(null);
+  const loadSequence = useRef(0);
 
   useEffect(() => {
     if (shop === "DISTRIBUTION" && scope !== "all" && categoryFilter === "PAYROLL") setCategoryFilter(undefined);
@@ -101,28 +116,27 @@ export function FinancePage() {
 
   useEffect(() => {
     let active = true;
-    setPeriod(null);
+    setYearPeriod(null);
+    setMonthFilter(undefined);
     setSummary(null);
     setTransactions([]);
     getYearPeriod(year).then((value) => {
       if (!active) return;
-      const shown = visiblePeriod(value, workingYear.month);
-      setPeriod(shown);
-      if (shown) setRange([dayjs(shown.periodFrom), dayjs(shown.periodTo)]);
+      setYearPeriod(value);
     }).catch((error) => { if (active) message.error(toApiError(error).message); });
     return () => { active = false; };
   }, [year, shop, workingYear.month]);
 
   const load = useCallback(async () => {
-    if (!period?.started) {
+    const sequence = ++loadSequence.current;
+    if (!from || !to) {
       setSummary(null);
       setTransactions([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const from = range[0].format("YYYY-MM-DD");
-      const to = range[1].format("YYYY-MM-DD");
       const [s, t] = await Promise.all([
         getFinanceSummary(from, to, scope === "all" ? "all" : undefined),
         listFinanceTransactions({
@@ -134,14 +148,16 @@ export function FinancePage() {
           scope: scope === "all" ? "all" : undefined,
         }),
       ]);
-      setSummary(s);
-      setTransactions(t);
+      if (sequence === loadSequence.current) {
+        setSummary(s);
+        setTransactions(t);
+      }
     } catch (error) {
-      message.error(toApiError(error).message);
+      if (sequence === loadSequence.current) message.error(toApiError(error).message);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [range, typeFilter, categoryFilter, query, scope, period?.started]);
+  }, [from, to, typeFilter, categoryFilter, query, scope]);
 
   useEffect(() => {
     void load();
@@ -159,7 +175,7 @@ export function FinancePage() {
       {period && !period.started && <Alert type="info" showIcon style={{ marginBottom: 16 }}
         message="Kỳ này chưa có ngày bắt đầu" description={<Link to="/">Vào Tổng quan để lưu ngày bắt đầu trước khi xem Thu chi theo năm</Link>} />}
       <p style={{ marginTop: 0, color: "var(--color-text-secondary)" }}>
-        Sổ thu chi chỉ hiển thị khoản tiền theo ngày thực nhận hoặc thực chi trong tháng đang chọn. Phiếu bán và phiếu nhập gốc có thể thuộc tháng khác; tiền nhập hàng không tính vào chi phí hoạt động.
+        Sổ thu chi lọc theo ngày thực nhận hoặc thực chi. Phiếu bán và phiếu nhập gốc có thể thuộc tháng khác. Tiền nhập hàng được theo dõi riêng với chi phí hoạt động.
       </p>
       <Row className="finance-summary-row" gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} md={6}>
@@ -220,7 +236,9 @@ export function FinancePage() {
             ]}
           />
         ) : null}
-        {period && <span>{periodInfo.name}: {period.started ? `${dayjs(period.periodFrom).format("DD/MM/YYYY")} – ${period.closed ? dayjs(period.periodTo).format("DD/MM/YYYY") : "đang làm việc"}` : "chưa bắt đầu"}</span>}
+        <Select aria-label="Lọc thu chi theo tháng" style={{ width: 135 }} options={monthOptions}
+          disabled={!viewPeriod?.started} value={monthFilter ?? workingYear.month ?? ""} onChange={setMonthFilter} />
+        {from && to && <span>{periodInfo.name}: {dayjs(from).format("DD/MM/YYYY")} – {dayjs(to).format("DD/MM/YYYY")}</span>}
         <Select
           allowClear
           placeholder="Loại phiếu"
@@ -247,6 +265,8 @@ export function FinancePage() {
 
       <PagedTable<FinanceTransaction>
         rowKey="id"
+        tableLayout="fixed"
+        scroll={{ x: 820 }}
         loading={loading}
         dataSource={transactions}
         onRow={(record) => ({
@@ -257,7 +277,7 @@ export function FinancePage() {
           {
             title: "Số phiếu",
             dataIndex: "transactionCode",
-            width: 180,
+            width: "34%",
             align: "center",
             render: (code: string, tx) => (
               <div style={{ lineHeight: 1.35 }}>
@@ -268,7 +288,7 @@ export function FinancePage() {
                     </Tag>
                   </div>
                 ) : null}
-                <div style={{ marginTop: tx.internal || tx.status !== "CONFIRMED" ? 4 : 0, fontWeight: 500 }}>{code}</div>
+                <div style={{ marginTop: tx.internal || tx.status !== "CONFIRMED" ? 4 : 0, fontWeight: 500, overflowWrap: "anywhere" }}>{code}</div>
                 {tx.status !== "CONFIRMED" ? (
                   <div style={{ marginTop: 4 }}>
                     <Tag style={{ marginInlineEnd: 0 }}>Đã hủy</Tag>
@@ -280,20 +300,21 @@ export function FinancePage() {
           {
             title: "Ngày ghi thu/chi",
             dataIndex: "transactionDate",
-            width: 150,
+            width: "17%",
             align: "center",
             render: (v: string, row) => dayjs(v).format(row.monthlySummary ? "[Tổng tháng] MM/YYYY" : "DD/MM/YYYY"),
           },
           {
             title: "Loại",
             dataIndex: "transactionType",
-            width: 88,
+            width: "9%",
             align: "center",
             render: (v: string) => (v === "INCOME" ? <Tag color="green">Thu</Tag> : <Tag color="volcano">Chi</Tag>),
           },
           {
             title: "Nhóm",
             dataIndex: "category",
+            width: "23%",
             align: "center",
             render: (v: FinanceTransaction["category"], tx: FinanceTransaction) =>
               tx.referenceType === "HOLIDAY_BONUS" ? "Chi thưởng lễ"
@@ -304,7 +325,7 @@ export function FinancePage() {
           {
             title: "Số tiền",
             dataIndex: "amount",
-            width: 140,
+            width: "17%",
             align: "center",
             render: (v: number) => <b>{formatMoney(v)}</b>,
           },

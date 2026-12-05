@@ -301,7 +301,12 @@ public class MonthlyBookController {
     private BigDecimal revenue(LocalDate from, LocalDate to) {
         BigDecimal sales = documentTotal("SALE", from, to);
         if (shops.isDistribution()) return sales;
-        return sales.add(jdbc.queryForObject(
+        BigDecimal discounts = jdbc.queryForObject("""
+                SELECT COALESCE(decimal_sum(discount_vnd),'0') FROM financial_transactions
+                WHERE shop_id=? AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+                """,BigDecimal.class,shops.currentId(),SqlDialect.bindDateTime(from.atStartOfDay()),
+                SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
+        return sales.subtract(discounts).add(jdbc.queryForObject(
                 "SELECT COALESCE(decimal_sum(total_amount), '0') FROM factory_scrap_sales WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?",
                 BigDecimal.class, shops.currentId(), SqlDialect.bindDateTime(from.atStartOfDay()), SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())));
     }

@@ -319,3 +319,5 @@ Bài kiểm thử bộ cài Windows xác nhận backend desktop tự khởi đ�
 Công nợ nhà cung cấp: xác nhận phiếu có cước, lưu hồ sơ từ phiếu, trả tiền hàng hai lần và đối chiếu số còn nợ. Kiểm tra gợi ý tên đã lưu, gắn phiếu cũ và phạm vi từng cửa hàng.
 
 Sổ cũ: kiểm tra thêm, sửa, xóa số dư, ngày hiệu lực, gửi lặp và giữ nguyên tổng tiền hàng và phiếu thu.
+
+SqliteBusinessLifecycleTest đối chiếu 96,646,000 đ tiền hàng với 96,500,000 đ thực thu và 146,000 đ giảm, thử gửi lại, sửa, hủy hiệu lực và từ chối vượt nợ.

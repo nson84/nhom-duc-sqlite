@@ -362,7 +362,8 @@ public class FinanceService {
 				  AND document_date >= ? AND document_date < ?
 				""", start, end);
 
-		BigDecimal cogs = jdbc.queryForObject(shops.apply("""
+		revenue = revenue.subtract(receiptDiscounts(start,end));
+        BigDecimal cogs = jdbc.queryForObject(shops.apply("""
 				SELECT CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(decimal_sum(i.cost_total_snapshot), '0') ELSE NULL END
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
@@ -421,7 +422,11 @@ public class FinanceService {
 				  AND d.document_date >= ? AND d.document_date < ?
 				""", start, end);
 
-		BigDecimal uncollected = revenue.subtract(cashCollected).max(BigDecimal.ZERO)
+		cashCollected = cashCollected.add(queryMoney("""
+                SELECT COALESCE(decimal_sum(amount),'0') FROM financial_transactions WHERE reference_type='CUSTOMER_RECEIPT'
+                AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+                """, start,end));
+        BigDecimal uncollected = revenue.subtract(cashCollected).max(BigDecimal.ZERO)
 				.setScale(MONEY_SCALE, ROUNDING);
 
 		BigDecimal purchaseStockValue = queryMoney("""
@@ -450,8 +455,16 @@ public class FinanceService {
 			if (acc != null) {
 				acc.saleCount = rs.getInt("cnt");
 				acc.revenue = scaleMoney(rs.getBigDecimal("rev"));
-			}
-		}, start, end);
+            }
+        }, start, end);
+        jdbc.query(shops.apply("""
+            SELECT date(transaction_date) AS day, decimal_sum(discount_vnd) AS discount FROM financial_transactions
+            WHERE status='CONFIRMED' AND discount_vnd>0 AND transaction_date>=? AND transaction_date<?
+            GROUP BY date(transaction_date)
+            """), rs -> {
+            DailyAccumulator acc = daily.get(SqlDialect.readDate(rs,"day"));
+            if(acc!=null) acc.revenue=acc.revenue.subtract(rs.getBigDecimal("discount"));
+        },start,end);
 
 		jdbc.query(shops.apply("""
 				SELECT DATE(d.document_date) AS day,
@@ -482,8 +495,16 @@ public class FinanceService {
 			DailyAccumulator acc = daily.get(SqlDialect.readDate(rs, "day"));
 			if (acc != null) {
 				acc.cash = scaleMoney(rs.getBigDecimal("cash"));
-			}
-		}, start, end);
+            }
+        }, start, end);
+        jdbc.query(shops.apply("""
+            SELECT date(transaction_date) AS day, decimal_sum(amount) AS cash FROM financial_transactions
+            WHERE reference_type='CUSTOMER_RECEIPT' AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+            GROUP BY date(transaction_date)
+            """), rs -> {
+            DailyAccumulator acc = daily.get(SqlDialect.readDate(rs,"day"));
+            if (acc != null) acc.cash = acc.cash.add(rs.getBigDecimal("cash"));
+        }, start,end);
 
 		jdbc.query(shops.apply("""
 				SELECT DATE(transaction_date) AS day, COALESCE(decimal_sum(amount), '0') AS exp
@@ -501,7 +522,7 @@ public class FinanceService {
 
 		List<DailyRevenueRowDto> dailyRows = new ArrayList<>();
 		daily.forEach((day, acc) -> {
-			if (acc.saleCount > 0 || acc.revenue.signum() > 0 || acc.cash.signum() > 0 || acc.expense.signum() > 0) {
+			if (acc.saleCount > 0 || acc.revenue.signum() != 0 || acc.cash.signum() > 0 || acc.expense.signum() > 0) {
 				BigDecimal standardGross = acc.standardCogs == null ? null : acc.revenue.subtract(acc.standardCogs).setScale(MONEY_SCALE, ROUNDING);
 				dailyRows.add(new DailyRevenueRowDto(
 						day,
@@ -593,7 +614,14 @@ public class FinanceService {
 		return invoiceMargin(id, code, day, customer, revenueValue, referenceCost, missingCost, false);
 	}
 
-	public record MonthlyMargin(String month, BigDecimal grossProfit, BigDecimal operatingCost,
+	private BigDecimal receiptDiscounts(String from, String end) {
+        return queryMoney("""
+            SELECT COALESCE(decimal_sum(discount_vnd),'0') FROM financial_transactions
+            WHERE status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+            """,from,end);
+    }
+
+    public record MonthlyMargin(String month, BigDecimal grossProfit, BigDecimal operatingCost,
 			BigDecimal payrollCost, BigDecimal profitAfterExpenses) {}
 
 	@Transactional(readOnly = true)
@@ -616,7 +644,9 @@ public class FinanceService {
 				}
 				gross = gross.add(invoice.estimatedGrossProfit());
 			}
-			BigDecimal operating = queryMoney("""
+			if (gross != null) gross = gross.subtract(receiptDiscounts(
+                SqlDialect.bindDateTime(start.atStartOfDay()),SqlDialect.bindDateTime(end.atStartOfDay())));
+            BigDecimal operating = queryMoney("""
 					SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
 					WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED' AND is_internal = 0
 					  AND category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'OTHER_EXPENSE')

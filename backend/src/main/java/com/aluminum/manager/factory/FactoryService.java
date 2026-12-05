@@ -583,7 +583,11 @@ public class FactoryService {
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				  AND d.is_internal = 0 AND d.document_date >= ? AND d.document_date < ?
 				""", shops.currentId(), stockFrom, stockTo);
-		BigDecimal scrapSoldKg = scalar("""
+		finishedRevenue = finishedRevenue.subtract(scalar("""
+                SELECT COALESCE(decimal_sum(discount_vnd),'0') FROM financial_transactions
+                WHERE shop_id=? AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+                """,shops.currentId(),stockFrom,stockTo));
+        BigDecimal scrapSoldKg = scalar("""
 				SELECT COALESCE(decimal_sum(quantity_kg), '0') FROM factory_scrap_sales
 				WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?
 				""", shops.currentId(), periodStart(year), periodEnd(year));
@@ -628,7 +632,11 @@ public class FactoryService {
 				WHERE d.shop_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
 				  AND d.is_internal = 0 AND p.payment_date >= ? AND p.payment_date < ?
 				""", shops.currentId(), periodStart(year), periodEnd(year));
-		BigDecimal scrapCash = scalar("""
+		finishedCash = finishedCash.add(scalar("""
+                SELECT COALESCE(decimal_sum(amount),'0') FROM financial_transactions WHERE shop_id=?
+                AND reference_type='CUSTOMER_RECEIPT' AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+                """,shops.currentId(),stockFrom,stockTo));
+        BigDecimal scrapCash = scalar("""
 				SELECT COALESCE(decimal_sum(p.amount), '0') FROM factory_scrap_payments p
 				JOIN factory_scrap_sales s ON s.id = p.scrap_sale_id
 				WHERE s.shop_id = ? AND s.status = 'CONFIRMED'

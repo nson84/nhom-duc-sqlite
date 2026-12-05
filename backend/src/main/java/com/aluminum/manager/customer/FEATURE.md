@@ -21,3 +21,5 @@ Sổ cũ của khách Xưởng lưu ngày chốt trước kỳ và số tiền n
 Đối chiếu nợ sổ cũ được ghi theo ngày thao tác trên máy chủ kể cả khi tháng làm việc đã khóa. Kỳ quyết toán đã chốt vẫn được bảo vệ.
 
 Danh sách khách hiển thị nhãn Chờ đối chiếu cạnh tên theo trạng thái sổ cũ đến cuối khoảng đang xem.
+
+Phiếu thu Xưởng có thể kèm giảm nợ. Thu và giảm cùng thuộc một phiếu, dùng chung trạng thái hủy và khóa chống ghi trùng. Khoản giảm bị giới hạn theo đợt giao và số dư khách.

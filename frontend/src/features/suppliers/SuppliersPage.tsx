@@ -72,7 +72,7 @@ export function SuppliersPage() {
             { title: "Nhà cung cấp", render: (_, row) => <Link to={"/nha-cung-cap/" + row.id} onClick={(event) => event.stopPropagation()}>{row.name}</Link> },
             { title: "Số điện thoại", dataIndex: "phone" },
             { title: "Tổng tiền hàng", dataIndex: "total", align: "right", render: formatMoney },
-            { title: "Đã trả tiền hàng", dataIndex: "paid", align: "right", render: formatMoney },
+            { title: "Đã tất toán tiền hàng", dataIndex: "paid", align: "right", render: formatMoney },
             { title: "Còn phải trả", dataIndex: "debt", align: "right", render: (value) => <b>{formatMoney(value)}</b> },
           ]} />
         {adding && <SupplierForm onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); setVersion(version + 1); }} />}
@@ -96,7 +96,7 @@ export function SuppliersPage() {
         <Descriptions.Item label="Tổng số phiếu">{purchases.length}</Descriptions.Item>
         <Descriptions.Item label="Khối lượng đã giao">{sum("quantityKg").toLocaleString("en-US", { maximumFractionDigits: 6 })} kg</Descriptions.Item>
         <Descriptions.Item label="Tổng tiền hàng">{formatMoney(sum("total"))}</Descriptions.Item>
-        <Descriptions.Item label="Đã trả tiền hàng">{formatMoney(sum("paid"))}</Descriptions.Item>
+        <Descriptions.Item label="Đã tất toán tiền hàng">{formatMoney(sum("paid"))}</Descriptions.Item>
         <Descriptions.Item label="Còn phải trả"><b>{formatMoney(sum("debt"))}</b></Descriptions.Item>
       </Descriptions>
       <Table rowKey="id" dataSource={purchases} scroll={{ x: 800 }} pagination={{ pageSize: 30 }}
@@ -105,7 +105,7 @@ export function SuppliersPage() {
           { title: "Phiếu nhập", render: (_, row) => <Button type="link" style={{ padding: 0 }} onClick={(event) => { event.stopPropagation(); setViewing(row.id); }}>{row.documentCode}</Button> },
           { title: "Ngày nhập", dataIndex: "documentDate", render: dateLabel },
           { title: "Tiền hàng", dataIndex: "total", align: "right", render: formatMoney },
-          { title: "Đã trả", dataIndex: "paid", align: "right", render: formatMoney },
+          { title: "Đã tất toán", dataIndex: "paid", align: "right", render: formatMoney },
           { title: "Còn nợ", dataIndex: "debt", align: "right", render: (value) => <b>{formatMoney(value)}</b> },
           { title: "Cước đã chi", dataIndex: "freight", align: "right", render: (value) => value > 0 ? formatMoney(value) : "—" },
         ]} />

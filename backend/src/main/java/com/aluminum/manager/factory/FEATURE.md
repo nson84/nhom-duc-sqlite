@@ -47,3 +47,5 @@ Profile `sqlite`: `FactoryService` tương thích SQLite với `ON CONFLICT (yea
 Kiểm kê cuối kỳ lưu đơn giá nhập tay trên dòng tồn và dùng số cân nhân đơn giá khi chốt. Bản cũ có thể dùng dữ liệu phân bổ theo phiếu nhập đã lưu.
 
 Khi chuyển khỏi tháng đang mở, Tổng quan cho phép khóa rồi chuyển, chuyển và giữ tháng mở, hoặc ở lại. Chốt kỳ yêu cầu khóa các tháng đã mở hoặc có phát sinh trong khoảng kỳ. Tháng chưa mở và trống được bỏ qua.
+
+Quyết toán xưởng trừ giảm giá chốt sổ khỏi doanh thu thành phẩm theo ngày ghi nhận, độc lập với giá bán gốc trên phiếu.

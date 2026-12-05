@@ -1,5 +1,7 @@
 # Khung giao diện dùng chung
 
+Hàng nút chung ở cuối popup không có đường kẻ phía trên.
+
 AppShell cung cấp menu đúng role, đổi giao diện, chuông nhắc giá, avatar và điều hướng. Admin có Sao lưu/Cài đặt và tài khoản QR trong menu avatar; Xưởng có nhân sự; Phân phối không có nhân sự. Dưới1200px dùng Drawer; nội dung hỗ trợ cuộn bảng/modal theo từng màn.
 
 Trên màn hình có thanh menu bên trái, khối tên cửa hàng giữ chiều cao 64 px bằng thanh đầu trang. Danh sách menu cuộn riêng khi thiếu chỗ.

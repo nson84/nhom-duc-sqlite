@@ -93,3 +93,12 @@ Sổ cũ của khách Xưởng lưu ngày chốt trước kỳ và số tiền n
 Popup Lịch sử đối chiếu hiển thị tối đa 5 dòng mỗi trang, không cuộn bên trong bảng.
 
 Danh sách khách hiển thị nhãn Chờ đối chiếu cỡ nhỏ ở góc trên bên phải tên theo trạng thái sổ cũ đến cuối khoảng đang xem.
+
+Ở chi tiết khách Xưởng, bật “Có giảm nợ khi chốt sổ”, chọn đợt giao và nhập tiền giảm để xem trước số còn nợ. Lịch sử tách Thực thu và Giảm nợ.
+Đợt đối chiếu dùng hai ô ngày riêng, nhập theo DD/MM/YYYY hoặc chọn trên lịch.
+Tổng công nợ cả kỳ hiển thị tiền hàng và thực thu ở hàng trên, giảm nợ và số dư ở hàng dưới. Màn hình hẹp dùng một cột.
+Khách Xưởng có mục Bù trừ công nợ. Chọn hồ sơ nhà cung cấp của khách, phiếu nhập mua lại và đợt bán, rồi ghi số tiền và ngày bù trừ.
+Form bù trừ đặt ba ô ngày trên cùng một hàng ở màn hình đủ rộng.
+Khi chọn phiếu nhập, form tự điền số còn phải trả vào ô Số tiền bù trừ. Có thể sửa số tiền nếu chỉ cấn một phần.
+Trong Lịch sử thu tiền, cột Giảm nợ hiển thị 0 đ khi phiếu không có khoản giảm.
+Khi ghi phiếu thu thiếu thông tin hoặc nhập sai, form hiện thông báo và cuộn tới trường lỗi đầu tiên.

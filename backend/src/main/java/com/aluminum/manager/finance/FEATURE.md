@@ -61,3 +61,5 @@ Profile `sqlite`: `FinanceService` và `AnnualBookService` hỗ trợ SQLite b�
 - `FinanceService.voidTransaction`: kiểm tra thêm `isDateInClosedMonthlyBook` tương đương `updateManualExpense` để không hủy phiếu chi thuộc tháng đã chốt sổ tháng, trong khi giữ nguyên khả năng lập phiếu mới ở tháng còn mở. Có ca kiểm thử `SqliteDecimalAccuracyTest` và `SqlitePeriodLocksMatrixTest`.
 
 Thu chi lưu nguồn ghi từ sổ giấy độc lập với cờ tổng tháng. Nhập theo ngày từ sổ giấy giữ ngày chi đã chọn.
+
+Báo cáo lãi gộp, lãi tháng và doanh thu tính giảm nợ theo ngày phiếu thu. Số thực thu lấy riêng trường amount.

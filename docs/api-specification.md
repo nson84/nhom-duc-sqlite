@@ -209,3 +209,5 @@ Xác nhận nhiều phiếu bán nháp qua `POST /api/v1/stock-documents/sales/c
 Danh sách chứng từ kho trả thêm `quantityKg` cho tổng khối lượng thực của mỗi phiếu.
 
 GET /api/v1/customers/{id}/paper-ledger?to=YYYY-MM-DD trả lịch sử đến ngày. POST cùng đường dẫn ghi PENDING, OPEN, EDIT hoặc DELETE với date, amount, paperDate, receiptId, note và lastId để phát hiện cập nhật trùng.
+
+GET /api/v1/customers/{id}/settlement-balance nhận from, to, excludeCode tùy chọn khi sửa. POST/PUT receipts nhận discount (đồng), settlementFrom và settlementTo. amount luôn là thực thu.

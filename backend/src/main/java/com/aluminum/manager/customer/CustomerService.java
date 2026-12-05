@@ -464,24 +464,31 @@ public class CustomerService {
 		var end = to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
 		return jdbc.queryForObject("""
 				WITH receipts AS (
-				  SELECT amount, transaction_date AS received_on FROM financial_transactions
+				  SELECT amount, discount_vnd, transaction_date AS received_on FROM financial_transactions
 				  WHERE reference_type='CUSTOMER_RECEIPT' AND reference_id=? AND status='CONFIRMED'
 				  UNION ALL
-				  SELECT p.amount, p.payment_date FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
+				  SELECT p.amount, 0, p.payment_date FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
 				  WHERE d.customer_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
 				    AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
 				    AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
 				)
-				SELECT decimal_sum(CASE WHEN ? IS NULL OR received_on>=? THEN amount ELSE '0' END) AS paid_through_end,
+				SELECT decimal_sum(CASE WHEN ? IS NULL OR received_on>=? THEN decimal_add(amount,discount_vnd) ELSE '0' END) AS paid_through_end,
 				       decimal_sum(CASE WHEN ? IS NULL OR received_on>=? THEN amount ELSE '0' END) AS paid_in_period
 				FROM receipts WHERE ? IS NULL OR received_on<?
 				""", (rs, i) -> new DebtTotals(period.totalSales(),
-				salesThroughEnd.add(openingPaperDebt).subtract(scale(rs.getBigDecimal("paid_through_end"))), period.openCount(),
+				salesThroughEnd.add(openingPaperDebt).subtract(scale(rs.getBigDecimal("paid_through_end"))).subtract(offsetTotal(customerId,afterPaper,to)), period.openCount(),
 				scale(rs.getBigDecimal("paid_in_period")), period.deliveredKg(), period.internalCount()),
 				customerId, customerId, cashStart, cashStart, start, start, end, end);
 	}
 
-	private DebtTotals debtTotals(long customerId) {
+	private BigDecimal offsetTotal(long id,LocalDate from,LocalDate to) {
+        return jdbc.queryForObject("""
+            SELECT COALESCE(decimal_sum(amount),'0') FROM customer_supplier_offsets WHERE customer_id=? AND void_reason IS NULL
+            AND (? IS NULL OR effective_date>=?) AND (? IS NULL OR effective_date<=?)
+            """,BigDecimal.class,id,SqlDialect.bindDate(from),SqlDialect.bindDate(from),SqlDialect.bindDate(to),SqlDialect.bindDate(to));
+    }
+
+    private DebtTotals debtTotals(long customerId) {
 		return debtTotals(customerId, null, null);
 	}
 
@@ -557,26 +564,30 @@ public class CustomerService {
 		return value == null || value.isBlank() ? null : value.trim();
 	}
 
-	public record ReceiptRow(String code, String date, BigDecimal amount, String description, String status, String method, String payer, String receiver, Long transactionId) {}
+	public record ReceiptRow(String code, String date, BigDecimal amount, String description, String status, String method, String payer, String receiver, Long transactionId, long discount, String settlementFrom, String settlementTo) {}
 
 	@Transactional(readOnly = true)
 	public List<ReceiptRow> receipts(long id) {
 		var customer = requireCustomer(id, true);
 		return jdbc.query("""
-				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer, receipt_receiver, id AS transaction_id FROM financial_transactions
+				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer, receipt_receiver, id AS transaction_id, discount_vnd, settlement_from, settlement_to FROM financial_transactions
 				WHERE shop_id=? AND reference_type='CUSTOMER_RECEIPT' AND reference_id=?
 				UNION ALL
-                SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END, 'CONFIRMED', p.payment_method, NULL, p.collected_by_name, NULL
+                SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END, 'CONFIRMED', p.payment_method, NULL, p.collected_by_name, NULL, 0, NULL, NULL
                 FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
                 WHERE d.customer_id=? AND d.shop_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
                   AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
                 ORDER BY 2 DESC, 1 DESC
 				""", (rs, i) -> new ReceiptRow(rs.getString(1), rs.getString(2), rs.getBigDecimal(3),
-				rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), SqlDialect.readNullableLong(rs, "transaction_id")), customer.shopId(), id, id, customer.shopId());
+				rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), SqlDialect.readNullableLong(rs, "transaction_id"), rs.getLong(10), rs.getString(11), rs.getString(12)), customer.shopId(), id, id, customer.shopId());
 	}
 
-	public record ReceiptInput(java.util.UUID requestId, LocalDate date, BigDecimal amount, String method, String note, String payer, String receiver) {}
+	public record ReceiptInput(java.util.UUID requestId, LocalDate date, BigDecimal amount, String method, String note, String payer, String receiver, Long discount, LocalDate settlementFrom, LocalDate settlementTo) {
+        public ReceiptInput(java.util.UUID requestId, LocalDate date, BigDecimal amount, String method, String note, String payer, String receiver) {
+            this(requestId,date,amount,method,note,payer,receiver,0L,null,null);
+        }
+    }
 
 	@Transactional
 	public String receive(long id, ReceiptInput input) {
@@ -586,6 +597,114 @@ public class CustomerService {
     @Transactional
     public String updateReceipt(long id, String code, ReceiptInput input) {
         return saveReceipt(id, input, code);
+    }
+
+    public BigDecimal settlementBalance(long id, LocalDate from, LocalDate to, String excludeCode) {
+        requireCustomer(id,true);
+        checkPaper(from != null && to != null && !from.isAfter(to), "Khoảng đối chiếu không hợp lệ");
+        checkPaper(!Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM financial_transactions WHERE reference_type='CUSTOMER_RECEIPT'
+              AND reference_id=? AND status='CONFIRMED' AND discount_vnd>0 AND settlement_from<=?
+              AND settlement_to>=? AND (settlement_from<>? OR settlement_to<>?)
+              AND (? IS NULL OR transaction_code<>?))
+            """,Boolean.class,id,to.toString(),from.toString(),from.toString(),to.toString(),excludeCode,excludeCode)),
+            "Khoảng ngày trùng một phần với đợt đã giảm. Chọn đúng đợt cũ hoặc chọn đợt riêng");
+        BigDecimal goods = debtTotals(id,from,to).totalSales();
+        BigDecimal paid = jdbc.queryForObject("""
+            SELECT COALESCE(decimal_sum(value),'0') FROM (
+                SELECT decimal_add(amount,discount_vnd) AS value FROM financial_transactions
+                WHERE reference_type='CUSTOMER_RECEIPT' AND reference_id=? AND status='CONFIRMED'
+                  AND COALESCE(settlement_to,date(transaction_date)) BETWEEN ? AND ?
+                  AND (? IS NULL OR transaction_code<>?)
+                UNION ALL
+                SELECT p.amount FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
+                WHERE d.customer_id=? AND d.status='CONFIRMED' AND d.document_type='SALE'
+                  AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
+                  AND date(d.document_date) BETWEEN ? AND ?
+            )
+            """,BigDecimal.class,id,from.toString(),to.toString(),excludeCode,excludeCode,id,from.toString(),to.toString());
+        BigDecimal offsets = jdbc.queryForObject("""
+            SELECT COALESCE(decimal_sum(amount),'0') FROM customer_supplier_offsets
+            WHERE customer_id=? AND void_reason IS NULL AND settlement_to BETWEEN ? AND ?
+            """,BigDecimal.class,id,from.toString(),to.toString());
+        return goods.subtract(paid).subtract(offsets);
+    }
+
+    public record OffsetInput(java.util.UUID requestId, long purchaseId, long supplierId, LocalDate date,
+                              LocalDate from, LocalDate to, long amount) {}
+    public record OffsetRow(String code, long purchaseId, String date, String from, String to, long amount, String voidReason) {}
+
+    @Transactional(readOnly=true)
+    public List<OffsetRow> offsets(long id) {
+        requireCustomer(id,true);
+        return jdbc.query("""
+            SELECT * FROM customer_supplier_offsets WHERE customer_id=? ORDER BY effective_date DESC, request_id
+            """,(rs,n)->new OffsetRow(rs.getString("request_id"),rs.getLong("purchase_id"),rs.getString("effective_date"),
+                rs.getString("settlement_from"),rs.getString("settlement_to"),rs.getLong("amount"),rs.getString("void_reason")),id);
+    }
+
+    @Transactional
+    public void offset(long id, OffsetInput input) {
+        var customer = requireCustomer(id,false);
+        checkPaper("MANUFACTURING".equals(customer.shopCode()) && customer.shopId()==shops.currentId()
+            && input.requestId()!=null && input.amount()>0 && input.from()!=null && input.to()!=null
+            && input.date()!=null && !input.from().isAfter(input.to()) && !input.to().isAfter(input.date())
+            && !input.date().isAfter(LocalDate.now()),"Thông tin bù trừ chưa hợp lệ");
+        String code=input.requestId().toString(), day=input.date().toString();
+        int inserted=jdbc.update("""
+            INSERT INTO customer_supplier_offsets(request_id,customer_id,purchase_id,effective_date,settlement_from,settlement_to,amount)
+            SELECT ?,?,?,?,?,?,? FROM stock_documents d WHERE d.id=? AND d.shop_id=? AND d.supplier_id=?
+              AND d.document_type='PURCHASE' AND d.status='CONFIRMED' AND d.is_internal=0 AND d.trashed_at IS NULL
+              AND d.reversal_of_document_id IS NULL AND date(d.document_date)<=?
+              AND NOT EXISTS(SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
+            ON CONFLICT(request_id) DO NOTHING
+            """,code,id,input.purchaseId(),day,input.from().toString(),input.to().toString(),input.amount(),
+                input.purchaseId(),customer.shopId(),input.supplierId(),day);
+        if(inserted==0) {
+            checkPaper(offsets(id).contains(new OffsetRow(code,input.purchaseId(),day,input.from().toString(),input.to().toString(),input.amount(),null)),
+                "Phiếu nhập hoặc yêu cầu bù trừ không hợp lệ");
+            return;
+        }
+        requireOffsetDateOpen(day,customer.shopId());
+        jdbc.update("INSERT INTO customer_supplier_offset_links(customer_id,supplier_id) VALUES(?,?) ON CONFLICT DO NOTHING",id,input.supplierId());
+        checkPaper(jdbc.queryForObject("SELECT COUNT(*) FROM customer_supplier_offset_links WHERE customer_id=? AND supplier_id=?",
+            Integer.class,id,input.supplierId())==1,"Khách hoặc nhà cung cấp đã liên kết với hồ sơ khác");
+        checkPaper(jdbc.queryForObject("""
+            SELECT COUNT(*) FROM customer_supplier_offsets WHERE customer_id=? AND request_id<>? AND void_reason IS NULL
+            AND settlement_from<=? AND settlement_to>=? AND (settlement_from<>? OR settlement_to<>?)
+            """,Integer.class,id,code,input.to().toString(),input.from().toString(),input.from().toString(),input.to().toString())==0,
+            "Khoảng ngày trùng một phần với đợt đã bù trừ");
+        var payable=jdbc.queryForObject("""
+            SELECT decimal_subtract(d.total_amount,COALESCE((SELECT decimal_sum(amount) FROM (
+                SELECT amount FROM financial_transactions WHERE reference_type='STOCK_DOCUMENT' AND reference_id=d.id
+                  AND category='PURCHASE_PAYMENT' AND status='CONFIRMED'
+                UNION ALL SELECT amount FROM customer_supplier_offsets WHERE purchase_id=d.id AND void_reason IS NULL
+            )),'0')) FROM stock_documents d WHERE d.id=?
+            """,BigDecimal.class,input.purchaseId());
+        checkPaper(payable.signum()>=0,"Số bù trừ vượt số tiền còn phải trả trên phiếu nhập");
+        checkPaper(settlementBalance(id,input.from(),input.to(),null).signum()>=0
+            && workshopPeriodTotals(id,null,input.date()).outstanding().signum()>=0,"Số bù trừ vượt công nợ khách");
+        audit.record(CurrentAdmin.get().id(),"CUSTOMER_OFFSET","customers",String.valueOf(id),code);
+    }
+
+    @Transactional
+    public void voidOffset(long id,String code,String reason) {
+        var customer=requireCustomer(id,false);
+        checkPaper(customer.shopId()==shops.currentId() && reason!=null && !reason.isBlank() && reason.length()<=200,
+            "Nhập lý do hủy bù trừ");
+        var entry=offsets(id).stream().filter(row->row.code().equals(code) && row.voidReason()==null).findFirst();
+        checkPaper(entry.isPresent(),"Không tìm thấy khoản bù trừ đang hiệu lực");
+        requireOffsetDateOpen(entry.orElseThrow().date(),customer.shopId());
+        checkPaper(jdbc.update("UPDATE customer_supplier_offsets SET void_reason=? WHERE request_id=? AND customer_id=? AND void_reason IS NULL",
+            reason.trim(),code,id)==1,"Khoản bù trừ đã được hủy");
+        audit.record(CurrentAdmin.get().id(),"VOID_CUSTOMER_OFFSET","customers",String.valueOf(id),code+" · "+reason.trim());
+    }
+
+    private void requireOffsetDateOpen(String day,long shopId) {
+        requireDiscountMonthOpen(day,shopId);
+        checkPaper(jdbc.queryForObject("SELECT COUNT(*) FROM factory_year_counts WHERE status='CLOSED' AND ? BETWEEN period_from AND period_to",
+            Integer.class,day)==0,"Ngày bù trừ thuộc kỳ đã chốt");
     }
 
     private String saveReceipt(long id, ReceiptInput input, String editingCode) {
@@ -599,40 +718,78 @@ public class CustomerService {
                 || (input.note() != null && input.note().length() > 200)) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Thông tin phiếu thu chưa hợp lệ", null);
 		}
-		String day = SqlDialect.bindDate(input.date());
+		long discount = input.discount()==null ? 0 : input.discount();
+        String start = SqlDialect.bindDate(input.settlementFrom()), end = SqlDialect.bindDate(input.settlementTo());
+        checkPaper(discount>=0 && (discount==0 ? start==null && end==null :
+            start!=null && end!=null && !input.settlementFrom().isAfter(input.settlementTo()) && !input.settlementTo().isAfter(input.date())),
+            "Kiểm tra số tiền giảm và ngày đối chiếu");
+        String day = SqlDialect.bindDate(input.date());
 		if (jdbc.queryForObject("SELECT COUNT(*) FROM factory_year_counts WHERE status='CLOSED' AND period_from <= ? AND period_to >= ?", Integer.class, day, day) > 0)
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ngày thu thuộc kỳ đã chốt", null);
 		String code = "PT-KH-" + input.requestId();
 		String description = customer.name() + " · " + ("CASH".equals(input.method()) ? "Tiền mặt" : "Chuyển khoản")
 				+ (blank(input.note()) == null ? "" : " · " + input.note().trim());
 		String date = SqlDialect.bindDateTime(input.date().atStartOfDay());
-		if (editingCode != null) {
+		if (discount>0 || editingCode!=null && Boolean.TRUE.equals(jdbc.queryForObject(
+            "SELECT EXISTS(SELECT 1 FROM financial_transactions WHERE transaction_code=? AND discount_vnd>0)",Boolean.class,editingCode))) {
+            requireDiscountMonthOpen(day,customer.shopId());
+            if (editingCode!=null) jdbc.query("SELECT date(transaction_date) FROM financial_transactions WHERE transaction_code=?",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> requireDiscountMonthOpen(rs.getString(1),customer.shopId()),editingCode);
+        }
+        if (editingCode != null) {
+            var prior = jdbc.query("""
+                SELECT amount,discount_vnd FROM financial_transactions
+                WHERE transaction_code=? AND shop_id=? AND reference_id=? AND reference_type='CUSTOMER_RECEIPT'
+                """,(rs,n)->new BigDecimal[]{rs.getBigDecimal(1),rs.getBigDecimal(2)},editingCode,customer.shopId(),id);
+            checkPaper(!prior.isEmpty(), "Không tìm thấy phiếu thu");
+            checkPaper(prior.get(0)[1].signum()==0 || input.discount()!=null,
+                "Hãy tải lại giao diện để sửa phiếu có giảm nợ");
             int updated = jdbc.update("""
-                    UPDATE financial_transactions SET transaction_date=?, amount=?, description=?, receipt_method=?, receipt_payer=?, receipt_receiver=?
+                    UPDATE financial_transactions SET transaction_date=?, amount=?, description=?, receipt_method=?, receipt_payer=?, receipt_receiver=?, discount_vnd=?, settlement_from=?, settlement_to=?
                     WHERE transaction_code=? AND shop_id=? AND reference_id=? AND reference_type='CUSTOMER_RECEIPT' AND status='CONFIRMED'
                     AND NOT EXISTS (SELECT 1 FROM factory_year_counts WHERE status='CLOSED'
                       AND date(financial_transactions.transaction_date) BETWEEN period_from AND period_to)
-                    """, date,input.amount(),description,input.method(),input.payer().trim(),input.receiver().trim(),editingCode,customer.shopId(),id);
+                    """, date,input.amount(),description,input.method(),input.payer().trim(),input.receiver().trim(),discount,start,end,editingCode,customer.shopId(),id);
             if (updated != 1) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu không thể sửa hoặc kỳ đã chốt", null);
-            audit.record(CurrentAdmin.get().id(), "UPDATE_CUSTOMER_RECEIPT", "customers", String.valueOf(id), editingCode);
+            validateDiscount(id,input,editingCode,discount);
+            audit.record(CurrentAdmin.get().id(), "UPDATE_CUSTOMER_RECEIPT", "customers", String.valueOf(id), editingCode + " · thực thu " + prior.get(0)[0] + " → " + input.amount() + " · giảm " + prior.get(0)[1] + " → " + discount);
             return editingCode;
         }
         int inserted = jdbc.update("""
 				INSERT INTO financial_transactions (shop_id, transaction_code, transaction_date, transaction_type,
-				  category, amount, reference_type, reference_id, description, idempotency_key, receipt_method, receipt_payer, receipt_receiver)
-				VALUES (?, ?, ?, 'INCOME', 'SALE_RECEIPT', ?, 'CUSTOMER_RECEIPT', ?, ?, ?, ?, ?, ?)
+				  category, amount, reference_type, reference_id, description, idempotency_key, receipt_method, receipt_payer, receipt_receiver, discount_vnd, settlement_from, settlement_to)
+				VALUES (?, ?, ?, 'INCOME', 'SALE_RECEIPT', ?, 'CUSTOMER_RECEIPT', ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(idempotency_key) DO NOTHING
-				""", customer.shopId(), code, date, input.amount(), id, description, code, input.method(), input.payer().trim(), input.receiver().trim());
+				""", customer.shopId(), code, date, input.amount(), id, description, code, input.method(), input.payer().trim(), input.receiver().trim(),discount,start,end);
 		if (inserted > 0) {
+            validateDiscount(id,input,code,discount);
 			audit.record(CurrentAdmin.get().id(), "CUSTOMER_RECEIPT", "customers", String.valueOf(id), code);
 		} else if (jdbc.queryForObject("""
 				SELECT COUNT(*) FROM financial_transactions WHERE idempotency_key=? AND shop_id=? AND reference_id=?
-				  AND transaction_date=? AND decimal_compare(amount,?)=0 AND description=? AND receipt_method=? AND receipt_payer=? AND receipt_receiver=?
-				""", Integer.class, code, customer.shopId(), id, date, input.amount(), description, input.method(), input.payer().trim(), input.receiver().trim()) != 1) {
+				  AND transaction_date=? AND decimal_compare(amount,?)=0 AND description=? AND receipt_method=? AND receipt_payer=? AND receipt_receiver=? AND discount_vnd=? AND settlement_from IS ? AND settlement_to IS ?
+				""", Integer.class, code, customer.shopId(), id, date, input.amount(), description, input.method(), input.payer().trim(), input.receiver().trim(),discount,start,end) != 1) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Yêu cầu trước đã ghi với thông tin khác", null);
 		}
 		return code;
 	}
+
+    private void requireDiscountMonthOpen(String day,long shopId) {
+        checkPaper(!Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM shop_month_periods m WHERE m.shop_id=? AND m.closed_at IS NOT NULL
+              AND m.month_start=date(?,'start of month') AND m.period_year=COALESCE((
+                SELECT year_number FROM year_period_starts WHERE shop_id=m.shop_id AND period_from<=?
+                ORDER BY period_from DESC LIMIT 1),m.period_year))
+            """,Boolean.class,shopId,day,day)), "Ngày ghi giảm thuộc tháng đã khóa");
+    }
+
+    private void validateDiscount(long id, ReceiptInput input, String code, long discount) {
+        if (discount == 0) return;
+        checkPaper(settlementBalance(id,input.settlementFrom(),input.settlementTo(),code)
+            .compareTo(input.amount().add(BigDecimal.valueOf(discount)))>=0,
+            "Tiền giảm vượt phần còn nợ của đợt sau khi trừ tiền khách trả");
+        checkPaper(workshopPeriodTotals(id,null,input.date()).outstanding().signum()>=0,
+            "Tiền giảm vượt tổng công nợ của khách");
+    }
 
 	private record CustomerRow(
 			long id, long shopId, String name, String phone, String note, boolean active,

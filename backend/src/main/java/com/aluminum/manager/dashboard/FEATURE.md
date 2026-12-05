@@ -91,3 +91,5 @@ Bản xem trước Chốt sổ tháng Phân phối trả stockAtClose theo cặp
 Profile `sqlite`: `DashboardService`, `YearEndBalanceService`, `MonthlyBookController`, `MonthlyInventoryValuation` và `InventoryCarryoverService` dùng `SqlDialect` và các hàm thập phân `BigDecimal` (`decimal_sum`/`decimal_compare`/`decimal_max`/LIFO chính xác bằng `BigDecimal`), bỏ khóa hàng `FOR UPDATE`/`FOR SHARE`, dùng `ON CONFLICT (...) DO UPDATE` và chuẩn hóa mốc ngày/giờ mà không làm thay đổi công thức nghiệp vụ.
 
 Khi chuyển khỏi tháng đang mở, Tổng quan cho phép khóa rồi chuyển, chuyển và giữ tháng mở, hoặc ở lại. Chốt kỳ yêu cầu khóa các tháng đã mở hoặc có phát sinh trong khoảng kỳ. Tháng chưa mở và trống được bỏ qua.
+
+Tổng quan và sổ tháng Xưởng trừ giảm nợ đã xác nhận khỏi doanh thu theo ngày ghi thu.

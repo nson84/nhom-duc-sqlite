@@ -1653,10 +1653,12 @@ public class StockDocumentService {
 						BigDecimal.class, documentId)
 				: "PURCHASE".equals(type)
 						? jdbc.queryForObject("""
-								SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
-								WHERE reference_type = 'STOCK_DOCUMENT' AND reference_id = ?
-								  AND category = 'PURCHASE_PAYMENT' AND status = 'CONFIRMED'
-								""", BigDecimal.class, documentId)
+								SELECT COALESCE(decimal_sum(amount), '0') FROM (
+                                    SELECT amount FROM financial_transactions WHERE reference_type='STOCK_DOCUMENT'
+                                      AND reference_id=? AND category='PURCHASE_PAYMENT' AND status='CONFIRMED'
+                                    UNION ALL SELECT amount FROM customer_supplier_offsets WHERE purchase_id=? AND void_reason IS NULL
+                                )
+								""", BigDecimal.class, documentId, documentId)
 						: BigDecimal.ZERO;
 		return value == null ? BigDecimal.ZERO : value;
 	}

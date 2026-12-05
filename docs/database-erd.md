@@ -78,3 +78,5 @@ SQLite V57 thêm `factory_raw_counts.unit_price_per_kg` cho giá tồn nhập ta
 V59 thêm customer_paper_ledger lưu sự kiện theo khách, ngày hiệu lực và phiếu thu nguồn. Mỗi khách có tối đa một số dư sổ giấy ban đầu.
 
 V60 giữ lại sự kiện cũ, thêm phiên bản EDIT và DELETE. Số dư có hiệu lực là phiên bản cuối tại ngày xem.
+
+V61 bổ sung discount_vnd (mặc định 0), settlement_from và settlement_to trên financial_transactions. Trạng thái phiếu quyết định hiệu lực cả tiền thu và tiền giảm.

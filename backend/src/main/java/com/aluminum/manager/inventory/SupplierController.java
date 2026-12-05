@@ -27,9 +27,13 @@ public class SupplierController {
             SELECT d.supplier_id, d.id, d.document_code, d.document_date, d.counterparty_name, d.total_amount, d.freight_amount,
                    COALESCE((SELECT decimal_sum(item.quantity_base) FROM stock_document_items item
                      WHERE item.document_id = d.id), '0') AS quantity_kg,
-                   COALESCE((SELECT decimal_sum(f.amount) FROM financial_transactions f
-                     WHERE f.shop_id = d.shop_id AND f.reference_type = 'STOCK_DOCUMENT'
-                       AND f.reference_id = d.id AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'), '0') AS paid
+                   COALESCE((SELECT decimal_sum(amount) FROM (
+                     SELECT f.amount FROM financial_transactions f
+                     WHERE f.shop_id=d.shop_id AND f.reference_type='STOCK_DOCUMENT'
+                       AND f.reference_id=d.id AND f.category='PURCHASE_PAYMENT' AND f.status='CONFIRMED'
+                     UNION ALL
+                     SELECT o.amount FROM customer_supplier_offsets o WHERE o.purchase_id=d.id AND o.void_reason IS NULL
+                   )), '0') AS paid
             FROM stock_documents d
             WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.is_internal = 0
               AND d.reversal_of_document_id IS NULL AND d.trashed_at IS NULL AND d.status = 'CONFIRMED'

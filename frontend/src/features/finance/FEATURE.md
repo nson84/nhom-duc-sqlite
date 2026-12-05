@@ -24,6 +24,10 @@ Form thanh toán công nợ cho chọn ngày thực tế từ ngày lập phiế
 
 ### `/thu-chi` — Sổ thu chi
 
+Bảng dành thêm chiều rộng cho mã phiếu dài, giới hạn tỷ lệ cột Nhóm và hỗ trợ cuộn ngang trên màn hình hẹp.
+
+Bộ lọc cho phép xem cả kỳ hoặc từng tháng trong kỳ, kể cả tháng thuộc năm dương lịch tiếp theo. Nhãn hiển thị ngày đầu và cuối đang lọc. Bộ lọc chỉ đổi phạm vi xem, còn việc lập phiếu dùng tháng làm việc ở Tổng quan.
+
 | | |
 |--|--|
 | File | `features/finance/FinancePage.tsx` |

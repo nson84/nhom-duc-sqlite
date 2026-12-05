@@ -65,6 +65,28 @@ import org.springframework.test.context.DynamicPropertySource;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SqliteBusinessLifecycleTest {
 
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void offsetReducesDebtWithoutCreatingCashAndCanBeVoided() {
+        actAs("xuong",UserRole.MANUFACTURING,ShopContext.MANUFACTURING);
+        var customer=customers.create(new CustomerRequest("Offset customer",null,null,true));
+        long shop=jdbc.queryForObject("SELECT shop_id FROM customers WHERE id=?",Long.class,customer.id());
+        long supplier=jdbc.queryForObject("INSERT INTO suppliers(shop_id,name,name_key) VALUES(?,'Offset supplier','offset supplier') RETURNING id",Long.class,shop);
+        LocalDate day=LocalDate.now().minusYears(5);
+        String timestamp=com.aluminum.manager.common.SqlDialect.bindDateTime(day.atStartOfDay());
+        jdbc.update("INSERT INTO stock_documents(shop_id,document_code,document_type,status,document_date,customer_id,total_amount) VALUES(?,'OFFSET-SALE','SALE','CONFIRMED',?,?,'176130000')",shop,timestamp,customer.id());
+        long purchase=jdbc.queryForObject("INSERT INTO stock_documents(shop_id,document_code,document_type,status,document_date,supplier_id,total_amount) VALUES(?,'OFFSET-PURCHASE','PURCHASE','CONFIRMED',?,?,'67210000') RETURNING id",Long.class,shop,timestamp,supplier);
+        var input=new CustomerService.OffsetInput(UUID.randomUUID(),purchase,supplier,day,day,day,67210000);
+        int cashBefore=jdbc.queryForObject("SELECT COUNT(*) FROM financial_transactions",Integer.class);
+        customers.offset(customer.id(),input);
+        customers.offset(customer.id(),input);
+        assertEquals(1,customers.offsets(customer.id()).size());
+        assertEquals(108920000L,customers.get(customer.id()).outstandingDebt().longValueExact());
+        assertEquals(cashBefore,jdbc.queryForObject("SELECT COUNT(*) FROM financial_transactions",Integer.class));
+        customers.voidOffset(customer.id(),input.requestId().toString(),"Test");
+        assertEquals(176130000L,customers.get(customer.id()).outstandingDebt().longValueExact());
+    }
+
 	@TempDir
 	static Path tempDir;
 
@@ -108,6 +130,44 @@ class SqliteBusinessLifecycleTest {
 		SecurityContextHolder.clearContext();
 		ShopContext.clear();
 	}
+
+    @Test
+    void excessiveSettlementDiscountRollsBackReceipt() {
+        actAs("xuong",UserRole.MANUFACTURING,ShopContext.MANUFACTURING);
+        long id=customers.create(new CustomerRequest("Discount limit test",null,null,true)).id();
+        LocalDate day=LocalDate.now().minusDays(5);
+        var input=new CustomerService.ReceiptInput(UUID.randomUUID(),day,new BigDecimal("96500000"),"CASH",null,"Hiếu","Hải",146000L,day,day);
+        assertThrows(BusinessException.class,()->customers.receive(id,input));
+        assertTrue(customers.receipts(id).isEmpty());
+        assertEquals(0L,customers.get(id).outstandingDebt().longValueExact());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void settlementDiscountKeepsCashSeparateAndRetriesOnce() {
+        actAs("xuong",UserRole.MANUFACTURING,ShopContext.MANUFACTURING);
+        long id=customers.create(new CustomerRequest("Discount test",null,null,true)).id();
+        LocalDate day=LocalDate.now().minusDays(2);
+        jdbc.update("INSERT INTO stock_documents(shop_id,document_code,document_type,status,document_date,customer_id,total_amount) VALUES(?, 'DISCOUNT-TEST','SALE','CONFIRMED',?,?,'96646000')",jdbc.queryForObject("SELECT shop_id FROM customers WHERE id=?",Long.class,id),com.aluminum.manager.common.SqlDialect.bindDateTime(day.atStartOfDay()),id);
+        var input=new CustomerService.ReceiptInput(UUID.randomUUID(),day.plusDays(1),new BigDecimal("96500000"),"TRANSFER",null,"Hiếu","Hải",146000L,day,day);
+        assertEquals(96646000L,customers.settlementBalance(id,day,day,null).longValueExact());
+        BigDecimal priorRevenue = finance.profitReport(day,day.plusDays(1)).revenue();
+        String code=customers.receive(id,input);
+        assertEquals(146000L,priorRevenue.subtract(finance.profitReport(day,day.plusDays(1)).revenue()).longValueExact());
+        assertEquals(code,customers.receive(id,input));
+        assertEquals(1,customers.receipts(id).size());
+        assertThrows(BusinessException.class,()->customers.settlementBalance(id,day.minusDays(1),day,null));
+        assertEquals(0L,customers.settlementBalance(id,day,day,null).longValueExact());
+        assertEquals(0L,customers.get(id).outstandingDebt().longValueExact());
+        assertEquals(96500000L,customers.get(id).receivedAmount().longValueExact());
+        customers.updateReceipt(id,code,new CustomerService.ReceiptInput(UUID.randomUUID(),day.plusDays(1),input.amount(),"TRANSFER",null,"Hiếu","Hải"));
+        assertEquals(146000L,customers.get(id).outstandingDebt().longValueExact());
+        customers.updateReceipt(id,code,input);
+        jdbc.update("UPDATE financial_transactions SET status='VOID' WHERE transaction_code=?",code);
+        assertEquals(96646000L,customers.get(id).outstandingDebt().longValueExact());
+        assertEquals(0L,customers.get(id).receivedAmount().longValueExact());
+        assertEquals(0,priorRevenue.compareTo(finance.profitReport(day,day.plusDays(1)).revenue()));
+    }
 
 	@Test
 	@org.springframework.transaction.annotation.Transactional

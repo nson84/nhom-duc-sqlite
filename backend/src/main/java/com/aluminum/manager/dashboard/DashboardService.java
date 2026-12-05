@@ -46,7 +46,11 @@ public class DashboardService {
 				  AND is_internal = 0
 				  AND document_date >= ? AND document_date < ?
 				""", range);
-		BigDecimal purchaseAmount = money("""
+		revenue = revenue.subtract(money("""
+                SELECT COALESCE(decimal_sum(discount_vnd),'0') FROM financial_transactions
+                WHERE status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+                """,range));
+        BigDecimal purchaseAmount = money("""
 				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
 				WHERE document_type = 'PURCHASE' AND status = 'CONFIRMED'
 				  AND document_date >= ? AND document_date < ?
@@ -87,7 +91,11 @@ public class DashboardService {
 				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED' AND d.is_internal = 0
 				  AND d.document_date >= ? AND d.document_date < ?
 				""", range);
-		BigDecimal expenses = money("""
+		cash = cash.add(money("""
+                SELECT COALESCE(decimal_sum(amount),'0') FROM financial_transactions
+                WHERE reference_type='CUSTOMER_RECEIPT' AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+                """,range));
+        BigDecimal expenses = money("""
 				SELECT COALESCE(decimal_sum(amount), '0')
 				FROM financial_transactions
 				WHERE transaction_type = 'EXPENSE'
@@ -145,13 +153,18 @@ public class DashboardService {
 		String end = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 		return jdbc.queryForObject("""
 				SELECT COALESCE(decimal_sum(decimal_max(decimal_subtract(d.total_amount, COALESCE((
-				    SELECT decimal_sum(f.amount) FROM financial_transactions f
-				    WHERE f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = d.id
-				      AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
+				    SELECT decimal_sum(amount) FROM (
+				        SELECT f.amount FROM financial_transactions f
+				        WHERE f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = d.id
+				          AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
+				        UNION ALL
+				        SELECT o.amount FROM customer_supplier_offsets o
+				        WHERE o.purchase_id=d.id AND o.void_reason IS NULL AND o.effective_date<date(?)
+				    )
 				), '0')), '0')), '0') FROM stock_documents d
 				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 				  AND d.is_internal = 0 AND d.document_date >= ? AND d.document_date < ?
-				""", BigDecimal.class, shops.currentId(),
+				""", BigDecimal.class, end, shops.currentId(),
 				SqlDialect.bindDateTime(range.from().atStartOfDay()), end);
 	}
 
@@ -414,7 +427,15 @@ public class DashboardService {
 			}
 		}, start, end);
 		jdbc.query(shops.apply("""
-				SELECT DATE(d.document_date) AS day,
+				SELECT date(transaction_date) AS day, decimal_sum(discount_vnd) AS discount FROM financial_transactions
+                WHERE status='CONFIRMED' AND discount_vnd>0 AND transaction_date>=? AND transaction_date<?
+                GROUP BY date(transaction_date)
+                """), rs -> {
+            MutablePoint point = points.get(SqlDialect.readDate(rs,"day"));
+            if (point != null) point.revenue = point.revenue.subtract(rs.getBigDecimal("discount"));
+        },start,end);
+        jdbc.query(shops.apply("""
+                SELECT DATE(d.document_date) AS day,
 				       CASE WHEN COUNT(*) = COUNT(i.cost_total_snapshot) THEN COALESCE(decimal_sum(i.cost_total_snapshot), '0') ELSE NULL END AS cogs
 				FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
@@ -444,7 +465,15 @@ public class DashboardService {
 				point.cash = scale(rs.getBigDecimal("cash_collected"));
 			}
 		}, start, end);
-		List<DashboardPoint> result = new ArrayList<>();
+		jdbc.query(shops.apply("""
+            SELECT date(transaction_date) AS day, decimal_sum(amount) AS cash FROM financial_transactions
+            WHERE reference_type='CUSTOMER_RECEIPT' AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
+            GROUP BY date(transaction_date)
+            """), rs -> {
+            MutablePoint point = points.get(SqlDialect.readDate(rs,"day"));
+            if (point != null) point.cash = point.cash.add(rs.getBigDecimal("cash"));
+        },start,end);
+        List<DashboardPoint> result = new ArrayList<>();
 		points.forEach((day, point) -> result.add(new DashboardPoint(
 				day,
 				point.revenue,
