@@ -158,7 +158,7 @@ Phiếu nhập/bán mới mặc định Ghi từ app. Chọn Ghi từ sổ để
 Khi chốt sổ tháng Phân phối qua màn Chốt sổ tháng, cùng số cân cập nhật tồn dùng để bán và được gom theo loại trong bản chốt. Số tồn dùng để bán được chuyển tiếp theo biến động kho.
 
 
-Nhập kho Xưởng có Lịch sử nhập nội bộ theo kỳ và tháng đang chọn ở Tổng quan. Màn chi tiết mở từ lịch sử chỉ xem.
+Nhập kho có bộ lọc theo tháng hoặc cả kỳ, mặc định theo tháng ở Tổng quan. Khoảng xem áp dụng cho danh sách phiếu, lịch sử nhập nội bộ và công nợ từ phiếu nhập. Xưởng hiển thị khối lượng đã nhập từ khách trong khoảng này, tính từ các lô đã xác nhận còn hiệu lực. Ngày lập phiếu vẫn theo tháng làm việc. Màn chi tiết mở từ lịch sử nội bộ chỉ xem.
 
 Danh sách phiếu Nhập kho và Bán hàng hiển thị chứng từ trong phần giao giữa tháng và kỳ đã chọn.
 
@@ -194,7 +194,7 @@ Trên phiếu bán Xưởng theo ngày, khung sản phẩm có khoảng đệm g
 
 Phiếu bán Xưởng nhập cả tháng xếp ngày giao, sản phẩm, khối lượng, đơn vị và đơn giá trên một hàng ở màn hình rộng.
 
-Phiếu bán có ô chọn hoặc nhập tên sản phẩm. Khi bấm tạo phiếu với tên mới, app hỏi có muốn thêm sản phẩm. Sau khi lưu sản phẩm, form phiếu mở lại, giữ các giá trị đang nhập và gắn sản phẩm mới vào các dòng cùng tên. Bấm tạo phiếu lần nữa để lưu.
+Phiếu bán có ô chọn hoặc nhập tên sản phẩm. Khi bấm tạo phiếu với tên mới, app hỏi có muốn thêm sản phẩm. Sau khi lưu sản phẩm, form phiếu mở lại, giữ các giá trị đang nhập và gắn sản phẩm mới vào các dòng cùng tên. Danh sách gợi ý sản phẩm mở lại khi người dùng thao tác trên ô. Bấm tạo phiếu lần nữa để lưu.
 
 Sau khi lưu đợt nhập cả tháng, app quay về danh sách phiếu bán, xóa bộ lọc tìm kiếm và chọn danh sách Nháp nếu đợt vừa lưu là phiếu nháp. Các phiếu hiển thị ngày giao của từng dòng đã nhập.
 
@@ -219,3 +219,19 @@ Phiếu bán cho chọn giá từng dòng hoặc giá chung cả phiếu ở lu�
 Danh sách Bán hàng hiển thị cột Khối lượng (kg), cộng khối lượng thực của các dòng trong mỗi phiếu.
 
 Phiếu bán theo ngày và theo tháng mở form Thêm khách hàng khi bấm tạo với tên mới. Sau khi lưu khách, form giữ các dòng hàng và chờ người dùng bấm tạo phiếu.
+
+Phiếu bán khách có ghi chú giao nhận trong từng dòng hàng và giảm giá trực tiếp. Các ô này thu gọn mặc định. Khi nhập cả tháng, mở mục tùy chọn trên từng dòng để nhập giảm giá cho phiếu tương ứng. Chi tiết và bản in hiển thị ghi chú, tiền hàng, giảm giá và tổng sau giảm.
+
+Dòng sản phẩm bán mới để trống khối lượng cho đến khi người dùng nhập.
+
+Xưởng đánh dấu nhôm mua lại trên từng dòng phiếu nhập. Tồn kho hiển thị lô theo phiếu nhập và cho đối chiếu số kg thực còn của lô cũ. Phiếu bán theo ngày hoặc theo tháng chọn lô cho từng dòng, điền số kg lấy từ lô. Ô Nguồn thường tự tính khối lượng dòng bán trừ số kg lấy từ lô. Chi tiết phiếu bán và bản in hiển thị dòng hàng như phiếu thông thường.
+
+Trang Nhập kho của xưởng có nút Nhập nhôm từ khách. Mọi dòng trên phiếu mở từ nút này được đánh dấu mua lại. Trang Tồn kho hiển thị tổng kg đã mua từ khách qua tất cả các kỳ, kể cả lô đang chờ đối chiếu số thực còn.
+
+Chi tiết phiếu nhập hiển thị thực chi và số tiền đã bù trừ. Bộ lọc và trạng thái thanh toán của phiếu nhập ngoài tính theo tổng thực chi và khoản bù trừ còn hiệu lực.
+
+Nhập kho Xưởng có mục Hàng nhập từ khách, dùng chung bộ lọc tháng và cả kỳ. Các phiếu có dòng mua lại hiện nhãn Mua lại từ khách.
+
+Phiếu bán chỉ cho chọn lô mua lại có ngày nhập từ ngày giao trở về trước. Khi nhập cả tháng, áp dụng ngày giao riêng của từng dòng. Khi sửa ngày giao về trước ngày nhập lô đã chọn, form yêu cầu chọn lại lô trước khi lưu.
+
+Dropdown trên phiếu bán hiện lô đúng loại và đã đến ngày nhập đang chờ đối chiếu với nhãn Chờ đối chiếu tồn kho. Cần ghi số kg thực còn ở Tồn kho để chọn lô.

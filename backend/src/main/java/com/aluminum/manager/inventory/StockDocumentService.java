@@ -94,6 +94,10 @@ public class StockDocumentService {
 	 */
 	@Transactional(readOnly = true)
 	public List<DocumentSummary> list(String type, String filter, LocalDate from, LocalDate to, String query) {
+		return list(type, filter, from, to, query, null);
+	}
+
+	public List<DocumentSummary> list(String type, String filter, LocalDate from, LocalDate to, String query, String purchaseSource) {
 		String bucket = filter == null || filter.isBlank() ? "all" : filter.trim().toLowerCase();
 		boolean internalHistory = "internal-history".equals(bucket);
 		if (internalHistory) {
@@ -112,18 +116,24 @@ public class StockDocumentService {
 		}
 		StringBuilder sql = new StringBuilder("""
 				SELECT d.id, d.document_code, d.document_type, d.status, d.document_date, d.counterparty_name,
-				       d.customer_id, d.total_amount, d.payment_status, d.is_internal, d.internal_pair_document_id,
+				       d.customer_id, d.total_amount, %s AS effective_payment_status, d.is_internal, d.internal_pair_document_id,
 				       p.document_code AS pair_code, d.trashed_at,
+				       EXISTS (SELECT 1 FROM stock_document_items i WHERE i.document_id=d.id AND i.buyback=1) AS buyback,
 				       COALESCE((SELECT decimal_sum(i.quantity_base) FROM stock_document_items i WHERE i.document_id = d.id), '0') AS quantity_kg
 				FROM stock_documents d
 				LEFT JOIN stock_documents p ON p.id = d.internal_pair_document_id
 				LEFT JOIN customers cust ON cust.id = d.customer_id
 				WHERE 1 = 1
-				""" + shops.shopOnly("d"));
+				""".formatted(EFFECTIVE_PAYMENT_STATUS) + shops.shopOnly("d"));
 		List<Object> args = new ArrayList<>();
 		if (type != null && !type.isBlank()) {
 			sql.append(" AND d.document_type = ?");
 			args.add(type);
+		}
+		if (!internalHistory && "PURCHASE".equals(type)) {
+			String buybackExists = "EXISTS (SELECT 1 FROM stock_document_items i WHERE i.document_id=d.id AND i.buyback=1)";
+			if ("customer".equals(purchaseSource)) sql.append(" AND ").append(buybackExists);
+			if ("standard".equals(purchaseSource)) sql.append(" AND NOT ").append(buybackExists);
 		}
 		switch (bucket) {
 			case "internal-history" -> sql.append(" AND d.is_internal = 1 AND d.status = 'CONFIRMED' AND d.trashed_at IS NULL");
@@ -131,11 +141,11 @@ public class StockDocumentService {
 			case "draft" -> sql.append(" AND d.trashed_at IS NULL AND d.status = 'DRAFT'");
 			case "voided" -> sql.append(" AND d.trashed_at IS NULL AND d.status = 'CANCELLED'");
 			case "partial" -> sql.append(
-					" AND d.trashed_at IS NULL AND d.status = 'CONFIRMED' AND d.payment_status = 'PARTIAL'");
+					" AND d.trashed_at IS NULL AND d.status = 'CONFIRMED' AND effective_payment_status = 'PARTIAL'");
 			case "paid" -> sql.append(
-					" AND d.trashed_at IS NULL AND d.status = 'CONFIRMED' AND d.payment_status = 'PAID'");
+					" AND d.trashed_at IS NULL AND d.status = 'CONFIRMED' AND effective_payment_status = 'PAID'");
 			case "unpaid" -> sql.append(
-					" AND d.trashed_at IS NULL AND d.status = 'CONFIRMED' AND d.payment_status = 'UNPAID'");
+					" AND d.trashed_at IS NULL AND d.status = 'CONFIRMED' AND effective_payment_status = 'UNPAID'");
 			default -> sql.append(" AND d.trashed_at IS NULL");
 		}
 		if (from != null) {
@@ -149,8 +159,8 @@ public class StockDocumentService {
 		if (query != null && !query.isBlank()) {
 			sql.append("""
 					 AND (d.document_code LIKE ?
-					   OR IFNULL(d.counterparty_name, '') LIKE ?
-					   OR IFNULL(cust.name, '') LIKE ?
+					   OR search_key(d.counterparty_name) LIKE search_key(?)
+					   OR search_key(cust.name) LIKE search_key(?)
 					   OR IFNULL(cust.phone, '') LIKE ?)
 					""");
 			String like = "%" + query.trim() + "%";
@@ -173,12 +183,12 @@ public class StockDocumentService {
 				rs.getString("counterparty_name"),
 				SqlDialect.readNullableLong(rs, "customer_id"),
 				rs.getBigDecimal("total_amount"),
-				rs.getString("payment_status"),
+				rs.getString("effective_payment_status"),
 				rs.getBoolean("is_internal"),
 				SqlDialect.readNullableLong(rs, "internal_pair_document_id"),
 				rs.getString("pair_code"),
 				SqlDialect.readDateTime(rs, "trashed_at"),
-				rs.getBigDecimal("quantity_kg")),
+				rs.getBigDecimal("quantity_kg"), rs.getBoolean("buyback")),
 				args.toArray());
 	}
 
@@ -288,13 +298,35 @@ public class StockDocumentService {
 		return doc;
 	}
 
+	private static final String PURCHASE_OFFSET = """
+			COALESCE((SELECT decimal_sum(o.amount) FROM customer_supplier_offsets o
+			          WHERE o.purchase_id=d.id AND o.void_reason IS NULL), '0')
+			""";
+
+	private static final String PURCHASE_SETTLED = """
+			decimal_add(%s, COALESCE((
+			    SELECT decimal_sum(f.amount) FROM financial_transactions f
+			    WHERE f.reference_type='STOCK_DOCUMENT' AND f.reference_id=d.id
+			      AND f.category='PURCHASE_PAYMENT' AND f.status='CONFIRMED'
+			), '0'))
+			""".formatted(PURCHASE_OFFSET);
+
+	private static final String EFFECTIVE_PAYMENT_STATUS = """
+			CASE WHEN d.document_type='PURCHASE' AND d.status='CONFIRMED' AND d.is_internal=0
+			      AND d.reversal_of_document_id IS NULL THEN
+			    CASE WHEN decimal_compare(%s, d.total_amount)>=0 THEN 'PAID'
+			         WHEN decimal_compare(%s, '0')>0 THEN 'PARTIAL' ELSE 'UNPAID' END
+			     ELSE d.payment_status END
+			""".formatted(PURCHASE_SETTLED, PURCHASE_SETTLED);
+
 	private DocumentDto loadDocument(long id) {
 		List<DocumentDto> rows = jdbc.query("""
-				SELECT d.*, p.document_code AS pair_code
+				SELECT d.*, p.document_code AS pair_code, %s AS effective_payment_status,
+				       CASE WHEN d.document_type='PURCHASE' THEN %s ELSE '0' END AS offset_amount
 				FROM stock_documents d
 				LEFT JOIN stock_documents p ON p.id = d.internal_pair_document_id
 				WHERE d.id = ?
-				""", (rs, i) -> new DocumentDto(
+				""".formatted(EFFECTIVE_PAYMENT_STATUS, PURCHASE_OFFSET), (rs, i) -> new DocumentDto(
 				rs.getLong("id"),
 				rs.getString("document_code"),
 				rs.getString("document_type"),
@@ -309,7 +341,7 @@ public class StockDocumentService {
 				rs.getBigDecimal("discount_amount"),
 				rs.getBigDecimal("total_amount"),
 				paid(rs.getLong("id"), rs.getString("document_type")),
-				rs.getString("payment_status"),
+				rs.getString("effective_payment_status"),
 				rs.getString("payment_method"),
 				SqlDialect.readNullableLong(rs, "reversal_of_document_id"),
 				reversedBy(rs.getLong("id")),
@@ -321,7 +353,8 @@ public class StockDocumentService {
 				SqlDialect.readNullableLong(rs, "internal_pair_document_id"),
 				rs.getString("pair_code"),
 				SqlDialect.readDateTime(rs, "trashed_at"),
-				rs.getBoolean("paper_source"), SqlDialect.readNullableLong(rs, "supplier_id"), rs.getBigDecimal("freight_amount")), id);
+				rs.getBoolean("paper_source"), SqlDialect.readNullableLong(rs, "supplier_id"), rs.getBigDecimal("freight_amount"),
+				rs.getBigDecimal("offset_amount")), id);
 		if (rows.isEmpty()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy phiếu", null);
 		}
@@ -512,6 +545,11 @@ public class StockDocumentService {
 					"Ngày lập phiếu không được sau ngày đã thanh toán", null);
 		}
 		BigDecimal paidAmount = paid(id, doc.type());
+		if ("PURCHASE".equals(doc.type()) && Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS(SELECT 1 FROM stock_document_items p WHERE p.document_id=? AND p.buyback=1
+				  AND (p.buyback_opening_kg IS NULL OR decimal_compare(p.buyback_opening_kg,p.quantity_base)<>0
+				    OR EXISTS(SELECT 1 FROM stock_document_items s WHERE s.buyback_lot_id=p.id)))
+				""", Boolean.class,id))) throw lotError("Lô mua lại đã đối chiếu hoặc đã gắn phiếu bán");
 		BigDecimal newTotal = totals(buildLines(request), request.discountAmount()).total();
 		if (paidAmount.compareTo(newTotal) > 0) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
@@ -644,6 +682,11 @@ public class StockDocumentService {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu chưa có dòng hàng", null);
 		}
 		if ("SALE".equals(doc.type())) {
+			if (Boolean.TRUE.equals(jdbc.queryForObject("""
+					SELECT EXISTS(SELECT 1 FROM stock_document_items s LEFT JOIN buyback_lots l ON l.id=s.buyback_lot_id
+					  WHERE s.document_id=? AND s.buyback_lot_id IS NOT NULL GROUP BY s.buyback_lot_id
+					  HAVING l.remaining IS NULL OR decimal_compare(decimal_sum(s.buyback_kg),l.remaining)>0)
+					""", Boolean.class,id))) throw lotError("Lô mua lại không còn đủ kg. Hãy sửa số kg trước khi xác nhận");
 			Integer areaLines = jdbc.queryForObject("""
 					SELECT COUNT(*) FROM stock_document_items
 					WHERE document_id = ? AND (billing_unit = 'm2' OR unit_name_snapshot IN ('m²', 'm2'))
@@ -842,6 +885,10 @@ public class StockDocumentService {
 			jdbc.queryForObject("SELECT id FROM stock_documents WHERE id = ?", Long.class, documentId);
 		DocRow original = lock(id);
 		requireSupported(original.type());
+		if ("PURCHASE".equals(original.type()) && Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS(SELECT 1 FROM buyback_lots l JOIN stock_document_items p ON p.id=l.id
+				 WHERE p.document_id=? AND l.remaining IS NOT NULL AND decimal_compare(l.buyback_opening_kg,l.remaining)>0)
+				""", Boolean.class,id))) throw lotError("Lô mua lại đã xuất bán");
 		Long pairId = jdbc.queryForObject(
 				"SELECT internal_pair_document_id FROM stock_documents WHERE id = ?", Long.class, id);
 		Long expectedPair = affectedDocuments.stream().filter(documentId -> documentId != id).findFirst().orElse(null);
@@ -925,13 +972,13 @@ public class StockDocumentService {
 					    quantity_document, factor_to_base_snapshot,
 					    quantity_base, unit_price, line_discount, line_total, cost_per_base_snapshot,
 					    cost_total_snapshot, purchase_price_id, standard_cost_per_base_snapshot,
-					    standard_cost_total_snapshot, pricing_basis)
+					    standard_cost_total_snapshot, pricing_basis, line_note)
 					SELECT ?, product_id, category_id, unit_id, product_code_snapshot, product_name_snapshot,
 					       category_name_snapshot, unit_name_snapshot, billing_unit, width_m, height_m,
 					       quantity_document, factor_to_base_snapshot, quantity_base,
 					       unit_price, line_discount, line_total, cost_per_base_snapshot,
 					       cost_total_snapshot, purchase_price_id, standard_cost_per_base_snapshot,
-					       standard_cost_total_snapshot, pricing_basis
+					       standard_cost_total_snapshot, pricing_basis, line_note
 					FROM stock_document_items WHERE id = ?
 					""", reversalId, item.id());
 			// Phiếu bán xưởng theo kiểm kê cuối kỳ không có biến động kho để đảo.
@@ -1480,7 +1527,7 @@ public class StockDocumentService {
 						WHERE i.category_id = ? AND d.shop_id = ?
 						  AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 						  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-						  AND d.document_date <= ?
+						  AND d.is_internal=0 AND i.buyback=0 AND d.document_date <= ?
 						ORDER BY d.document_date DESC, i.id DESC LIMIT 1
 						""", (rs, row) -> new FactoryReference(rs.getLong("id"), rs.getBigDecimal("cost_per_kg")), category.id(),
 						shops.currentId(), SqlDialect.bindDateTime(request.documentDate()));
@@ -1489,13 +1536,49 @@ public class StockDocumentService {
 					referenceCost = prices.get(0).costPerKg().setScale(6, InventoryMath.ROUNDING);
 				}
 			}
+			boolean buyback = Boolean.TRUE.equals(item.buyback());
+			if (buyback && (!"PURCHASE".equals(request.documentType()) || shops.isDistribution() || Boolean.TRUE.equals(request.internal())))
+				throw lotError("Chỉ đánh dấu mua lại trên phiếu nhập ngoài của xưởng");
+			if (item.buybackLotId()!=null || item.buybackKg()!=null || item.materialKg()!=null) {
+				BigDecimal kg=item.buybackKg();
+				BigDecimal material = item.materialKg()==null ? quantityBase : item.materialKg();
+				if (!"SALE".equals(request.documentType()) || shops.isDistribution() || Boolean.TRUE.equals(request.internal()) || kg==null || item.buybackLotId()==null
+						|| kg.signum()<=0 || kg.compareTo(material)>0)
+					throw lotError("Số kg lấy từ lô phải lớn hơn 0 và tối đa bằng khối lượng vật tư sử dụng");
+				var costs=jdbc.queryForList("""
+						SELECT cost FROM buyback_lots WHERE id=? AND shop_id=? AND category_id=? AND day<=?
+						  AND remaining IS NOT NULL
+						""", BigDecimal.class,item.buybackLotId(),shops.currentId(),category.id(),request.documentDate().toLocalDate().toString());
+				if (costs.isEmpty()) throw lotError("Lô mua lại chưa đối chiếu hoặc không phù hợp với ngày và loại nhôm");
+				BigDecimal regularKg=material.subtract(kg);
+				BigDecimal regular=referenceCost;
+				if (regularKg.signum()>0 && regular==null) throw lotError("Thiếu giá vốn cho phần nhôm nguồn thường");
+				referenceCost=kg.multiply(costs.get(0)).add(regularKg.multiply(regular==null ? BigDecimal.ZERO : regular))
+						.divide(quantityBase,6,InventoryMath.ROUNDING);
+			}
 			lines.add(new Line(
 					product, category, unit, billing, width, height, unitNameSnapshot, quantity, factor, quantityBase,
 					unitPrice, discount, sourceItemId, referenceCost,
-					"SALE".equals(request.documentType()) && !internalSale ? item.enteredCostPerKg() : null,
-					lineTotal, linePricingBasis));
+					"SALE".equals(request.documentType()) && !internalSale && item.buybackLotId()==null ? item.enteredCostPerKg() : null,
+					lineTotal, linePricingBasis, blank(item.lineNote()),buyback,item.buybackLotId(),item.buybackKg(),item.materialKg()));
 		}
 		return lines;
+	}
+
+	@Transactional
+	public void reconcileBuyback(long id, BigDecimal kg) {
+		shops.requireManufacturing();
+		if (kg==null || kg.signum()<0 || kg.scale()>6 || jdbc.update("""
+				UPDATE stock_document_items SET buyback_opening_kg=?
+				WHERE id=? AND id IN (SELECT id FROM buyback_lots WHERE shop_id=?)
+				  AND buyback_opening_kg IS NULL AND decimal_compare(quantity_base,?)>=0
+				""",SqlDialect.scaleQty(kg),id,shops.currentId(),SqlDialect.scaleQty(kg))!=1)
+			throw lotError("Lô đã đối chiếu hoặc số kg vượt khối lượng nhập");
+		audit.record(CurrentAdmin.get().id(),"RECONCILE_BUYBACK","stock_document_items",String.valueOf(id),"Kg thực còn: "+kg);
+	}
+
+	private static BusinessException lotError(String message) {
+		return new BusinessException(ErrorCode.VALIDATION_ERROR,message,null);
 	}
 
 	private static BigDecimal pricedLineTotal(String pricingBasis, BigDecimal quantity, BigDecimal kg, BigDecimal price) {
@@ -1529,7 +1612,10 @@ public class StockDocumentService {
 				.reduce(BigDecimal.ZERO, BigDecimal::add)
 				.setScale(InventoryMath.MONEY_SCALE, InventoryMath.ROUNDING);
 		BigDecimal discount = discountAmount == null ? BigDecimal.ZERO : discountAmount;
-		BigDecimal total = InventoryMath.documentTotal(subtotal, discount);
+		if (discount.compareTo(subtotal) > 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Giảm giá không được vượt tổng tiền hàng", null);
+        }
+        BigDecimal total = InventoryMath.documentTotal(subtotal, discount);
 		return new Totals(subtotal, discount.setScale(InventoryMath.MONEY_SCALE, InventoryMath.ROUNDING), total);
 	}
 
@@ -1541,8 +1627,8 @@ public class StockDocumentService {
 					    unit_name_snapshot, billing_unit, width_m, height_m,
 					    quantity_document, factor_to_base_snapshot,
 				    quantity_base, unit_price, line_discount, line_total,
-				    factory_purchase_item_id, factory_reference_cost_per_kg, entered_cost_per_kg, pricing_basis)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				    factory_purchase_item_id, factory_reference_cost_per_kg, entered_cost_per_kg, pricing_basis, line_note, buyback, buyback_opening_kg, buyback_lot_id, buyback_kg, material_kg)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					""", documentId, line.product().id(), line.category().id(), line.unit().id(),
 					line.product().code(), line.product().name(), line.category().name(),
 					line.unitNameSnapshot(), line.billingUnit(),
@@ -1556,7 +1642,8 @@ public class StockDocumentService {
 					SqlDialect.scaleMoney(line.lineTotal()),
 					line.factoryPurchaseItemId(),
 					SqlDialect.scaleQty(line.factoryReferenceCostPerKg()),
-					SqlDialect.scaleQty(line.enteredCostPerKg()), line.pricingBasis());
+					SqlDialect.scaleQty(line.enteredCostPerKg()), line.pricingBasis(), line.lineNote(),line.buyback(),line.buyback()?SqlDialect.scaleQty(line.quantityBase()):null,
+					line.buybackLotId(),SqlDialect.scaleQty(line.buybackKg()),SqlDialect.scaleQty(line.materialKg()));
 		}
 	}
 
@@ -1643,7 +1730,7 @@ public class StockDocumentService {
 				rs.getBigDecimal("standard_cost_per_base_snapshot"),
 				rs.getBigDecimal("standard_cost_total_snapshot"),
 				SqlDialect.readNullableLong(rs, "factory_purchase_item_id"),
-				rs.getBigDecimal("factory_reference_cost_per_kg"), rs.getBigDecimal("entered_cost_per_kg"), rs.getString("pricing_basis")), documentId);
+				rs.getBigDecimal("factory_reference_cost_per_kg"), rs.getBigDecimal("entered_cost_per_kg"), rs.getString("pricing_basis"), rs.getString("line_note"),rs.getBoolean("buyback"),SqlDialect.readNullableLong(rs,"buyback_lot_id"),rs.getBigDecimal("buyback_kg"),rs.getBigDecimal("material_kg")), documentId);
 	}
 
 	private BigDecimal paid(long documentId, String type) {
@@ -2148,7 +2235,7 @@ public class StockDocumentService {
 			BigDecimal widthM, BigDecimal heightM,
 			String unitNameSnapshot, BigDecimal quantity, BigDecimal factor, BigDecimal quantityBase,
 			BigDecimal unitPrice, BigDecimal discount, Long factoryPurchaseItemId,
-			BigDecimal factoryReferenceCostPerKg, BigDecimal enteredCostPerKg, BigDecimal lineTotal, String pricingBasis) {
+			BigDecimal factoryReferenceCostPerKg, BigDecimal enteredCostPerKg, BigDecimal lineTotal, String pricingBasis, String lineNote, boolean buyback, Long buybackLotId, BigDecimal buybackKg, BigDecimal materialKg) {
 	}
 
 	private record Totals(BigDecimal subtotal, BigDecimal discount, BigDecimal total) {

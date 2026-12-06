@@ -52,13 +52,23 @@ class SqliteSpringContextTest {
 	@Autowired
 	private SystemController systemController;
 
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+	@Test
+	void sqliteSearchMatchesVietnameseNamesWithoutAccents() {
+		assertEquals(Boolean.TRUE, jdbc.queryForObject(
+			"SELECT search_key(?) LIKE search_key(?)", Boolean.class, "Chú Quân Hường", "%CHU QUAN HUONG%"));
+		assertEquals("dang", jdbc.queryForObject("SELECT search_key(?)", String.class, "Đặng"));
+	}
+
 	@Test
 	void bootsFullApplicationOnSqliteWithJpaAuthSettingsAndReadiness() {
 		var ready = systemController.ready();
 		assertNotNull(ready);
 		assertNotNull(ready.data());
 		assertEquals("UP", ready.data().status());
-		assertEquals("63", ready.data().schemaVersion());
+		assertEquals("66", ready.data().schemaVersion());
 		assertEquals("sqlite", ready.data().databaseEngine());
 		assertEquals("spring-boot", ready.data().databaseName());
 

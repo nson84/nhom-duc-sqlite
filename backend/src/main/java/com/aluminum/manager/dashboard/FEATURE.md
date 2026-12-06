@@ -93,3 +93,4 @@ Profile `sqlite`: `DashboardService`, `YearEndBalanceService`, `MonthlyBookContr
 Khi chuyển khỏi tháng đang mở, Tổng quan cho phép khóa rồi chuyển, chuyển và giữ tháng mở, hoặc ở lại. Chốt kỳ yêu cầu khóa các tháng đã mở hoặc có phát sinh trong khoảng kỳ. Tháng chưa mở và trống được bỏ qua.
 
 Tổng quan và sổ tháng Xưởng trừ giảm nợ đã xác nhận khỏi doanh thu theo ngày ghi thu.
+Doanh thu dịch vụ được tính khi chốt tháng và được xem là phát sinh khi kiểm tra tháng cần khóa để chốt kỳ.

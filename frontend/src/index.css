@@ -640,7 +640,6 @@ textarea::placeholder,
   color: var(--color-text);
 }
 
-.ant-select-item-option-active:not(.ant-select-item-option-disabled),
 .ant-dropdown-menu-item:hover {
   background: var(--color-table-hover) !important;
 }
@@ -648,6 +647,15 @@ textarea::placeholder,
 .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
   background: var(--color-primary-soft) !important;
   font-weight: 650;
+}
+
+.ant-select-dropdown:has(.ant-select-item-option-active:not(.ant-select-item-option-disabled))
+  .ant-select-item-option-selected:not(.ant-select-item-option-active):not(.ant-select-item-option-disabled) {
+  background: transparent !important;
+}
+
+.ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+  background: var(--color-primary-soft) !important;
 }
 
 .roll-call-summary {
@@ -1439,8 +1447,35 @@ body,
     min-width: 0;
   }
 
-  .sale-line-card-compact > .sale-line-footer {
+  .sale-line-card-compact > .sale-line-footer,
+  .sale-line-card-compact > .sale-extra-fields {
     grid-column: 1 / -1;
+  }
+}
+
+.sale-extra-fields > summary {
+  width: fit-content;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  color: var(--color-primary);
+}
+
+.sale-extra-fields[open] > summary {
+  margin-bottom: 8px;
+}
+
+.sale-extra-fields-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .sale-extra-fields-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

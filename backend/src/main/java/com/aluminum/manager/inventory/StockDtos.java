@@ -33,9 +33,24 @@ public final class StockDtos {
 			Long factoryPurchaseItemId,
 			@DecimalMin(value = "0", inclusive = false)
 			@jakarta.validation.constraints.Digits(integer = 12, fraction = 6) BigDecimal enteredCostPerKg,
-			@jakarta.validation.constraints.Pattern(regexp = "LINE|KG|TA|TON") String pricingBasis
+			@jakarta.validation.constraints.Pattern(regexp = "LINE|KG|TA|TON") String pricingBasis, @Size(max = 500) String lineNote, Boolean buyback, Long buybackLotId,
+            @jakarta.validation.constraints.Digits(integer=12,fraction=6) BigDecimal buybackKg, @jakarta.validation.constraints.Digits(integer=12,fraction=6) BigDecimal materialKg
 	) {
+		public ItemRequest(Long productId, Long categoryId, Long unitId, BigDecimal quantityDocument, BigDecimal unitPrice,
+            BigDecimal lineDiscount, String billingUnit, BigDecimal widthM, BigDecimal heightM, BigDecimal stockQuantityKg,
+            Long factoryPurchaseItemId, BigDecimal enteredCostPerKg, String pricingBasis, String lineNote) {
+            this(productId, categoryId, unitId, quantityDocument, unitPrice, lineDiscount, billingUnit, widthM, heightM,
+                stockQuantityKg, factoryPurchaseItemId, enteredCostPerKg, pricingBasis, lineNote, false, null, null, null);
+        }
 		public ItemRequest(Long productId, Long categoryId, Long unitId, BigDecimal quantityDocument,
+                BigDecimal unitPrice, BigDecimal lineDiscount, String billingUnit, BigDecimal widthM,
+                BigDecimal heightM, BigDecimal stockQuantityKg, Long factoryPurchaseItemId,
+                BigDecimal enteredCostPerKg, String pricingBasis) {
+            this(productId, categoryId, unitId, quantityDocument, unitPrice, lineDiscount, billingUnit,
+                    widthM, heightM, stockQuantityKg, factoryPurchaseItemId, enteredCostPerKg, pricingBasis, null);
+        }
+
+        public ItemRequest(Long productId, Long categoryId, Long unitId, BigDecimal quantityDocument,
 				BigDecimal unitPrice, BigDecimal lineDiscount, String billingUnit, BigDecimal widthM,
 				BigDecimal heightM, BigDecimal stockQuantityKg, Long factoryPurchaseItemId, BigDecimal enteredCostPerKg) {
 			this(productId, categoryId, unitId, quantityDocument, unitPrice, lineDiscount, billingUnit,
@@ -146,7 +161,7 @@ public final class StockDtos {
 			Long factoryPurchaseItemId,
 			BigDecimal factoryReferenceCostPerKg,
 			BigDecimal enteredCostPerKg,
-			String pricingBasis
+			String pricingBasis, @Size(max = 500) String lineNote, boolean buyback, Long buybackLotId, BigDecimal buybackKg, @jakarta.validation.constraints.Digits(integer=12,fraction=6) BigDecimal materialKg
 	) {
 	}
 
@@ -190,7 +205,8 @@ public final class StockDtos {
 			LocalDateTime trashedAt,
 			boolean paperSource,
 			Long supplierId,
-			BigDecimal freightAmount
+			BigDecimal freightAmount,
+			BigDecimal offsetAmount
 	) {
 	}
 
@@ -208,7 +224,8 @@ public final class StockDtos {
 			Long internalPairDocumentId,
 			String internalPairDocumentCode,
 			LocalDateTime trashedAt,
-			BigDecimal quantityKg
+			BigDecimal quantityKg,
+			boolean buyback
 	) {
 	}
 

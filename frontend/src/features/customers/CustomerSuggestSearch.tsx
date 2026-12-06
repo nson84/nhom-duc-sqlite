@@ -99,6 +99,7 @@ export function CustomerSuggestSearch({
       style={{ width: style?.width ?? 320 }}
       value={text}
       options={uniqOptions}
+      filterOption={false}
       defaultActiveFirstOption={false}
       notFoundContent={fetching ? "Đang tìm…" : text.trim() ? "Không có gợi ý" : null}
       onSearch={setText}

@@ -97,6 +97,13 @@ public class SqliteDatabase {
                             return customerNameKey(first).compareTo(customerNameKey(second));
                         }
                     });
+                    Function.create(connection, "search_key", new Function() {
+                        @Override
+                        protected void xFunc() throws SQLException {
+                            String value = value_text(0);
+                            result(value == null ? "" : customerNameKey(value));
+                        }
+                    });
                     registerDecimalFunctions(connection);
                     return connection;
                 } catch (SQLException | RuntimeException ex) {

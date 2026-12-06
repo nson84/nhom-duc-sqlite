@@ -49,3 +49,6 @@ Kiểm kê cuối kỳ lưu đơn giá nhập tay trên dòng tồn và dùng s�
 Khi chuyển khỏi tháng đang mở, Tổng quan cho phép khóa rồi chuyển, chuyển và giữ tháng mở, hoặc ở lại. Chốt kỳ yêu cầu khóa các tháng đã mở hoặc có phát sinh trong khoảng kỳ. Tháng chưa mở và trống được bỏ qua.
 
 Quyết toán xưởng trừ giảm giá chốt sổ khỏi doanh thu thành phẩm theo ngày ghi nhận, độc lập với giá bán gốc trên phiếu.
+Quyết toán Xưởng hiển thị doanh thu dịch vụ riêng và tính khoản này vào lãi theo ngày ghi phí.
+
+Chọn lại giá tham chiếu thông thường chỉ nhận phiếu nhập ngoài của nhà cung cấp. Dòng bán có sử dụng lô mua lại giữ giá tham chiếu phối trộn theo phân bổ vật tư.

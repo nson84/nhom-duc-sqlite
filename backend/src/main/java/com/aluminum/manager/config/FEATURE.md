@@ -11,3 +11,4 @@
 ## Màn hình liên quan
 
 [auth](../../../../../../../../frontend/src/features/auth/FEATURE.md), [system](../../../../../../../../frontend/src/features/system/FEATURE.md)
+SQLite đăng ký search_key để tìm tên tiếng Việt theo dạng bỏ dấu.

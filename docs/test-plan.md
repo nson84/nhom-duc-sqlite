@@ -321,3 +321,5 @@ Công nợ nhà cung cấp: xác nhận phiếu có cước, lưu hồ sơ từ 
 Sổ cũ: kiểm tra thêm, sửa, xóa số dư, ngày hiệu lực, gửi lặp và giữ nguyên tổng tiền hàng và phiếu thu.
 
 SqliteBusinessLifecycleTest đối chiếu 96,646,000 đ tiền hàng với 96,500,000 đ thực thu và 146,000 đ giảm, thử gửi lại, sửa, hủy hiệu lực và từ chối vượt nợ.
+
+StockLifecycleSqliteTest kiểm tra lô mua lại, giá tham chiếu thường, xuất 6 kg lô cùng 4 kg nguồn thường, tranh chấp hai phiếu, đảo phiếu và đối chiếu tồn lô lịch sử.

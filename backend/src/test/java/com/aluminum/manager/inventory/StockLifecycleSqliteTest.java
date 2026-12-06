@@ -150,6 +150,20 @@ class StockLifecycleSqliteTest {
 	}
 
 	@Test
+	void saleDraftKeepsDeliveryNotesAndAppliesInvoiceDiscount() {
+		var item = new StockDtos.ItemRequest(product, category, unit, new BigDecimal("0.037"),
+				new BigDecimal("92000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "KG", "B nhận dòng này");
+		var input = new StockDtos.DocumentRequest("SALE", day, "Test customer", customer, "Hải", "B",
+				null, new BigDecimal("4000"), null, "B nhận thay khách", UUID.randomUUID().toString(), List.of(item), false);
+		var draft = transaction(() -> service.createDraft(input));
+		assertEquals(0, new BigDecimal("3404000").compareTo(draft.subtotal()));
+		assertEquals(0, new BigDecimal("3400000").compareTo(draft.totalAmount()));
+		assertEquals("B", draft.receivedBy());
+		assertEquals("B nhận thay khách", draft.notes());
+		assertEquals("B nhận dòng này", draft.items().get(0).lineNote());
+	}
+
+	@Test
 	void collectsSelectedCustomerInvoicesAtomicallyAndDoesNotChargeAgainOnRetry() {
 		confirm("PURCHASE", "10", "75000000");
 		var first = confirm("SALE", "1", "76000000");
@@ -660,6 +674,78 @@ class StockLifecycleSqliteTest {
 		assertEquals(0, new BigDecimal("8000").compareTo(decimalQuery(
 				"SELECT quantity_base FROM stock_balances WHERE product_id = ? AND category_id = ?", product, category)));
 		assertEquals(0, new BigDecimal("50000000").compareTo(service.get(sale.id()).paidAmount()));
+	}
+
+	@Test
+	void buybackSplitsCostAndReleasesOnlyUponReversal() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		unit = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id=? AND unit_name='kg'",Long.class,product);
+		confirm("PURCHASE","20","76000");
+		long lot = transaction(() -> service.confirm(service.createDraft(lotRequest("PURCHASE","6","55000",true,null,null)).id())).items().get(0).id();
+		var plain = transaction(() -> service.createDraft(request("SALE","1","95000")));
+		assertEquals(0,new BigDecimal("76000").compareTo(plain.items().get(0).factoryReferenceCostPerKg()));
+		var futureReceipt = lotRequest("PURCHASE", "6", "55000", true, null, null, day.plusDays(1));
+		long futureLot = transaction(() -> service.confirm(service.createDraft(futureReceipt).id())).items().get(0).id();
+		assertThrows(BusinessException.class,
+				() -> transaction(() -> service.createDraft(lotRequest("SALE", "6", "95000", false, futureLot, "6"))));
+		var sale = transaction(() -> service.createDraft(lotRequest("SALE","10","95000",false,lot,"6")));
+		var competing = transaction(() -> service.createDraft(lotRequest("SALE","1","95000",false,lot,"1")));
+		assertEquals(1, service.list("PURCHASE", "all", null, null, null, "standard").size());
+		var buybacks = service.list("PURCHASE", "all", null, null, null, "customer");
+		assertEquals(2, buybacks.size());
+		assertTrue(buybacks.stream().allMatch(StockDtos.DocumentSummary::buyback));
+		assertEquals(0,new BigDecimal("6").compareTo(decimalQuery("SELECT remaining FROM buyback_lots WHERE id=?",lot)));
+		var confirmed = transaction(() -> service.confirm(sale.id()));
+		assertEquals(0,new BigDecimal("63400").compareTo(confirmed.items().get(0).factoryReferenceCostPerKg()));
+		assertEquals(0,decimalQuery("SELECT remaining FROM buyback_lots WHERE id=?",lot).signum());
+		assertThrows(BusinessException.class,()->transaction(()->service.confirm(competing.id())));
+		transaction(()->service.reverse(sale.id(),"Trả lại vật tư"));
+		assertEquals(0,new BigDecimal("6").compareTo(decimalQuery("SELECT remaining FROM buyback_lots WHERE id=?",lot)));
+		transaction(()->service.confirm(competing.id()));
+		assertThrows(BusinessException.class,()->transaction(()->service.reverse(
+				jdbc.queryForObject("SELECT document_id FROM stock_document_items WHERE id=?",Long.class,lot),"Đã xuất")));
+	}
+
+	@Test
+	void historicalBuybackStartsOnlyAfterCountingActualRemainder() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		unit=jdbc.queryForObject("SELECT id FROM product_units WHERE product_id=? AND unit_name='kg'",Long.class,product);
+		var source=transaction(()->service.confirm(service.createDraft(lotRequest("PURCHASE","1222","55000",true,null,null)).id()));
+		long lot=source.items().get(0).id();
+		jdbc.update("UPDATE stock_document_items SET buyback_opening_kg=NULL WHERE id=?",lot);
+		assertThrows(BusinessException.class,()->transaction(()->service.createDraft(lotRequest("SALE","10","95000",false,lot,"6"))));
+		service.reconcileBuyback(lot,new BigDecimal("6"));
+		assertThrows(BusinessException.class,()->service.reconcileBuyback(lot,new BigDecimal("1222")));
+		assertEquals(0,new BigDecimal("6").compareTo(decimalQuery("SELECT remaining FROM buyback_lots WHERE id=?",lot)));
+	}
+
+	private StockDtos.DocumentRequest lotRequest(String type,String kg,String price,boolean purchase,Long lot,String used) {
+		return lotRequest(type, kg, price, purchase, lot, used, day);
+	}
+
+	private StockDtos.DocumentRequest lotRequest(String type, String kg, String price, boolean purchase, Long lot, String used, LocalDateTime documentDate) {
+		var item = new StockDtos.ItemRequest(product,category,unit,new BigDecimal(kg),new BigDecimal(price),BigDecimal.ZERO,
+				"kg",null,null,null,null,null,null,null,purchase,lot,used==null?null:new BigDecimal(used),null);
+		return new StockDtos.DocumentRequest(type,documentDate,"Test customer",customer,"Hải","Thuấn",null,BigDecimal.ZERO,
+				"CASH",null,UUID.randomUUID().toString(),List.of(item),false);
+	}
+
+	@Test
+	void purchasePaymentStatusIncludesOnlyActiveOffsets() {
+		var purchase = confirm("PURCHASE", "1", "67210000");
+		jdbc.update("""
+				INSERT INTO customer_supplier_offsets(request_id,customer_id,purchase_id,effective_date,settlement_from,settlement_to,amount)
+				VALUES ('offset-test', ?, ?, '2025-02-18', '2025-02-18', '2025-02-18', 67210000)
+				""", customer, purchase.id());
+		var settled = service.get(purchase.id());
+		assertEquals("PAID", settled.paymentStatus());
+		assertEquals(0, settled.offsetAmount().compareTo(new BigDecimal("67210000")));
+		assertEquals(purchase.id(), service.list("PURCHASE", "paid", null, null, null).get(0).id());
+		assertTrue(service.list("PURCHASE", "unpaid", null, null, null).isEmpty());
+		jdbc.update("UPDATE customer_supplier_offsets SET amount=10000000 WHERE request_id='offset-test'");
+		assertEquals("PARTIAL", service.get(purchase.id()).paymentStatus());
+		jdbc.update("UPDATE customer_supplier_offsets SET void_reason='Test' WHERE request_id='offset-test'");
+		assertEquals("UNPAID", service.get(purchase.id()).paymentStatus());
 	}
 
 	@Test

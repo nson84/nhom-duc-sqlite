@@ -86,3 +86,5 @@ Phiếu bán ngoài Xưởng dùng đơn vị giá KG có thể nhập đơn gi�
 Xác nhận nhiều phiếu bán nháp dùng quy tắc xác nhận từng phiếu trong cùng một giao dịch. Nếu một phiếu không hợp lệ, cả đợt không được ghi.
 
 Danh sách chứng từ trả thêm `quantityKg` từ tổng khối lượng quy đổi của các dòng.
+
+Lô mua lại dùng dòng phiếu nhập gốc. Số kg khả dụng bằng tồn lúc bắt đầu theo dõi trừ lượng dùng trên phiếu bán xác nhận còn hiệu lực. Xác nhận kiểm tra tổng kg theo lô trong giao dịch. Đảo phiếu bán hoàn lượng khả dụng. Giá vốn tham chiếu hỗn hợp lấy chi phí của từng nguồn chia kg giao. Giá tham chiếu thường loại lô mua lại. Phiếu nháp, bù trừ và đối chiếu tồn lô không phát sinh thêm giao dịch tiền.

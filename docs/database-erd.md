@@ -80,3 +80,7 @@ V59 thêm customer_paper_ledger lưu sự kiện theo khách, ngày hiệu lực
 V60 giữ lại sự kiện cũ, thêm phiên bản EDIT và DELETE. Số dư có hiệu lực là phiên bản cuối tại ngày xem.
 
 V61 bổ sung discount_vnd (mặc định 0), settlement_from và settlement_to trên financial_transactions. Trạng thái phiếu quyết định hiệu lực cả tiền thu và tiền giảm.
+V64 bổ sung stock_document_items.line_note dạng TEXT nullable để lưu ghi chú của từng dòng.
+V65 bổ sung customer_service_charges có khóa yêu cầu duy nhất và liên kết khách hàng.
+
+V66 bổ sung quan hệ từ dòng bán đến dòng nhập mua lại trên stock_document_items. View buyback_lots tính số còn từ các lần xuất đã xác nhận còn hiệu lực. Lô cũ lấy từ các phiếu bù trừ cần đối chiếu tồn trước khi dùng.

@@ -138,7 +138,8 @@ export const vndUnitPriceRules: Rule[] = [
 ];
 
 /** Số tiền thu / chi / trả nợ: nguyên + bội 500. */
-export const vndPaymentAmountRules: Rule[] = [
+export function paymentAmountRules(stepError = PAYMENT_AMOUNT_STEP_ERROR): Rule[] {
+  return [
   {
     validator: async (_, val) => {
       if (isEmptyFormNumber(val)) {
@@ -149,11 +150,14 @@ export const vndPaymentAmountRules: Rule[] = [
         throw new Error("Số tiền phải lớn hơn 0");
       }
       if (!isValidPaymentAmountVnd(n)) {
-        throw new Error(PAYMENT_AMOUNT_STEP_ERROR);
+        throw new Error(stepError);
       }
     },
   },
-];
+  ];
+}
+
+export const vndPaymentAmountRules = paymentAmountRules();
 
 /** InputNumber VND: không thập phân, không nút +/-, dấu phẩy ngàn, hậu tố đ. */
 export const vndInputNumberProps = {

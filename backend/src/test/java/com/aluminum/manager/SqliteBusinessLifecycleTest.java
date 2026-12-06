@@ -67,6 +67,26 @@ class SqliteBusinessLifecycleTest {
 
     @Test
     @org.springframework.transaction.annotation.Transactional
+    void serviceChargeEntersReceivableAndIsPaidWithGoods() {
+        actAs("xuong",UserRole.MANUFACTURING,ShopContext.MANUFACTURING);
+        long id=customers.create(new CustomerRequest("Khách dịch vụ thử",null,null,true)).id();
+        LocalDate day=LocalDate.now().minusYears(5);
+        jdbc.update("INSERT INTO stock_documents(shop_id,document_code,document_type,status,document_date,customer_id,total_amount,subtotal) SELECT shop_id,'SERVICE-SALE','SALE','CONFIRMED',?,id,'5000000','5000000' FROM customers WHERE id=?",
+                com.aluminum.manager.common.SqlDialect.bindDateTime(day.atStartOfDay()),id);
+        var charge=new CustomerService.ServiceChargeInput(UUID.randomUUID(),day,2000000,"Sửa cổng");
+        customers.addServiceCharge(id,charge);
+        customers.addServiceCharge(id,charge);
+        assertEquals(1,customers.serviceCharges(id).size());
+        assertEquals(2000000L,customers.get(id,day,day).serviceCharges().longValueExact());
+        assertEquals(7000000L,customers.get(id,day,day).outstandingDebt().longValueExact());
+        assertEquals(0L,customers.get(id,day,day).receivedAmount().longValueExact());
+        customers.receive(id,new CustomerService.ReceiptInput(UUID.randomUUID(),day,new BigDecimal("7000000"),"CASH",null,"Khách","Hải"));
+        assertEquals(0L,customers.get(id,day,day).outstandingDebt().longValueExact());
+        assertEquals(7000000L,customers.get(id,day,day).receivedAmount().longValueExact());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
     void offsetReducesDebtWithoutCreatingCashAndCanBeVoided() {
         actAs("xuong",UserRole.MANUFACTURING,ShopContext.MANUFACTURING);
         var customer=customers.create(new CustomerRequest("Offset customer",null,null,true));

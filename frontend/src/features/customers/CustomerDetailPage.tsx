@@ -1,4 +1,5 @@
 import { DebtOffsets } from "./DebtOffsets";
+import { ServiceCharges } from "./ServiceCharges";
 import {PaperLedger, type PaperEntry} from "./PaperLedger";
 import { voidFinanceTransaction } from "../finance/finance-api";
 import { api } from "../../services/api-client";
@@ -31,7 +32,7 @@ import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
 import { requiredNameRules } from "../../utils/name-rules";
 import { formatQtyInput } from "../../utils/vnd-input";
-import { isValidPaymentAmountVnd, PAYMENT_AMOUNT_STEP_ERROR, vndInputNumberProps, vndPaymentAmountRules } from "../../utils/vnd-input";
+import { isValidPaymentAmountVnd, PAYMENT_AMOUNT_STEP_ERROR, paymentAmountRules, vndInputNumberProps, vndPaymentAmountRules } from "../../utils/vnd-input";
 import { useCanWrite, useSession } from "../auth/auth-store";
 import { listBankAccounts, type BankAccount } from "../settings/bank-accounts-api";
 import { getSettings, type ShopSettings } from "../settings/settings-api";
@@ -312,17 +313,22 @@ export function CustomerDetailPage() {
           <Descriptions.Item label="Số phiếu bán">{summary.saleCount}</Descriptions.Item>
         </Descriptions>
       </Card>
-      {selectedRange && account?.id === customerId && <><PaperLedger key={customerId} id={customerId} entries={paper} periodNet={account.totalSales-account.receivedAmount-discountsInPeriod-offsetsInPeriod} balance={account.outstandingDebt} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} writable={canWrite && shop==="MANUFACTURING" && summary.shopCode===shop} reload={load}/><Card title="Tổng công nợ cả kỳ">
+      {selectedRange && account?.id === customerId && <><PaperLedger key={customerId} id={customerId} entries={paper} periodNet={account.totalSales+(account.serviceCharges ?? 0)-account.receivedAmount-discountsInPeriod-offsetsInPeriod} balance={account.outstandingDebt} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} writable={canWrite && shop==="MANUFACTURING" && summary.shopCode===shop} reload={load}/><Card title="Tổng công nợ cả kỳ">
         <Descriptions size="small" bordered column={{xs:1, sm:2}} styles={{label:{width:"25%"},content:{width:"25%"}}}>
-          <Descriptions.Item label="Tiền hàng trong kỳ">{formatMoney(account.totalSales)}</Descriptions.Item>
+          <Descriptions.Item label="Tiền hàng trước giảm">{formatMoney(account.totalSales + (account.invoiceDiscount ?? 0))}</Descriptions.Item>
           <Descriptions.Item label="Đã thu trong kỳ">{formatMoney(account.receivedAmount)}</Descriptions.Item>
-          <Descriptions.Item label="Đã giảm nợ">{formatMoney(discountsInPeriod)}</Descriptions.Item>
+          {!!account.serviceCharges && <Descriptions.Item label="Phí dịch vụ trong kỳ" span="filled">{formatMoney(account.serviceCharges)}</Descriptions.Item>}
+          <Descriptions.Item label="Đã giảm nợ">
+            {formatMoney(discountsInPeriod + (account.invoiceDiscount ?? 0))}
+          </Descriptions.Item>
           {offsetsInPeriod>0 && <Descriptions.Item label="Đã bù trừ" span="filled">{formatMoney(offsetsInPeriod)}</Descriptions.Item>}
-          <Descriptions.Item label={account.totalSales < account.receivedAmount + discountsInPeriod + offsetsInPeriod ? "Dư trong kỳ" : "Nợ trong kỳ"}>
-            {formatMoney(Math.abs(account.totalSales-account.receivedAmount-discountsInPeriod-offsetsInPeriod))}
+          <Descriptions.Item label={account.totalSales + (account.serviceCharges ?? 0) < account.receivedAmount + discountsInPeriod + offsetsInPeriod ? "Dư trong kỳ" : "Nợ trong kỳ"}>
+            {formatMoney(Math.abs(account.totalSales+(account.serviceCharges ?? 0)-account.receivedAmount-discountsInPeriod-offsetsInPeriod))}
           </Descriptions.Item>
         </Descriptions>
       </Card>
+      {summary.shopCode === "MANUFACTURING" && <ServiceCharges key={customerId} id={customerId}
+        writable={canWrite && shop===summary.shopCode} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} reload={load} />}
       {summary.shopCode === "MANUFACTURING" && <DebtOffsets key={customerId} id={customerId} name={summary.name} writable={canWrite && shop===summary.shopCode} reload={load} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} onTotal={setOffsetsInPeriod}/>}<Card title="Lịch sử thu tiền" extra={canWrite && shop === "MANUFACTURING" && summary.shopCode === shop &&
             <AppActionButton tone="pay" icon={<DollarOutlined />} onClick={() => {
               setEditingCode(undefined);
@@ -448,8 +454,8 @@ export function CustomerDetailPage() {
                 value={account ? formatMoney(Math.abs(account.outstandingDebt)) : "—"} />
             </Form.Item>
           </div>
-          <Form.Item name="amount" label="Số tiền khách trả" rules={[{required: true}, ...vndPaymentAmountRules]}>
-            <InputNumber {...vndInputNumberProps} min={500} style={{width:"100%"}} />
+          <Form.Item name="amount" label="Số tiền khách trả" rules={paymentAmountRules("Ví dụ: 1,000 hoặc 1,500 đ")}>
+            <InputNumber {...vndInputNumberProps} style={{width:"100%"}} />
           </Form.Item>
           {editingCode && <Typography.Paragraph type="secondary">
             Phiếu đang lưu · Thực thu {formatMoney(receipts.find(r=>r.code===editingCode)?.amount ?? 0)} · Giảm nợ {formatMoney(receipts.find(r=>r.code===editingCode)?.discount ?? 0)}
@@ -619,7 +625,8 @@ export function CustomerDetailPage() {
       {viewingId ? <InvoiceDetailModal workshop={workshop} documentId={viewingId} onClose={() => setViewingId(null)} /> : null}
 
       <AppActionButton tone="secondary" icon={<BellOutlined />} onClick={() => setRemindersOpen(true)}>Lịch nhắc nợ</AppActionButton>
-      <Modal open={remindersOpen} onCancel={() => setRemindersOpen(false)} footer={null} width={850}>
+      <Modal open={remindersOpen} onCancel={() => setRemindersOpen(false)} footer={null} width={850}
+        styles={{ close: { insetBlockStart: 4, insetInlineEnd: 12 }, body: { paddingBlockStart: 20 } }}>
       <Card
         title="Lịch nhắc nợ"
         extra={
@@ -978,7 +985,14 @@ function InvoiceDetailModal({ documentId, workshop, onClose }: { documentId: num
             dataSource={doc.items}
             scroll={{ x: "max-content" }}
             columns={[
-              { title: "Sản phẩm", dataIndex: "productName", align: "center" },
+              { title: "Sản phẩm", dataIndex: "productName", align: "center", render: (name: string, item) => (
+                <div>
+                  {name}
+                  {item.lineNote && <Typography.Text type="secondary" style={{ display:"block", whiteSpace:"normal", overflowWrap:"anywhere" }}>
+                    Ghi chú giao nhận: {item.lineNote}
+                  </Typography.Text>}
+                </div>
+              ) },
               { title: "Số lượng", align: "center", render: (_, item) => lineQtyLabel(item) },
               { title: "Đơn giá", dataIndex: "unitPrice", align: "center", render: (v: number) => formatMoney(v) },
               { title: "Thành tiền", dataIndex: "lineTotal", align: "center", render: (v: number) => formatMoney(v) },
@@ -986,7 +1000,10 @@ function InvoiceDetailModal({ documentId, workshop, onClose }: { documentId: num
           />
           <p style={{ textAlign: "center", marginTop: 12, marginBottom: (doc.payments ?? []).length > 0 ? 8 : 0 }}>
             {doc.internal ? <>Giá trị chuyển nội bộ: <b>{formatMoney(doc.totalAmount)}</b> · Không phát sinh tiền phải thu khách hàng</> : <>
-              Thành tiền: <b>{formatMoney(doc.totalAmount)}</b>
+              {Number(doc.discountAmount) > 0 && <>
+                Tiền hàng: <b>{formatMoney(doc.subtotal)}</b> · Giảm giá: <b>{formatMoney(doc.discountAmount)}</b> · {" "}
+              </>}
+              Tổng thanh toán: <b>{formatMoney(doc.totalAmount)}</b>
               {!workshop && <>{" · "}Đã thu: <b>{formatMoney(doc.paidAmount)}</b>
               {" · "}Còn phải thu: <b>{formatMoney(Math.max(0, doc.totalAmount - doc.paidAmount))}</b></>}
             </>}

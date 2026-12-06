@@ -150,3 +150,5 @@ Khi chuyển khỏi tháng đang mở, Tổng quan cho phép khóa rồi chuyể
 
 Khi khách Xưởng chốt một đợt giao hàng, phiếu thu có thể kèm tiền giảm. Ngày thực nhận cũng là ngày ghi giảm. Các lần thu chung trước đó trong khoảng giao được trừ theo ngày nhận, các lần thu gắn đợt được tính theo ngày kết thúc đợt, khoản thu riêng theo hóa đơn được trừ theo hóa đơn. Các đợt giảm có thể giống hệt hoặc tách biệt.
 Bù trừ tiền mua lại nhôm giảm đồng thời phải thu khách và phải trả trên phiếu nhập. Giao dịch không tạo thực thu hoặc thực chi.
+
+Nhôm xưởng mua lại từ khách được quản lý theo lô của từng dòng nhập. Khi xuất phối trộn, phân bổ giá vốn theo kg thực dùng của mỗi nguồn. Công nợ và số tiền bán vẫn theo chứng từ gốc.

@@ -41,6 +41,25 @@ public class StockController {
 		this.shops = shops;
 	}
 
+	public record BuybackLot(long id,long categoryId,String code,String day,String supplier,java.math.BigDecimal kg,
+			java.math.BigDecimal cost,java.math.BigDecimal opening,java.math.BigDecimal remaining) {}
+	public record OpeningKg(java.math.BigDecimal kg) {}
+
+	@GetMapping("/stock-balances/buyback")
+	public ApiResponse<List<BuybackLot>> buybackLots() {
+		shops.requireManufacturing();
+		return ApiResponse.ok(jdbc.query("SELECT * FROM buyback_lots WHERE shop_id=? ORDER BY day,id",
+				(rs,n)->new BuybackLot(rs.getLong("id"),rs.getLong("category_id"),rs.getString("document_code"),rs.getString("day"),
+				rs.getString("counterparty_name"),rs.getBigDecimal("quantity_base"),rs.getBigDecimal("cost"),
+				rs.getBigDecimal("buyback_opening_kg"),rs.getBigDecimal("remaining")),shops.currentId()),null);
+	}
+
+	@PostMapping("/stock-balances/buyback/{id}/opening")
+	public ApiResponse<Boolean> reconcileBuyback(@PathVariable long id,@RequestBody OpeningKg request) {
+		service.reconcileBuyback(id,request.kg());
+		return ApiResponse.ok(true,null);
+	}
+
 	public record DeliveredByCategory(String categoryName, java.math.BigDecimal quantityKg) {}
 
 	@GetMapping("/stock-documents/delivered-by-category")
@@ -82,9 +101,10 @@ public class StockController {
 			@RequestParam(required = false) String status,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-			@RequestParam(required = false) String q) {
+			@RequestParam(required = false) String q,
+			@RequestParam(required = false) String purchaseSource) {
 		String bucket = filter != null && !filter.isBlank() ? filter : status;
-		return ApiResponse.ok(service.list(type, bucket, from, to, q), null);
+		return ApiResponse.ok(service.list(type, bucket, from, to, q, purchaseSource), null);
 	}
 
 	@PostMapping("/stock-documents/{id}/trash")

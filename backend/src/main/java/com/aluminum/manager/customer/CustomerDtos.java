@@ -48,6 +48,8 @@ public final class CustomerDtos {
 			String shopCode,
 			String shopName,
 			BigDecimal totalSales,
+			BigDecimal invoiceDiscount,
+			BigDecimal serviceCharges,
 			BigDecimal outstandingDebt,
 			int saleCount,
 			int openInvoiceCount,

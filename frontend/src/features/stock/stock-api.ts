@@ -1,5 +1,13 @@
 import { api } from "../../services/api-client";
 
+export type BuybackLot = { id:number; categoryId:number; code:string; day:string; supplier:string; kg:number; cost:number; opening:number|null; remaining:number|null };
+export async function listBuybackLots() {
+  return (await api.get<Envelope<BuybackLot[]>>("/api/v1/stock-balances/buyback")).data.data;
+}
+export async function reconcileBuyback(id:number, kg:number) {
+  await api.post("/api/v1/stock-balances/buyback/"+id+"/opening",{kg});
+}
+
 type Envelope<T> = { success: boolean; data: T; message?: string };
 
 export type DocumentType = "PURCHASE" | "SALE" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";
@@ -25,6 +33,11 @@ export type DocumentItem = {
   quantityBase: number;
   unitPrice: number;
   lineDiscount: number;
+  lineNote?: string | null;
+  buyback?: boolean;
+  buybackLotId?: number | null;
+  buybackKg?: number | null;
+  materialKg?: number | null;
   lineTotal: number;
   costPerBase: number | null;
   costTotal: number | null;
@@ -64,6 +77,7 @@ export type StockDocument = {
   discountAmount: number;
   totalAmount: number;
   paidAmount: number;
+  offsetAmount?: number;
   paymentStatus: "UNPAID" | "PARTIAL" | "PAID";
   paymentMethod: string | null;
   reversalOfDocumentId: number | null;
@@ -80,6 +94,7 @@ export type StockDocument = {
 };
 
 export type DocumentSummary = {
+  buyback?: boolean;
   id: number;
   documentCode: string;
   documentType: DocumentType;
@@ -122,6 +137,11 @@ export type DocumentInput = {
     quantityDocument: number;
     unitPrice: number;
     lineDiscount: number;
+  lineNote?: string | null;
+  buyback?: boolean;
+  buybackLotId?: number | null;
+  buybackKg?: number | null;
+  materialKg?: number | null;
     billingUnit?: string;
     pricingBasis?: PricingBasis;
     widthM?: number;
@@ -169,6 +189,7 @@ export type Movement = {
 export async function listDocuments(params: {
   type?: string;
   filter?: DocumentListFilter | string;
+  purchaseSource?: "customer" | "standard";
   status?: string;
   q?: string;
   from?: string;

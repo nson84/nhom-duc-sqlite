@@ -18,6 +18,7 @@ import {
 } from "@ant-design/icons";
 import { Alert, AutoComplete, Button, Card, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Segmented, Select, Space, Statistic, Tag, Typography, message, notification } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
+import { listBuybackLots, type BuybackLot } from "./stock-api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useBlocker, useSearchParams } from "react-router-dom";
 import { AppActionButton, appButtonStyle } from "../../components/AppButtons";
@@ -166,13 +167,36 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const shop = useShop();
   const workingYear = useWorkingYear(shop);
   const periodInfo = useWorkingPeriodInfo(workingYear.year);
-  const [workingPeriod, setWorkingPeriod] = useState<YearPeriod | null>(null);
+  const [yearPeriod, setYearPeriod] = useState<YearPeriod | null>(null);
+  const [purchaseMonth, setPurchaseMonth] = useState<string>();
+  const [purchaseSource, setPurchaseSource] = useState<"standard" | "customer">("standard");
+  const workingPeriod = useMemo(() => yearPeriod && visiblePeriod(yearPeriod, workingYear.month), [yearPeriod, workingYear.month]);
+  const purchasePeriod = useMemo(() => {
+    if (!yearPeriod || yearPeriod.closed || !yearPeriod.plannedEnd) return yearPeriod;
+    return { ...yearPeriod, periodTo: yearPeriod.plannedEnd };
+  }, [yearPeriod]);
+  const purchaseMonthOptions = [{ value: "", label: "Cả kỳ" }];
+  if (kind === "PURCHASE" && purchasePeriod?.started) {
+    const end = dayjs(purchasePeriod.periodTo);
+    for (let month = dayjs(purchasePeriod.periodFrom).startOf("month"); !month.isAfter(end, "month"); month = month.add(1, "month")) {
+      purchaseMonthOptions.push({ value: month.format("YYYY-MM"), label: month.format("MM/YYYY") });
+    }
+  }
+  const requestedMonth = purchaseMonth ?? workingYear.month ?? "";
+  const selectedPurchaseMonth = purchaseMonthOptions.some(option => option.value === requestedMonth) ? requestedMonth : "";
+  const displayedPeriod = useMemo(() => kind === "PURCHASE"
+    ? purchasePeriod && visiblePeriod(purchasePeriod, selectedPurchaseMonth)
+    : workingPeriod, [kind, purchasePeriod, selectedPurchaseMonth, workingPeriod]);
+  const viewFrom = displayedPeriod?.started ? displayedPeriod.periodFrom : undefined;
+  const viewTo = displayedPeriod?.started ? displayedPeriod.periodTo : undefined;
   const [monthStatus, setMonthStatus] = useState<MonthStatus>("NOT_OPEN");
   const session = useSession();
   const draftKey = `${purchaseFormDraftKey(kind)}:${shop}:${session?.username}`;
   const parkedKey = `${draftKey}:parked`;
   const [rows, setRows] = useState<DocumentSummary[]>([]);
   const [supplierDebt, setSupplierDebt] = useState<number | null>(null);
+  const [buybackKg, setBuybackKg] = useState<number | null>(null);
+  const loadSequence = useRef(0);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [listFilter, setListFilter] = useState<DocumentListFilter>("all");
@@ -181,7 +205,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const canConfirmDrafts = kind === "SALE" && canWrite && listFilter === "draft" && monthStatus === "OPEN" && !workingPeriod?.closed;
   const selectedDrafts = rows.filter(row => row.status === "DRAFT" && selectedDraftIds.includes(row.id));
   useEffect(() => { setSelectedDraftIds([]); }, [shop, query, listFilter, workingPeriod]);
-  const [editing, setEditing] = useState<StockDocument | "new" | null>(null);
+  const [editing, setEditing] = useState<StockDocument | "new" | "buyback" | null>(null);
   const salePeriodKey = `${draftKey}:${workingYear.year}:${workingPeriod?.periodFrom}`;
   const [lastCreatedSale, setLastCreatedSale] = useState<{ periodKey: string; date: string }>();
   const [viewing, setViewing] = useState<number | null>(null);
@@ -205,11 +229,12 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
 
   useEffect(() => {
     let active = true;
-    setWorkingPeriod(null);
+    setYearPeriod(null);
+    setPurchaseMonth(undefined);
     setRows([]);
     setSupplierDebt(null);
     void getYearPeriod(workingYear.year).then((value) => {
-      if (active) setWorkingPeriod(visiblePeriod(value, workingYear.month));
+      if (active) setYearPeriod(value);
     }).catch((error) => { if (active) message.error(toApiError(error).message); });
     return () => { active = false; };
   }, [shop, workingYear.year, workingYear.month]);
@@ -223,27 +248,42 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   }, [shop, workingYear.year, workingYear.month]);
 
   const load = useCallback(async () => {
-    if (!workingPeriod?.started) { setRows([]); setSupplierDebt(null); return; }
+    const sequence = ++loadSequence.current;
+    if (!viewFrom || !viewTo) {
+      setRows([]);
+      setSupplierDebt(null);
+      setBuybackKg(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const [documents, dashboard] = await Promise.all([
+      const [documents, dashboard, lots] = await Promise.all([
         listDocuments({
           type: kind,
           filter: listFilter,
+          purchaseSource: kind === "PURCHASE" && shop === "MANUFACTURING" ? purchaseSource : undefined,
           q: query || undefined,
-          from: workingPeriod.periodFrom,
-          to: workingPeriod.periodTo,
+          from: viewFrom,
+          to: viewTo,
         }),
-        kind === "PURCHASE" && workingPeriod?.started ? getSummary(workingPeriod.periodFrom, workingPeriod.periodTo) : Promise.resolve(null),
+        kind === "PURCHASE" ? getSummary(viewFrom, viewTo) : Promise.resolve(null),
+        kind === "PURCHASE" && shop === "MANUFACTURING" ? listBuybackLots().catch(error => {
+          if (sequence === loadSequence.current) message.error(toApiError(error).message);
+          return null;
+        }) : Promise.resolve(null),
       ]);
+      if (sequence !== loadSequence.current) return;
+      setBuybackKg(lots?.filter(lot => lot.day >= viewFrom && lot.day <= viewTo)
+        .reduce((total, lot) => total + Number(lot.kg), 0) ?? null);
       setRows(documents);
       setSupplierDebt(dashboard?.supplierDebt ?? null);
     } catch (error) {
-      message.error(toApiError(error).message);
+      if (sequence === loadSequence.current) message.error(toApiError(error).message);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [kind, listFilter, query, workingYear.year, workingPeriod]);
+  }, [kind, listFilter, query, shop, viewFrom, viewTo, purchaseSource]);
 
   useEffect(() => {
     void load();
@@ -264,7 +304,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
     draftRestoredRef.current = true;
     setParkedId(draft.parkedId);
     if (draft.targetId === "new") {
-      setEditing("new");
+      setEditing(draft.values.buybackEntry ? "buyback" : "new");
       message.info(kind === "PURCHASE" ? "Đã khôi phục bản nháp phiếu nhập" : "Đã khôi phục bản nháp phiếu bán");
       return;
     }
@@ -295,7 +335,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
       }
       writeSessionDraft(draftKey, draft);
       setParkedId(draft.parkedId);
-      setEditing(doc);
+      setEditing(doc === "new" && draft.values.buybackEntry ? "buyback" : doc);
     } catch (error) {
       message.error(toApiError(error).message);
     }
@@ -305,11 +345,13 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
     <Card
       title={text.title}
       extra={
-        canWrite && workingPeriod?.started && !workingPeriod.closed && monthStatus === "OPEN" ? (
+        <Space wrap>
+          {canWrite && kind === "PURCHASE" && shop === "MANUFACTURING" && <Button disabled={!workingPeriod?.started || workingPeriod.closed || monthStatus !== "OPEN"} onClick={() => setEditing("buyback")}>Nhập nhôm từ khách</Button>}
+          {canWrite && workingPeriod?.started && !workingPeriod.closed && monthStatus === "OPEN" ? (
           <AppActionButton tone="create" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
             {text.newLabel}
           </AppActionButton>
-        ) : null
+        ) : null}</Space>
       }
     >
       <Space style={{ marginBottom: 16 }} wrap>
@@ -323,26 +365,54 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
         ) : (
           <LiveSearch value={query} onChange={setQuery} placeholder="Tìm số phiếu hoặc tên nhà cung cấp" style={{ width: 400 }} suggestions={rows.flatMap((r) => [r.documentCode, r.counterpartyName ?? ""])} />
         )}
-        {workingPeriod ? <Tag color="blue">{periodInfo.name}: {dayjs(workingPeriod.periodFrom).format("DD/MM/YYYY")} – {dayjs(workingPeriod.periodTo).format("DD/MM/YYYY")}</Tag> : null}
+        {kind === "PURCHASE" && <Select
+          aria-label="Lọc phiếu nhập theo tháng"
+          style={{ width: 135 }}
+          placement="bottomLeft"
+          listHeight={192}
+          builtinPlacements={{
+            bottomLeft: { points: ["tl", "bl"], offset: [0, 4], overflow: { adjustX: true, adjustY: false, shiftY: false } },
+          }}
+          options={purchaseMonthOptions}
+          disabled={!purchasePeriod?.started}
+          value={selectedPurchaseMonth}
+          onChange={setPurchaseMonth}
+        />}
+        {viewFrom && viewTo && <Tag color="blue">{periodInfo.name}: {dayjs(viewFrom).format("DD/MM/YYYY")} – {dayjs(viewTo).format("DD/MM/YYYY")}</Tag>}
         <Select
           style={{ width: 220 }}
           value={listFilter}
           onChange={setListFilter}
           options={kind === "PURCHASE" && shop === "MANUFACTURING"
-            ? [...LIST_FILTER_OPTIONS, { value: "internal-history", label: "Lịch sử nhập nội bộ" }]
+            ? purchaseSource === "customer" ? LIST_FILTER_OPTIONS : [...LIST_FILTER_OPTIONS, { value: "internal-history", label: "Lịch sử nhập nội bộ" }]
             : LIST_FILTER_OPTIONS}
         />
       </Space>
       {kind === "PURCHASE" && shop === "MANUFACTURING" && <Alert type="info" showIcon style={{ marginBottom: 16 }}
-        message={listFilter === "internal-history" ? "Đang xem phiếu nhập nội bộ trong khoảng ngày đã chọn ở Tổng quan."
+        message={listFilter === "internal-history" ? "Đang xem phiếu nhập nội bộ trong khoảng ngày đã chọn."
           : "Phiếu chuyển từ Phân phối giữ ngày chuyển gốc. Để xem phiếu thuộc kỳ khác, đổi kỳ ở Tổng quan."}
-        action={listFilter !== "internal-history" ? <Button onClick={() => setListFilter("internal-history")}>Xem lịch sử nhập nội bộ</Button> : undefined} />}
+        action={listFilter !== "internal-history" ? <Button onClick={() => { setPurchaseSource("standard"); setListFilter("internal-history"); }}>Xem lịch sử nhập nội bộ</Button> : undefined} />}
       {workingPeriod && !workingPeriod.started ? <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="Kỳ chưa lưu ngày bắt đầu. Hãy mở Tổng quan để bắt đầu kỳ." /> : null}
       {monthStatus !== "OPEN" && <Alert type="info" showIcon style={{ marginBottom: 16 }}
         message={monthStatus === "CLOSED" ? `Tháng ${workingYear.month} đã khóa; chỉ xem chứng từ.` : "Tháng chưa mở. Vào Tổng quan, chọn tháng rồi bấm Mở tháng để lập phiếu."} />}
-      {kind === "PURCHASE" && workingPeriod?.started && <Card size="small" style={{ marginBottom: 16 }}>
-        <Statistic title="Doanh nghiệp còn nợ nhà cung cấp từ phiếu nhập trong kỳ" value={formatMoney(supplierDebt ?? 0)} />
+      {kind === "PURCHASE" && viewFrom && viewTo && <Card size="small" style={{ marginBottom: 16 }} loading={loading}>
+        <Space wrap size="large">
+          <Statistic title="Còn nợ nhà cung cấp từ phiếu nhập trong khoảng xem" value={supplierDebt == null ? "—" : formatMoney(supplierDebt)} />
+          {shop === "MANUFACTURING" && <Statistic title="Khối lượng nhập từ khách" value={
+            buybackKg == null ? "—" : buybackKg.toLocaleString("en-US", { maximumFractionDigits: 6 }) + " kg"
+          } />}
+        </Space>
       </Card>}
+      {kind === "PURCHASE" && shop === "MANUFACTURING" && <Segmented<"standard" | "customer">
+        aria-label="Nguồn nhập kho"
+        style={{ marginBottom: 16 }}
+        options={[{ value: "standard", label: "Nhập kho thông thường" }, { value: "customer", label: "Hàng nhập từ khách" }]}
+        value={purchaseSource}
+        onChange={value => {
+          setPurchaseSource(value);
+          if (listFilter === "internal-history") setListFilter("all");
+        }}
+      />}
       {kind === "PURCHASE" && workingPeriod?.started && <OpeningInventory year={workingYear.year} />}
       {canConfirmDrafts && <Space wrap size={[12, 8]} style={{ display: "flex", marginBottom: 12, paddingBlock: 8, borderTop: "1px solid var(--color-border)" }}>
         <Button disabled={loading || confirmingDrafts || !rows.length}
@@ -403,7 +473,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
                       Nội bộ
                     </Tag>
                   ) : (
-                    <Tag style={{ marginInlineEnd: 0 }}>{kind === "SALE" ? "Khách hàng" : "Nhà cung cấp"}</Tag>
+                    <Tag style={{ marginInlineEnd: 0 }}>{kind === "SALE" ? "Khách hàng" : r.buyback ? "Mua lại từ khách" : "Nhà cung cấp"}</Tag>
                   )}
                 </div>
                 <div style={{ marginTop: 4, fontWeight: 500 }}>{code}</div>
@@ -417,7 +487,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
             ),
           },
           { title: "Ngày", dataIndex: "documentDate", align: "center", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
-          { title: text.counterparty, dataIndex: "counterpartyName", align: "center",
+          { title: kind === "PURCHASE" && purchaseSource === "customer" ? "Khách bán lại" : text.counterparty, dataIndex: "counterpartyName", align: "center",
             render: (name: string | null, row) => kind === "SALE" && row.internal ? "Nội bộ" : name || "—" },
           ...(kind === "SALE" ? [{
             title: "Khối lượng (kg)", dataIndex: "quantityKg", align: "center" as const,
@@ -435,7 +505,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
             hidden: shop === "MANUFACTURING" && kind === "SALE",
             dataIndex: "paymentStatus",
             align: "center",
-            render: (v: string, r) => (r.status === "CONFIRMED" ? <Tag color={paymentTag[v].color}>{paymentTag[v].text}</Tag> : null),
+            render: (v: string, r) => (r.status === "CONFIRMED" ? <Tag color={paymentTag[v].color}>{r.buyback && v === "PAID" ? "Đã tất toán" : paymentTag[v].text}</Tag> : null),
           },
         ]}
       />
@@ -476,7 +546,8 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
           kind={kind}
           draftKey={draftKey}
           parkedId={parkedId}
-          document={editing === "new" ? null : editing}
+          buybackEntry={editing === "buyback"}
+          document={typeof editing === "string" ? null : editing}
           workingPeriod={workingPeriod}
           recentSaleDate={lastCreatedSale?.periodKey === salePeriodKey
             ? lastCreatedSale.date
@@ -500,6 +571,9 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
             setEditing(null);
           }}
           onSaved={(saved, monthlyBatch) => {
+            if (kind === "PURCHASE" && shop === "MANUFACTURING") {
+              setPurchaseSource(saved.items.some(item => item.buyback) ? "customer" : "standard");
+            }
             if (kind === "SALE" && editing === "new" && saved.status === "CONFIRMED") {
               setLastCreatedSale({ periodKey: salePeriodKey, date: saved.documentDate });
             }
@@ -531,6 +605,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
           kind={kind}
           id={viewing}
           editPeriodOpen={monthStatus === "OPEN" && !workingPeriod?.closed}
+          purchaseWorkingPeriod={kind === "PURCHASE" ? workingPeriod : undefined}
           internalHistory={!supplierHistory && listFilter === "internal-history"}
           supplierHistory={supplierHistory}
           onClose={() => { setViewing(null); setSupplierHistory(false); }}
@@ -557,6 +632,8 @@ type EditorValues = {
   customerId?: number;
   issuedBy?: string;
   receivedBy?: string;
+  notes?: string;
+  discountAmount?: number;
   items: {
     productId?: number;
     deliveredOn?: string;
@@ -568,6 +645,11 @@ type EditorValues = {
     unitPrice?: number;
     enteredCostPerKg?: number;
     lineDiscount?: number;
+    lineNote?: string;
+    buyback?: boolean;
+    buybackLotId?: number;
+    buybackKg?: number;
+    saleDiscount?: number;
     weightInputUnit?: PurchaseWeightUnit;
     priceInputUnit?: PurchaseWeightUnit;
     purchaseAmount?: number;
@@ -583,7 +665,7 @@ type EditorValues = {
   internal?: boolean;
 };
 
-type DocumentDraftValues = Omit<EditorValues, "documentDate"> & { documentDate?: string };
+type DocumentDraftValues = Omit<EditorValues, "documentDate"> & { buybackEntry?: boolean; documentDate?: string };
 type DocumentDraft = SessionDraftEnvelope<DocumentDraftValues> & { parkedId?: string };
 type ParkedDraft = DocumentDraft & { parkedId: string };
 
@@ -599,7 +681,7 @@ function readParkedDrafts(key: string): ParkedDraft[] {
 }
 
 function EditorModal({
-  kind,
+  kind, buybackEntry,
   draftKey,
   parkedId,
   document,
@@ -610,6 +692,7 @@ function EditorModal({
   onSaved,
 }: {
   kind: Kind;
+  buybackEntry: boolean;
   draftKey: string;
   parkedId?: string;
   document: StockDocument | null;
@@ -626,8 +709,13 @@ function EditorModal({
   const text = copy[kind];
   const targetId = document?.id ?? "new";
   const [form] = Form.useForm<EditorValues>();
+  const [lots,setLots] = useState<BuybackLot[]>([]);
+  useEffect(() => {
+    if (sellByKg) void listBuybackLots().then(setLots).catch(error => message.error(toApiError(error).message));
+  }, [sellByKg]);
   const [products, setProducts] = useState<Product[]>([]);
   const [newProductNames, setNewProductNames] = useState<string[]>([]);
+  const [openProductField, setOpenProductField] = useState<number>();
   const newProductName = newProductNames[0];
   const [categories, setCategories] = useState<Category[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -654,6 +742,7 @@ function EditorModal({
   const autoIssuerRef = useRef(document?.issuedBy === document?.counterpartyName ? document?.issuedBy ?? "" : "");
   const autoReceiverRef = useRef(document?.receivedBy === document?.counterpartyName ? document?.receivedBy ?? "" : "");
   const items = Form.useWatch("items", form) ?? [];
+  const documentDate = Form.useWatch("documentDate", form);
   const monthly = Form.useWatch("entryMode", { form, preserve: true }) === "monthly" && !document && kind === "SALE";
   const internalTransfer = Form.useWatch("internal", form) === true;
   const [commonCode, setCommonCode] = useState<string>();
@@ -708,11 +797,12 @@ function EditorModal({
       parkedId: idempotencyKey,
       values: {
         ...values,
+        buybackEntry,
         documentDate: values.documentDate ? dayjs(values.documentDate).toISOString() : undefined,
       },
       savedAt: Date.now(),
     };
-  }, [form, targetId, idempotencyKey]);
+  }, [form, targetId, idempotencyKey, buybackEntry]);
 
   const persistDraft = useCallback(() => {
     dirty.current = true;
@@ -731,9 +821,9 @@ function EditorModal({
       issuedBy: values.issuedBy,
       receivedBy: values.receivedBy,
       reason: document?.reason ?? undefined,
-      discountAmount: document?.discountAmount ?? 0,
+      discountAmount: kind === "SALE" && !internal ? values.discountAmount ?? 0 : document?.discountAmount ?? 0,
       paymentMethod: document?.paymentMethod ?? undefined,
-      notes: document?.notes ?? undefined,
+      notes: kind === "SALE" && !internal ? values.notes : document?.notes ?? undefined,
       internal,
       idempotencyKey: document ? undefined : requestKey,
       items: values.items.map((i) => {
@@ -765,13 +855,17 @@ function EditorModal({
           unitPrice,
           pricingBasis: basis,
           lineDiscount: i.lineDiscount ?? 0,
+          buyback: kind === "PURCHASE" && !internal && (buybackEntry || i.buyback),
+          buybackLotId: sellByKg && !internal ? i.buybackLotId : undefined,
+          buybackKg: sellByKg && !internal && i.buybackLotId ? i.buybackKg : undefined,
+          lineNote: kind === "SALE" && !internal ? i.lineNote : undefined,
           billingUnit: "kg",
           enteredCostPerKg: kind === "SALE" && values.paperSource && !values.internal ? i.enteredCostPerKg : undefined,
         };
       }),
     };
     return input;
-  }, [document, kind, canMarkInternal, idempotencyKey, rawProduct, rawCategory, products, rawLines, commonAluminum, sellByKg]);
+  }, [document, kind, buybackEntry, canMarkInternal, idempotencyKey, rawProduct, rawCategory, products, rawLines, commonAluminum, sellByKg]);
 
   const saveDraftDocument = useCallback((values: EditorValues, confirm = false) => {
     const input = buildDocumentInput(values);
@@ -1049,7 +1143,7 @@ function EditorModal({
       weightInputUnit: weight,
       priceInputUnit: "kg",
       unitId: unit?.id,
-      quantityDocument: list[index]?.quantityDocument ?? 1,
+      quantityDocument: list[index]?.quantityDocument ?? (kind === "PURCHASE" ? 1 : undefined),
     };
     form.setFieldValue("items", list);
     void form.validateFields([
@@ -1156,8 +1250,10 @@ function EditorModal({
     if (pricingBasis === "LINE") return Number(item?.unitPrice ?? 0);
     return lineKg(item) / priceFactors[pricingBasis] * (sharedPrice ?? 0);
   };
+  const saleDiscount = Form.useWatch("discountAmount", form) ?? 0;
   const subtotal = items.reduce((sum, item) =>
     sum + (kind === "PURCHASE" ? purchaseLineTotal(item) : saleLineTotal(item)), 0);
+  const discount = kind === "SALE" && !internalTransfer ? monthly ? items.reduce((sum, item) => sum + (item.saleDiscount ?? 0), 0) : saleDiscount : document?.discountAmount ?? 0;
   const totalKg = items.reduce((sum, item) => sum + lineKg(item), 0);
 
   return (
@@ -1168,8 +1264,8 @@ function EditorModal({
       title={
         kind === "PURCHASE"
           ? <Space wrap>
-              {document ? `Sửa ${document.documentCode}` : "Tạo phiếu nhập"}
-              <Tag color={document?.internal ? "blue" : undefined}>{document?.internal ? "Nội bộ" : "Nhà cung cấp"}</Tag>
+              {document ? `Sửa ${document.documentCode}` : buybackEntry ? "Nhập nhôm từ khách" : "Tạo phiếu nhập"}
+              <Tag color={document?.internal ? "blue" : undefined}>{document?.internal ? "Nội bộ" : buybackEntry || document?.items.every(i=>i.buyback) ? "Mua lại từ khách" : "Nhà cung cấp"}</Tag>
             </Space>
           : document
           ? `Sửa ${document.documentCode}`
@@ -1219,6 +1315,13 @@ function EditorModal({
           const [section, index, field] = firstError.name;
           const line = section === "items" && typeof index === "number" ? `Dòng ${index + 1}: ` : "";
           notification.warning({ title: "Kiểm tra thông tin phiếu", description: line + (firstError.errors[0] ?? "Kiểm tra trường đang được đánh dấu.") });
+          const detailsId = section === "discountAmount" ? "sale-document-discount"
+            : section === "items" && field === "saleDiscount" ? `sale-line-options-${index}`
+            : section === "items" && (field === "buybackLotId" || field === "buybackKg") ? `sale-buyback-${index}` : null;
+          if (detailsId) {
+            const details = window.document.getElementById(detailsId);
+            if (details instanceof HTMLDetailsElement) details.open = true;
+          }
           form.scrollToField(section === "items" && field === "unitId" && !rawLines
             ? ["items", index, "productName"]
             : firstError.name, { block: "center", focus: true });
@@ -1231,6 +1334,8 @@ function EditorModal({
                 customerId: document.customerId ?? undefined,
                 issuedBy: document.issuedBy ?? undefined,
                 receivedBy: document.receivedBy ?? undefined,
+                notes: document.notes ?? undefined,
+                discountAmount: document.discountAmount,
                 internal: document.internal ?? false,
                 paperSource: document.paperSource ?? false,
                 freightAmount: document.freightAmount,
@@ -1251,6 +1356,7 @@ function EditorModal({
                       quantityDocument: Number(Number(i.quantityBase).toFixed(6)),
                       unitPrice: undefined,
                       lineDiscount: i.lineDiscount,
+                      lineNote: i.lineNote ?? undefined, buyback:i.buyback, buybackLotId:i.buybackLotId ?? undefined, buybackKg:i.buybackKg ?? undefined,
                       suggestedPrice: undefined,
                       weightInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                       priceInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
@@ -1267,6 +1373,7 @@ function EditorModal({
                       unitPrice: i.pricingBasis === "LINE" ? undefined : i.unitPrice / weightFactor(priceUnit),
                       purchaseAmount: i.pricingBasis === "LINE" ? i.lineTotal : undefined,
                       lineDiscount: i.lineDiscount,
+                      lineNote: i.lineNote ?? undefined, buyback:i.buyback, buybackLotId:i.buybackLotId ?? undefined, buybackKg:i.buybackKg ?? undefined,
                       weightInputUnit: "kg" as const,
                       priceInputUnit: "kg" as const,
                     };
@@ -1296,6 +1403,7 @@ function EditorModal({
                     quantityDocument,
                     unitPrice,
                     lineDiscount: i.lineDiscount,
+                      lineNote: i.lineNote ?? undefined, buyback:i.buyback, buybackLotId:i.buybackLotId ?? undefined, buybackKg:i.buybackKg ?? undefined,
                     enteredCostPerKg: i.enteredCostPerKg ?? undefined,
                     weightInputUnit: weight,
                     priceInputUnit: weight,
@@ -1309,7 +1417,7 @@ function EditorModal({
                 pricingBasis: kind === "SALE" ? "KG" : undefined,
                 items: [
                   {
-                    quantityDocument: 1,
+                    quantityDocument: kind === "PURCHASE" ? 1 : undefined,
                     billingUnit: "kg" as const,
                     weightInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                     priceInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
@@ -1380,7 +1488,10 @@ function EditorModal({
                 </ul>,
                 okText: "Thêm sản phẩm",
                 cancelText: "Quay lại",
-                onOk: () => setNewProductNames(missing),
+                onOk: () => {
+                  setOpenProductField(undefined);
+                  setNewProductNames(missing);
+                },
               });
               return;
             }
@@ -1390,7 +1501,7 @@ function EditorModal({
             if (monthly) {
               const documents = values.items.map((item, index) => buildDocumentInput({
                 ...values, internal: false, documentDate: dayjs(item.deliveredOn), pricingBasis: "KG",
-                sharedPrice: item.unitPrice, items: [{ ...item, weightInputUnit: "kg", quantityDocument: lineKg(item) }],
+                discountAmount: item.saleDiscount ?? 0, sharedPrice: item.unitPrice, items: [{ ...item, weightInputUnit: "kg", quantityDocument: lineKg(item) }],
               }, idempotencyKey + "-" + index));
               const saved = await saveMonthlySales(documents);
               message.success("Đã lưu " + saved.length + " phiếu bán theo ngày giao");
@@ -1476,7 +1587,7 @@ function EditorModal({
               />
             </Form.Item>
           ) : (
-            <Form.Item name="counterpartyName" label={text.counterparty} rules={optionalNameRules(200)}>
+            <Form.Item name="counterpartyName" label={buybackEntry ? "Khách bán lại nhôm" : text.counterparty} rules={buybackEntry ? requiredNameRules("Nhập tên người bán lại nhôm", 200) : optionalNameRules(200)}>
               <AutoComplete style={{ width: 240 }} options={suppliers.map(({ name }) => ({ value: name }))}
                 filterOption={(input, option) => (option?.value ?? "").toLocaleLowerCase("vi").includes(input.toLocaleLowerCase("vi"))}>
                 <Input maxLength={200} />
@@ -1515,7 +1626,7 @@ function EditorModal({
               <Select style={{ width: 200 }} options={staffOptions} placeholder={staffPlaceholder} />
             ) : <Input style={{ width: 200 }} maxLength={50} />}
           </Form.Item>
-          {canMarkInternal && !monthly ? (
+          {canMarkInternal && !buybackEntry && !monthly ? (
             <Form.Item name="internal" valuePropName="checked" label=" ">
               <Checkbox>
                 {kind === "PURCHASE" ? "Nhập nội bộ từ Phân phối" : "Giao dịch nội bộ"}
@@ -1555,6 +1666,12 @@ function EditorModal({
               ) : null}
               {fields.map((field) => {
                 const current = items[field.name];
+                const deliveryDate = monthly ? current?.deliveredOn : documentDate;
+                const categoryId = commonAluminum ? rawCategory?.id : current?.categoryId;
+                const eligibleLots = sellByKg && deliveryDate ? lots.filter(lot =>
+                  lot.categoryId === categoryId && !dayjs(lot.day).isAfter(dayjs(deliveryDate), "day")
+                  && (lot.remaining == null || Number(lot.remaining) > 0)) : [];
+                const waitingForStockCount = eligibleLots.some(lot => lot.remaining == null);
                 const lineTotal =
                   kind === "PURCHASE"
                     ? purchaseLineTotal(current)
@@ -1567,6 +1684,7 @@ function EditorModal({
                     : undefined;
                   return (
                     <div key={field.key} className="purchase-line-block">
+                      {shop === "MANUFACTURING" && !buybackEntry && !internalTransfer && <Form.Item name={[field.name,"buyback"]} valuePropName="checked"><Checkbox>Nhôm mua lại từ khách</Checkbox></Form.Item>}
                       <div
                         className="purchase-line-grid purchase-line-body"
                         style={{ gridTemplateColumns: commonAluminum ? commonPurchaseLineColumns : purchaseLineColumns }}
@@ -1712,6 +1830,11 @@ function EditorModal({
                         <AutoComplete
                           aria-label="Sản phẩm"
                           placeholder="Chọn hoặc nhập tên sản phẩm"
+                          open={!newProductName && openProductField === field.key}
+                          onOpenChange={open => {
+                            if (open && !newProductName) setOpenProductField(field.key);
+                            else setOpenProductField(current => current === field.key ? undefined : current);
+                          }}
                           options={saleProducts.map(product => ({ value: product.name }))}
                           popupMatchSelectWidth
                           listHeight={128}
@@ -1817,9 +1940,78 @@ function EditorModal({
                         )}
                     </div>
 
+
+                    {sellByKg && !internalTransfer && <details id={`sale-buyback-${field.name}`} className="sale-extra-fields">
+                      <summary>Dùng nhôm mua lại{current?.buybackKg ? " · "+current.buybackKg+" kg" : ""}</summary>
+                      <Space wrap align="start">
+                        <Form.Item name={[field.name, "buybackLotId"]} label="Lô mua lại"
+                          extra={waitingForStockCount ? "Vào Tồn kho → Nhôm mua lại từ khách để đối chiếu số kg thực còn." : undefined}
+                          rules={[{
+                          validator: async (_, id?: number) => {
+                            const lot = lots.find(entry => entry.id === id);
+                            const date = monthly ? form.getFieldValue(["items", field.name, "deliveredOn"]) : form.getFieldValue("documentDate");
+                            if (lot && date && dayjs(date).isBefore(dayjs(lot.day), "day")) {
+                              throw new Error("Lô này dùng từ ngày " + dayjs(lot.day).format("DD/MM/YYYY") + ". Hãy bỏ chọn lô hoặc đổi ngày giao.");
+                            }
+                          },
+                        }]}>
+                          <Select allowClear style={{ minWidth: 250 }}
+                            placeholder={deliveryDate ? "Chọn lô" : "Chọn ngày giao trước"}
+                            disabled={!deliveryDate && !current?.buybackLotId}
+                            notFoundContent="Không có lô phù hợp với loại nhôm và ngày giao"
+                            options={lots
+                              .filter(lot => lot.id === current?.buybackLotId || eligibleLots.includes(lot))
+                              .map(lot => {
+                                const stockLabel = lot.remaining == null
+                                  ? "Chờ đối chiếu tồn kho"
+                                  : "Còn " + formatQtyInput(lot.remaining) + " kg";
+                                return {
+                                  value: lot.id,
+                                  disabled: lot.remaining == null || !deliveryDate || dayjs(lot.day).isAfter(dayjs(deliveryDate), "day"),
+                                  label: [lot.supplier, lot.code, stockLabel, formatMoney(lot.cost) + "/kg"].join(" · "),
+                                };
+                              })}
+                            onChange={id=>{const lot=lots.find(v=>v.id===id);
+                              form.setFieldValue(["items",field.name,"buybackKg"],lot && current?.quantityDocument
+                                ? Math.min(Number(current.quantityDocument),Number(lot.remaining)) : undefined);}}/>
+                        </Form.Item>
+                        {current?.buybackLotId && <>
+                          <Form.Item name={[field.name, "buybackKg"]} label="Kg lấy từ lô" rules={[
+                            ...positiveDecimalRules,
+                            { validator: async (_, value?: number) => {
+                              const quantity = form.getFieldValue(["items", field.name, "quantityDocument"]);
+                              if (value != null && quantity != null && value > quantity) {
+                                throw new Error("Số kg lấy từ lô không được vượt khối lượng sản phẩm.");
+                              }
+                            } },
+                          ]}>
+                            <InputNumber {...qtyInputNumberProps} />
+                          </Form.Item>
+                          <Form.Item label="Nguồn thường" htmlFor={"regular-source-kg-" + field.key}>
+                            <Input id={"regular-source-kg-" + field.key} readOnly suffix="kg" style={{ width: 125 }}
+                              value={Math.max(0, Number(current.quantityDocument ?? 0) - Number(current.buybackKg ?? 0))
+                                .toLocaleString("en-US", { maximumFractionDigits: 6 })} />
+                          </Form.Item>
+                        </>}
+                      </Space>
+                    </details>}
                     <Form.Item name={[field.name, "enteredCostPerKg"]} hidden>
                       <InputNumber />
                     </Form.Item>
+                    {kind === "SALE" && !internalTransfer && (
+                      <details id={`sale-line-options-${field.name}`} className="sale-extra-fields">
+                        <summary>{monthly ? "Ghi chú giao nhận / Giảm giá" : "Ghi chú giao nhận"}{current?.lineNote ? " · Đã ghi" : ""}{!!current?.saleDiscount && monthly ? ` · Giảm ${formatMoney(current.saleDiscount)}` : ""}</summary>
+                        <div className={monthly ? "sale-extra-fields-row" : undefined}>
+                          <Form.Item name={[field.name, "lineNote"]} label="Ghi chú giao nhận">
+                            <Input maxLength={500} placeholder="Ví dụ: B nhận thay A" />
+                          </Form.Item>
+                          {monthly && <Form.Item name={[field.name, "saleDiscount"]} label="Giảm giá"
+                            rules={[{type:"number", min:0, max:lineTotal, message:"Giảm giá phải từ 0 đến tiền hàng của phiếu"}]}>
+                            <InputNumber {...vndInputNumberProps} placeholder="0" style={{ width: "100%" }} />
+                          </Form.Item>}
+                        </div>
+                      </details>
+                    )}
                     <div className="sale-line-footer">
                       <Space>
                         {monthly && <AppActionButton
@@ -1831,13 +2023,13 @@ function EditorModal({
                             if (!canAddSaleLine()) return;
                             const source = form.getFieldValue(["items", field.name]);
                             const nextIndex = field.name + 1;
-                            add({ ...source, quantityDocument: undefined }, nextIndex);
+                            add({ ...source, buybackLotId: undefined, buybackKg: undefined, quantityDocument: undefined, saleDiscount: undefined, lineNote: undefined }, nextIndex);
                             revealSaleLine(nextIndex, nextIndex === fields.length ? event.currentTarget.closest<HTMLElement>(".ant-modal-body") : null);
                           }}
                         />}
 
                       </Space>
-                      <div className="sale-line-total">{formatMoney(lineTotal)}</div>
+                      <div className="sale-line-total">{formatMoney(monthly ? Math.max(0, lineTotal - (current?.saleDiscount ?? 0)) : lineTotal)}</div>
                     </div>
 
                     <Form.Item name={[field.name, "billingUnit"]} hidden initialValue="kg">
@@ -1861,7 +2053,7 @@ function EditorModal({
                 onClick={event => {
                   if (kind === "SALE" && !canAddSaleLine()) return;
                   add({
-                    quantityDocument: 1,
+                    quantityDocument: kind === "PURCHASE" ? 1 : undefined,
                     billingUnit: "kg" as const,
                     weightInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                     priceInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
@@ -1891,9 +2083,24 @@ function EditorModal({
             <InputNumber {...vndInputNumberProps} placeholder="0" style={{ width: 224 }} />
           </Form.Item>
         )}
+        {kind === "SALE" && !internalTransfer && (
+          <>
+            <Form.Item name="notes" hidden>
+              <Input />
+            </Form.Item>
+            {!monthly && <details id="sale-document-discount" className="sale-extra-fields">
+              <summary>Giảm giá cả phiếu{discount > 0 ? ` · ${formatMoney(discount)}` : ""}</summary>
+              <Form.Item name="discountAmount" label="Số tiền giảm"
+              rules={[{type:"number", min:0, max:subtotal, message:"Giảm giá phải từ 0 đến tổng tiền hàng"}]}>
+              <InputNumber {...vndInputNumberProps} placeholder="0" />
+              </Form.Item>
+            </details>}
+            {discount > 0 && <div style={{textAlign:"center"}}>Tiền hàng {formatMoney(subtotal)} · Giảm giá {formatMoney(discount)}</div>}
+          </>
+        )}
         {kind === "SALE" && commonAluminum && <div>Tổng khối lượng: <b>{formatQtyInput(totalKg)} kg</b></div>}
         <div style={{ textAlign: "center", fontSize: 16, marginTop: 16 }}>
-        {kind === "PURCHASE" ? "Tổng tiền hàng" : "Tổng thanh toán"}: <b>{formatMoney(Math.max(0, subtotal - (document?.discountAmount ?? 0)))}</b>
+        {kind === "PURCHASE" ? "Tổng tiền hàng" : "Tổng thanh toán"}: <b>{formatMoney(Math.max(0, subtotal - discount))}</b>
         </div>
       </Form>
     </Modal>
@@ -1910,6 +2117,7 @@ function EditorModal({
           });
           form.setFieldValue("items", lines);
           persistDraft();
+          setOpenProductField(undefined);
           setNewProductNames(current => current.slice(1));
         }} />}
       {offerSaveSupplier && <SupplierForm name={offerSaveSupplier.counterpartyName ?? undefined}
@@ -1994,6 +2202,7 @@ function EditorModal({
 
 export function StockDocumentDetailModal({
   editPeriodOpen,
+  purchaseWorkingPeriod,
   kind,
   id,
   internalHistory,
@@ -2009,6 +2218,7 @@ export function StockDocumentDetailModal({
   supplierHistory: boolean;
   supplierName?: string;
   editPeriodOpen?: boolean;
+  purchaseWorkingPeriod?: YearPeriod | null;
   onClose: () => void;
   onChanged?: () => void;
   onEdit?: (document: StockDocument) => void;
@@ -2033,6 +2243,10 @@ export function StockDocumentDetailModal({
     void refresh();
   }, [refresh]);
 
+  const purchaseDate = doc?.documentDate.slice(0, 10);
+  const canEditPurchaseDate = kind !== "PURCHASE" || (!!purchaseDate && !!purchaseWorkingPeriod?.started &&
+    purchaseDate >= purchaseWorkingPeriod.periodFrom && purchaseDate <= purchaseWorkingPeriod.periodTo && editPeriodOpen !== false);
+
   // Phải gọi hook trước mọi early-return — nếu để sau `if (!doc)` sẽ trắng màn hình.
   const canPay = useCanWrite() && !internalHistory;
   const canWrite = canPay && !supplierHistory;
@@ -2054,7 +2268,9 @@ export function StockDocumentDetailModal({
     return <Modal open footer={null} onCancel={onClose} loading title="Đang tải phiếu" />;
   }
 
-  const remaining = doc.totalAmount - doc.paidAmount;
+  const remaining = Math.max(0, doc.totalAmount - doc.paidAmount);
+  const offsetAmount = Number(doc.offsetAmount ?? 0);
+  const buyback = kind === "PURCHASE" && doc.items.some(item => item.buyback);
   const confirmed = doc.status === "CONFIRMED";
   const workshopSale = shop === "MANUFACTURING" && kind === "SALE";
 
@@ -2064,7 +2280,7 @@ export function StockDocumentDetailModal({
       width={960}
       title={kind === "PURCHASE" ? <Space wrap>
         {doc.documentCode}
-        <Tag color={doc.internal ? "blue" : undefined}>{doc.internal ? "Nội bộ" : "Nhà cung cấp"}</Tag>
+        <Tag color={doc.internal ? "blue" : undefined}>{doc.internal ? "Nội bộ" : buyback ? "Mua lại từ khách" : "Nhà cung cấp"}</Tag>
       </Space> : doc.documentCode}
       className="doc-detail-modal"
       onCancel={onClose}
@@ -2077,7 +2293,7 @@ export function StockDocumentDetailModal({
           >
             In PDF
           </AppActionButton>
-          {canWrite && doc.status === "DRAFT" ? (
+          {canWrite && canEditPurchaseDate && doc.status === "DRAFT" ? (
             <>
               <AppActionButton tone="edit" icon={<EditOutlined />} onClick={() => onEdit?.(doc)}>
                 Sửa
@@ -2122,7 +2338,7 @@ export function StockDocumentDetailModal({
               </AppActionButton>
             </>
           ) : null}
-          {canWrite && onEdit && editPeriodOpen !== false && confirmed && !doc.internal && !doc.reversedByDocumentId && !doc.reversalOfDocumentId && !doc.trashedAt ? (
+          {canWrite && onEdit && editPeriodOpen !== false && canEditPurchaseDate && confirmed && !doc.internal && !doc.reversedByDocumentId && !doc.reversalOfDocumentId && !doc.trashedAt ? (
             <AppActionButton tone="edit" icon={<EditOutlined />} onClick={() => onEdit?.(doc)}>
               Sửa
             </AppActionButton>
@@ -2184,7 +2400,7 @@ export function StockDocumentDetailModal({
               Nội bộ
             </Tag>
           ) : (
-            <Tag style={{ marginLeft: 8 }}>{kind === "SALE" ? "Khách hàng" : "Nhà cung cấp"}</Tag>
+            <Tag style={{ marginLeft: 8 }}>{kind === "SALE" ? "Khách hàng" : buyback ? "Mua lại từ khách" : "Nhà cung cấp"}</Tag>
           )}
           {doc.trashedAt ? (
             <Tag color="red" style={{ marginLeft: 8 }}>
@@ -2194,7 +2410,7 @@ export function StockDocumentDetailModal({
         </Descriptions.Item>
         <Descriptions.Item label="Nguồn phiếu">{doc.paperSource ? "Ghi từ sổ" : "Ghi từ app"}</Descriptions.Item>
         <Descriptions.Item label="Ngày">{dayjs(doc.documentDate).format("DD/MM/YYYY")}</Descriptions.Item>
-        <Descriptions.Item label={text.counterparty}>{kind === "PURCHASE" && doc.supplierId
+        <Descriptions.Item label={buyback ? "Khách bán lại" : text.counterparty}>{kind === "PURCHASE" && !buyback && doc.supplierId
           ? <Link to={"/nha-cung-cap/" + doc.supplierId}>{doc.counterpartyName || "Xem nhà cung cấp"}</Link>
           : kind === "SALE" && doc.internal ? "Nội bộ" : doc.counterpartyName || "—"}</Descriptions.Item>
         <Descriptions.Item label="Người xuất / giao">{doc.issuedBy}</Descriptions.Item>
@@ -2217,7 +2433,9 @@ export function StockDocumentDetailModal({
         pagination={false}
         dataSource={doc.items}
         columns={[
-          { title: "Sản phẩm", dataIndex: "productName", align: "center", render: (_: string, item: StockDocument["items"][number], index: number) => stockItemLabel(doc, item, index) },
+          { title: "Sản phẩm", dataIndex: "productName", align: "center", render: (_: string, item: StockDocument["items"][number], index: number) => (
+            <div>{stockItemLabel(doc, item, index)}{item.buyback && <div>Nhôm mua lại từ khách</div>}{item.lineNote && <div style={{ overflowWrap: "anywhere" }}>{item.lineNote}</div>}</div>
+          ) },
           {
             title: "Đơn vị",
             align: "center",
@@ -2258,15 +2476,19 @@ export function StockDocumentDetailModal({
         ]}
       />
       <div style={{ textAlign: "center", marginTop: 16, lineHeight: 1.9 }}>
+        {kind === "SALE" && doc.discountAmount > 0 && <div>Tiền hàng {formatMoney(doc.subtotal)} · Giảm giá {formatMoney(doc.discountAmount)}</div>}
         <div style={{ fontSize: 16 }}>{kind === "PURCHASE" || workshopSale ? "Tổng tiền hàng" : "Tổng thanh toán"}: <b>{formatMoney(doc.totalAmount)}</b></div>
         {(doc.freightAmount ?? 0) > 0 && <div>Cước vận chuyển: <b>{formatMoney(doc.freightAmount ?? 0)}</b></div>}
         {!workshopSale && confirmed && !doc.internal ? (
           <div>
-            {text.paidLabel} đến nay: {formatMoney(doc.paidAmount)}
+            {text.paidLabel} đến nay: {formatMoney(doc.paidAmount - offsetAmount)}
             {doc.payments.length > 0 ? ` (${doc.payments.length} lần)` : ""}
+            {offsetAmount > 0 && <> · Đã bù trừ: {formatMoney(offsetAmount)}</>}
             {" · "}
             {kind === "PURCHASE" ? "Còn phải chi trả" : "Còn phải thu"}: {formatMoney(remaining)}{" "}
-            <Tag color={paymentTag[doc.paymentStatus].color}>{paymentTag[doc.paymentStatus].text}</Tag>
+            <Tag color={paymentTag[doc.paymentStatus].color}>{offsetAmount > 0 && doc.paymentStatus === "PAID"
+              ? offsetAmount >= doc.totalAmount ? "Đã bù trừ đủ" : "Đã tất toán"
+              : paymentTag[doc.paymentStatus].text}</Tag>
           </div>
         ) : null}
       </div>

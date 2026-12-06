@@ -291,6 +291,7 @@ public class FactoryService {
 				JOIN product_categories c ON c.id = i.category_id
 				WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
+				AND i.buyback=0 AND d.is_internal=0
 				ORDER BY d.document_date DESC, i.id DESC
 				""", (rs, i) -> new PurchaseCostOption(rs.getLong(1), rs.getLong(2),
 				rs.getString(3), rs.getString(4), SqlDialect.readDateTime(rs, 5),
@@ -345,7 +346,7 @@ public class FactoryService {
 				SELECT decimal_divide(i.line_total, i.quantity_base, 8) FROM stock_document_items i
 				JOIN stock_documents d ON d.id = i.document_id
 				JOIN stock_document_items sale ON sale.id = ? AND sale.category_id = i.category_id
-				WHERE i.id = ? AND d.shop_id = ? AND d.document_type = 'PURCHASE'
+				WHERE i.buyback=0 AND d.is_internal=0 AND sale.buyback_lot_id IS NULL AND i.id = ? AND d.shop_id = ? AND d.document_type = 'PURCHASE'
 				  AND d.status = 'CONFIRMED' AND d.document_date <= ?
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				""", (rs, i) -> rs.getBigDecimal(1), saleItemId, purchaseItemId,
@@ -651,13 +652,18 @@ public class FactoryService {
 		BigDecimal materialCost = hasCount && loss.signum() >= 0 ? FactoryMath.materialCost(count.openingValue(),
 				purchaseValue, closingValue) : null;
 		var closedBalance = "CLOSED".equals(count.status()) ? yearEndBalances.get(year) : null;
+		BigDecimal serviceRevenue = scalar("""
+				SELECT COALESCE(decimal_sum(f.amount),'0') FROM customer_service_charges f
+				JOIN customers c ON c.id=f.customer_id
+				WHERE c.shop_id=? AND f.service_date>=date(?) AND f.service_date<date(?)
+				""", shops.currentId(), stockFrom, stockTo);
 		BigDecimal profit = closedBalance != null ? closedBalance.profit()
-				: materialCost != null ? FactoryMath.profit(finishedRevenue, scrapRevenue,
+				: materialCost != null ? FactoryMath.profit(finishedRevenue.add(serviceRevenue), scrapRevenue,
 						materialCost, expenses.add(payrollCost)) : null;
 		return new YearReportDto(year, count.status(), count.openingKg(), purchasedKg,
 				finishedSoldKg, scrapSoldKg, closingKg, initial, loss,
 				count.openingValue(), purchaseValue, closingValue, materialCost,
-				finishedRevenue, scrapRevenue, payrollCost, expenses, profit, finishedCash, scrapCash);
+				finishedRevenue, serviceRevenue, scrapRevenue, payrollCost, expenses, profit, finishedCash, scrapCash);
 	}
 
 	@Transactional(readOnly = true)

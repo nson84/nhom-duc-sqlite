@@ -102,7 +102,7 @@ public final class FactoryDtos {
 			BigDecimal purchasedKg, BigDecimal finishedSoldKg, BigDecimal scrapSoldKg,
 			BigDecimal closingKg, BigDecimal initialDiscrepancyKg, BigDecimal estimatedLossKg,
 			BigDecimal openingValue, BigDecimal purchaseValue, BigDecimal closingValue,
-			BigDecimal materialCost, BigDecimal finishedRevenue, BigDecimal scrapRevenue,
+			BigDecimal materialCost, BigDecimal finishedRevenue, BigDecimal serviceRevenue, BigDecimal scrapRevenue,
 			BigDecimal payrollCost, BigDecimal otherExpenses, BigDecimal estimatedProfit,
 			BigDecimal finishedCashCollected, BigDecimal scrapCashCollected) {
 	}

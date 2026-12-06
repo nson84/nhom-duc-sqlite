@@ -20,6 +20,8 @@ export type Customer = {
 };
 
 export type CustomerSummary = {
+  serviceCharges?: number;
+  invoiceDiscount?: number;
   id: number;
   name: string;
   phone: string | null;

@@ -211,3 +211,9 @@ Danh sách chứng từ kho trả thêm `quantityKg` cho tổng khối lượng 
 GET /api/v1/customers/{id}/paper-ledger?to=YYYY-MM-DD trả lịch sử đến ngày. POST cùng đường dẫn ghi PENDING, OPEN, EDIT hoặc DELETE với date, amount, paperDate, receiptId, note và lastId để phát hiện cập nhật trùng.
 
 GET /api/v1/customers/{id}/settlement-balance nhận from, to, excludeCode tùy chọn khi sửa. POST/PUT receipts nhận discount (đồng), settlementFrom và settlementTo. amount luôn là thực thu.
+Mỗi dòng phiếu kho hỗ trợ lineNote tối đa 500 ký tự. Phiếu bán dùng notes cho ghi chú giao nhận và discountAmount cho giảm giá cả phiếu.
+GET và POST /api/v1/customers/{id}/service-charges xem và ghi phí dịch vụ. POST nhận requestId, date, amount và description.
+
+Xưởng dùng GET /api/v1/stock-balances/buyback để đọc lô và POST /api/v1/stock-balances/buyback/{id}/opening với {kg} để ghi số thực còn một lần cho lô lịch sử. Dòng nhập có buyback. Dòng bán có buybackLotId, buybackKg và materialKg tùy chọn.
+
+GET /api/v1/stock-documents với type=PURCHASE hỗ trợ purchaseSource=customer hoặc purchaseSource=standard. Kết quả danh sách có cờ buyback. Chi tiết có offsetAmount là số tiền bù trừ còn hiệu lực.

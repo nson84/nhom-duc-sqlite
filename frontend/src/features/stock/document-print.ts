@@ -83,7 +83,7 @@ function buildItemRows(doc: StockDocument): string {
       const note = isM2 ? `Trừ tồn ${formatQtyInput(item.quantityBase)} kg` : "";
       return `<tr>
         <td class="c">${index + 1}</td>
-        <td>${escapeHtml(stockItemLabel(doc, item, index))}${note ? `<div class="muted">${escapeHtml(note)}</div>` : ""}</td>
+        <td>${escapeHtml(stockItemLabel(doc, item, index))}${note ? `<div class="muted">${escapeHtml(note)}</div>` : ""}${item.lineNote ? `<div>${escapeHtml(item.lineNote)}</div>` : ""}</td>
         <td>${escapeHtml(item.categoryName)}</td>
         <td class="c">${escapeHtml(unitLabel)}</td>
         <td>${qtyLabel}</td>
@@ -302,7 +302,7 @@ function buildHtml(params: {
 
     <table class="meta">
       <tr>
-        <td class="lbl">${form.counterparty}:</td>
+        <td class="lbl">${kind === "PURCHASE" && doc.items.some(item => item.buyback) ? "Khách bán lại" : form.counterparty}:</td>
         <td class="val" colspan="3">${escapeHtml(doc.counterpartyName) || "—"}</td>
       </tr>
       ${
@@ -370,8 +370,9 @@ function buildHtml(params: {
       </tr>
       <tr>
         <td class="lbl">Đã ${kind === "SALE" ? "thu" : "chi"}</td>
-        <td class="num">${formatMoney(doc.paidAmount)}</td>
+        <td class="num">${formatMoney(doc.paidAmount - (doc.offsetAmount ?? 0))}</td>
       </tr>
+      ${doc.offsetAmount ? `<tr><td class="lbl">Đã bù trừ</td><td class="num">${formatMoney(doc.offsetAmount)}</td></tr>` : ""}
       <tr>
         <td class="lbl">Còn lại</td>
         <td class="num">${formatMoney(remaining)}</td>
@@ -446,7 +447,7 @@ export async function buildSaleInvoiceHtml(params: {
   const rows = (doc.items ?? [])
     .map(
       (item, index) => `<tr>
-        <td>${escapeHtml(stockItemLabel(doc, item, index))}</td>
+        <td>${escapeHtml(stockItemLabel(doc, item, index))}${item.lineNote ? `<div>${escapeHtml(item.lineNote)}</div>` : ""}</td>
         <td>${escapeHtml(item.categoryName) || "—"}</td>
         <td>${escapeHtml(invoiceQty(item))}</td>
         <td>${escapeHtml(invoiceUnit(item))}</td>
@@ -555,7 +556,9 @@ export async function buildSaleInvoiceHtml(params: {
         ${rows || `<tr><td colspan="6">Không có dòng hàng</td></tr>`}
       </tbody>
     </table>
+    ${doc.discountAmount ? `<div>Tiền hàng ${formatMoney(doc.subtotal)} · Giảm giá ${formatMoney(doc.discountAmount)}</div>` : ""}
     <div class="sum">Tổng cộng: ${formatMoney(doc.totalAmount)}</div>
+    ${doc.notes && !doc.internal ? `<div>Ghi chú giao nhận: ${escapeHtml(doc.notes)}</div>` : ""}
     ${(doc.freightAmount ?? 0) > 0 ? `<div class="sum">Cước vận chuyển: ${formatMoney(doc.freightAmount ?? 0)}</div>` : ""}
     ${qrBlock}
   </div>

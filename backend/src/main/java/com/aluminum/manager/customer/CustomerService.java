@@ -64,7 +64,7 @@ public class CustomerService {
 			sql.append(" AND c.is_active = 1");
 		}
 		if (q != null && !q.isBlank()) {
-			sql.append(" AND (c.name LIKE ? OR IFNULL(c.phone, '') LIKE ?)");
+			sql.append(" AND (search_key(c.name) LIKE search_key(?) OR IFNULL(c.phone, '') LIKE ?)");
 			String like = "%" + q.trim() + "%";
 			args.add(like);
 			args.add(like);
@@ -119,22 +119,28 @@ public class CustomerService {
 		CustomerRow row = requireCustomer(id, true);
 		DebtTotals debt = "MANUFACTURING".equals(row.shopCode())
 				? workshopPeriodTotals(id, from, to) : debtTotals(id, from, to);
-		Integer saleCount = jdbc.queryForObject("""
-				SELECT COUNT(*) FROM stock_documents
+		var sales = jdbc.queryForObject("""
+				SELECT COUNT(*) AS sale_count, COALESCE(decimal_sum(CASE
+				  WHEN d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
+				    AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
+				  THEN decimal_subtract(d.subtotal,d.total_amount) ELSE '0' END),'0') AS invoice_discount
+				FROM stock_documents d
 				WHERE customer_id = ? AND document_type = 'SALE' AND status = 'CONFIRMED'
 				  AND (? IS NULL OR document_date >= ?)
 				  AND (? IS NULL OR document_date < ?)
-				""", Integer.class, id, SqlDialect.bindDate(from),
+				""", (rs, i) -> new SalesSummary(rs.getInt("sale_count"), rs.getBigDecimal("invoice_discount")), id, SqlDialect.bindDate(from),
 				from == null ? null : SqlDialect.bindDateTime(from.atStartOfDay()),
 				SqlDialect.bindDate(to),
 				to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
 		return new CustomerSummary(
 				row.id(), row.name(), row.phone(), row.note(), row.active(),
 				row.shopCode(), row.shopName(),
-				debt.totalSales(), debt.outstanding(),
-				saleCount == null ? 0 : saleCount,
+				debt.totalSales(), sales.invoiceDiscount(), serviceTotal(id, from, to), debt.outstanding(),
+				sales.count(),
 				debt.openCount(), debt.receivedAmount(), debt.deliveredKg(), debt.internalCount() > 0);
 	}
+
+	private record SalesSummary(int count, BigDecimal invoiceDiscount) {}
 
 	@Transactional
 	public CustomerDto create(CustomerRequest request) {
@@ -476,7 +482,8 @@ public class CustomerService {
 				       decimal_sum(CASE WHEN ? IS NULL OR received_on>=? THEN amount ELSE '0' END) AS paid_in_period
 				FROM receipts WHERE ? IS NULL OR received_on<?
 				""", (rs, i) -> new DebtTotals(period.totalSales(),
-				salesThroughEnd.add(openingPaperDebt).subtract(scale(rs.getBigDecimal("paid_through_end"))).subtract(offsetTotal(customerId,afterPaper,to)), period.openCount(),
+				salesThroughEnd.add(serviceTotal(customerId,afterPaper,to)).add(openingPaperDebt)
+					.subtract(scale(rs.getBigDecimal("paid_through_end"))).subtract(offsetTotal(customerId,afterPaper,to)), period.openCount(),
 				scale(rs.getBigDecimal("paid_in_period")), period.deliveredKg(), period.internalCount()),
 				customerId, customerId, cashStart, cashStart, start, start, end, end);
 	}
@@ -609,7 +616,7 @@ public class CustomerService {
               AND (? IS NULL OR transaction_code<>?))
             """,Boolean.class,id,to.toString(),from.toString(),from.toString(),to.toString(),excludeCode,excludeCode)),
             "Khoảng ngày trùng một phần với đợt đã giảm. Chọn đúng đợt cũ hoặc chọn đợt riêng");
-        BigDecimal goods = debtTotals(id,from,to).totalSales();
+        BigDecimal goods = debtTotals(id,from,to).totalSales().add(serviceTotal(id,from,to));
         BigDecimal paid = jdbc.queryForObject("""
             SELECT COALESCE(decimal_sum(value),'0') FROM (
                 SELECT decimal_add(amount,discount_vnd) AS value FROM financial_transactions
@@ -629,6 +636,54 @@ public class CustomerService {
             WHERE customer_id=? AND void_reason IS NULL AND settlement_to BETWEEN ? AND ?
             """,BigDecimal.class,id,from.toString(),to.toString());
         return goods.subtract(paid).subtract(offsets);
+    }
+
+    public record ServiceChargeInput(java.util.UUID requestId, LocalDate date, long amount, String description) {}
+    public record ServiceCharge(String code, String date, long amount, String description) {}
+
+    @Transactional(readOnly = true)
+    public List<ServiceCharge> serviceCharges(long id) {
+        requireCustomer(id,true);
+        return jdbc.query("""
+                SELECT request_id, service_date, amount, description FROM customer_service_charges
+                WHERE customer_id=? ORDER BY service_date DESC, request_id
+                """, (rs,i) -> new ServiceCharge(rs.getString(1),rs.getString(2),rs.getLong(3),rs.getString(4)),id);
+    }
+
+    @Transactional
+    public void addServiceCharge(long id, ServiceChargeInput input) {
+        var customer = requireCustomer(id,false);
+        checkPaper(customer.shopId() == shops.currentId() && "MANUFACTURING".equals(customer.shopCode())
+                && input.requestId()!=null && input.date()!=null && !input.date().isAfter(LocalDate.now())
+                && input.amount()>0 && input.amount()<=999_999_999_999_999L
+                && input.description()!=null && !input.description().isBlank() && input.description().length()<=500,
+                "Kiểm tra ngày, số tiền và nội dung dịch vụ");
+        String code = input.requestId().toString();
+        String day = input.date().toString();
+        String description = input.description().trim();
+        int inserted = jdbc.update("""
+                INSERT INTO customer_service_charges(request_id,customer_id,service_date,amount,description)
+                VALUES(?,?,?,?,?) ON CONFLICT(request_id) DO NOTHING
+                """,code,id,day,input.amount(),description);
+        if (inserted == 0) {
+            checkPaper(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM customer_service_charges
+                    WHERE request_id=? AND customer_id=? AND service_date=? AND amount=? AND description=?
+                    """,Integer.class,code,id,day,input.amount(),description)==1,"Yêu cầu đã được ghi với thông tin khác");
+            return;
+        }
+        requireDiscountMonthOpen(day,customer.shopId());
+        checkPaper(jdbc.queryForObject("SELECT COUNT(*) FROM factory_year_counts WHERE status='CLOSED' AND ? BETWEEN period_from AND period_to",
+                Integer.class,day)==0,"Ngày ghi phí thuộc kỳ đã chốt");
+        audit.record(CurrentAdmin.get().id(),"CUSTOMER_SERVICE_CHARGE","customers",String.valueOf(id),code);
+    }
+
+    private BigDecimal serviceTotal(long id, LocalDate from, LocalDate to) {
+        String start = SqlDialect.bindDate(from), end = SqlDialect.bindDate(to);
+        return jdbc.queryForObject("""
+                SELECT COALESCE(decimal_sum(amount),'0') FROM customer_service_charges
+                WHERE customer_id=? AND (? IS NULL OR service_date>=?) AND (? IS NULL OR service_date<=?)
+                """,BigDecimal.class,id,start,start,end,end);
     }
 
     public record OffsetInput(java.util.UUID requestId, long purchaseId, long supplierId, LocalDate date,

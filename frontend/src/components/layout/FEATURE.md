@@ -3,6 +3,7 @@
 Hàng nút chung ở cuối popup không có đường kẻ phía trên.
 Ô tìm kiếm dùng chung bo góc ngoài ở cả đầu nhập và đầu nút kính lúp. Viền focus chạy theo khung ngoài.
 Dropdown chọn giá trị đóng khi vùng chứa ô chọn cuộn. Cuộn danh sách lựa chọn được giữ trong dropdown.
+Nền nổi bật của dropdown theo mục đang trỏ hoặc đang điều hướng bằng bàn phím. Mục đã chọn được nhận biết bằng chữ đậm.
 
 AppShell cung cấp menu đúng role, đổi giao diện, chuông nhắc giá, avatar và điều hướng. Admin có Sao lưu/Cài đặt và tài khoản QR trong menu avatar; Xưởng có nhân sự; Phân phối không có nhân sự. Dưới1200px dùng Drawer; nội dung hỗ trợ cuộn bảng/modal theo từng màn.
 

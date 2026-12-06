@@ -67,6 +67,17 @@ public class CustomerController {
 		customers.recordPaper(id,input);
 		return ApiResponse.ok(true,"Đã ghi đối chiếu");
 	}
+	@GetMapping("/customers/{id}/service-charges")
+	public ApiResponse<List<CustomerService.ServiceCharge>> serviceCharges(@PathVariable long id) {
+		return ApiResponse.ok(customers.serviceCharges(id),null);
+	}
+
+	@PostMapping("/customers/{id}/service-charges")
+	public ApiResponse<Boolean> addServiceCharge(@PathVariable long id,@RequestBody CustomerService.ServiceChargeInput input) {
+		customers.addServiceCharge(id,input);
+		return ApiResponse.ok(true,"Đã ghi phí dịch vụ");
+	}
+
 	@GetMapping("/customers/{id}/offsets")
     public ApiResponse<List<CustomerService.OffsetRow>> offsets(@PathVariable long id) {
         return ApiResponse.ok(customers.offsets(id),null);

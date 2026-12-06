@@ -107,6 +107,7 @@ export type YearReport = {
   closingValue: number | null;
   materialCost: number | null;
   finishedRevenue: number;
+  serviceRevenue?: number;
   scrapRevenue: number;
   payrollCost: number;
   otherExpenses: number;

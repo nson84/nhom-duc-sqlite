@@ -528,6 +528,7 @@ export function FactoryYearPage({ closing = false }: { closing?: boolean }) {
               <Col xs={12} md={6}><Card size="small"><Statistic title="Giá trị tồn cuối kỳ" value={showMoney(report.closingValue)} /></Card></Col>
               <Col xs={12} md={6}><Card size="small"><Statistic title="Chi phí nhôm trong kỳ" value={showMoney(report.materialCost)} /></Card></Col>
               <Col xs={12} md={6}><Card size="small"><Statistic title="Doanh thu thành phẩm" value={showMoney(report.finishedRevenue)} /></Card></Col>
+              {!!report.serviceRevenue && <Col xs={12} md={6}><Card size="small"><Statistic title="Doanh thu dịch vụ" value={showMoney(report.serviceRevenue)} /></Card></Col>}
               <Col xs={12} md={6}><Card size="small"><Statistic title="Doanh thu phế liệu" value={showMoney(report.scrapRevenue)} /></Card></Col>
               <Col xs={12} md={6}><Card size="small"><Statistic title="Tiền công theo kỳ" value={showMoney(report.payrollCost)} /></Card></Col>
               <Col xs={12} md={6}><Card size="small"><Statistic title="Chi phí khác đã ghi" value={showMoney(report.otherExpenses)} /></Card></Col>

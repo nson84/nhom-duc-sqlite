@@ -159,6 +159,9 @@ public class YearEndBalanceService {
                     SELECT sale_date FROM factory_scrap_sales, bounds
                     WHERE shop_id=shop AND status='CONFIRMED' AND sale_date>=first_day AND sale_date<after_last
                     UNION ALL
+                    SELECT f.service_date FROM customer_service_charges f JOIN customers c ON c.id=f.customer_id CROSS JOIN bounds
+                    WHERE c.shop_id=shop AND f.service_date>=date(first_day) AND f.service_date<date(after_last)
+                    UNION ALL
                     SELECT a.work_date FROM attendance_records a JOIN employees e ON e.id=a.employee_id CROSS JOIN bounds
                     WHERE e.shop_id=shop AND a.work_date>=date(first_day) AND a.work_date<date(after_last)
                 ),

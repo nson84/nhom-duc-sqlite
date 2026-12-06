@@ -101,4 +101,8 @@ Khách Xưởng có mục Bù trừ công nợ. Chọn hồ sơ nhà cung cấp 
 Form bù trừ đặt ba ô ngày trên cùng một hàng ở màn hình đủ rộng.
 Khi chọn phiếu nhập, form tự điền số còn phải trả vào ô Số tiền bù trừ. Có thể sửa số tiền nếu chỉ cấn một phần.
 Trong Lịch sử thu tiền, cột Giảm nợ hiển thị 0 đ khi phiếu không có khoản giảm.
+Chi tiết hóa đơn trong hồ sơ khách hiển thị ghi chú ngay dưới sản phẩm và khoản giảm giá trong phần tổng thanh toán.
 Khi ghi phiếu thu thiếu thông tin hoặc nhập sai, form hiện thông báo và cuộn tới trường lỗi đầu tiên.
+Gợi ý khách và tìm phiếu theo tên đối tác hỗ trợ tìm tiếng Việt không dấu và không phân biệt hoa thường.
+Tổng công nợ hiển thị tiền hàng trước giảm và cộng giảm giá trên phiếu bán với giảm nợ khi thu. Số dư dùng tiền hàng sau giảm trên phiếu.
+Chi tiết khách Xưởng có Ghi phí dịch vụ. Khoản phí hiện riêng trong tổng công nợ và được thanh toán qua luồng Ghi nhận khách trả tiền.

@@ -306,7 +306,12 @@ public class MonthlyBookController {
                 WHERE shop_id=? AND status='CONFIRMED' AND transaction_date>=? AND transaction_date<?
                 """,BigDecimal.class,shops.currentId(),SqlDialect.bindDateTime(from.atStartOfDay()),
                 SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
-        return sales.subtract(discounts).add(jdbc.queryForObject(
+        BigDecimal services = jdbc.queryForObject("""
+                SELECT COALESCE(decimal_sum(f.amount),'0') FROM customer_service_charges f
+                JOIN customers c ON c.id=f.customer_id
+                WHERE c.shop_id=? AND f.service_date BETWEEN ? AND ?
+                """, BigDecimal.class, shops.currentId(), from.toString(), to.toString());
+        return sales.add(services).subtract(discounts).add(jdbc.queryForObject(
                 "SELECT COALESCE(decimal_sum(total_amount), '0') FROM factory_scrap_sales WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?",
                 BigDecimal.class, shops.currentId(), SqlDialect.bindDateTime(from.atStartOfDay()), SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())));
     }

@@ -1,3 +1,4 @@
+import { listBuybackLots, reconcileBuyback, type BuybackLot } from "./stock-api";
 import { Alert, Card, DatePicker, InputNumber, Modal, Space, Statistic, Tag, Typography, message } from "antd";
 import { PagedTable } from "../../components/PagedTable";
 import { LiveSearch } from "../../components/LiveSearch";
@@ -6,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AuditOutlined } from "@ant-design/icons";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
+import { parsePurchaseWeightInput } from "../../utils/vnd-input";
 import { costPerKgToTon, kgToTon } from "../products/product-stock-unit";
 import { useShop } from "../shop/shop-store";
 import { listBalances, listMovements, saveInventoryCount, type Movement, type StockBalance } from "./stock-api";
@@ -21,6 +23,7 @@ import { visiblePeriod } from "../dashboard/working-period";
 import { DeliveredByCategory } from "./DeliveredByCategory";
 
 const qtyFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
+const lotKgFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
 
 function formatCountKg(value: number | string | undefined): string {
   if (value === undefined || value === null || value === "") return "";
@@ -38,6 +41,10 @@ export function StockPage() {
   const workingYear = useWorkingYear(shop);
   const canWrite = useCanWrite();
   const asTon = shop === "DISTRIBUTION";
+  const [lots,setLots]=useState<BuybackLot[] | null>(null);
+  const [opening,setOpening]=useState<Record<number,number|null>>({});
+  const refreshLots=()=>listBuybackLots().then(setLots).catch(error=>message.error(toApiError(error).message));
+  useEffect(()=>{if (!asTon) void refreshLots();},[asTon]);
   const [rows, setRows] = useState<StockBalance[]>([]);
   const [allBalances, setAllBalances] = useState<StockBalance[]>([]);
   const [stockPeriod, setStockPeriod] = useState<YearPeriod | null>(null);
@@ -191,6 +198,29 @@ export function StockPage() {
         }).catch((error) => message.error(toApiError(error).message));
       }}>Kiểm kê / Hao hụt</AppActionButton>}
     </Space>}>
+      {!asTon && <Card size="small" title="Nhôm mua lại từ khách">
+        <Statistic title="Tổng khối lượng đã nhập từ khách (tất cả các kỳ)" value={lots ? lotKgFormat.format(lots.reduce((sum, lot) => sum + Number(lot.kg), 0)) : "—"} suffix="kg" />
+        <PagedTable rowKey="id" dataSource={lots ?? []} columns={[
+          {title:"Phiếu nhập",dataIndex:"code"},{title:"Ngày nhập",render:(_,lot)=>dayjs(lot.day).format("DD/MM/YYYY")},
+          {title:"Người bán",dataIndex:"supplier"},{title:"Đơn giá",render:(_,lot)=>formatMoney(lot.cost)},
+          {title: "Khối lượng đã nhập (kg)", dataIndex: "kg", render: value => lotKgFormat.format(Number(value))},
+          {title: "Kg đã xuất từ khi theo dõi", render: (_, lot) => lot.opening == null
+            ? "—" : lotKgFormat.format(Number(lot.opening) - Number(lot.remaining))},
+          {title: "Kg còn", render: (_, lot) => lot.remaining != null ? lotKgFormat.format(Number(lot.remaining)) : (canWrite ? <Space>
+            <InputNumber<number>
+              controls={false} min={0} max={lot.kg} precision={3} placeholder="Kg thực còn" value={opening[lot.id]}
+              formatter={(value, info) => {
+                if (info.userTyping) return info.input;
+                return value == null || String(value) === "" ? "" : lotKgFormat.format(Number(value));
+              }}
+              parser={value => value?.trim() ? parsePurchaseWeightInput(value) : NaN}
+              onChange={value => setOpening(current => ({ ...current, [lot.id]: value }))}
+            />
+            <AppActionButton tone="secondary" icon={<AuditOutlined />} disabled={opening[lot.id]==null} onClick={()=>Modal.confirm({title:"Ghi nhận số kg thực còn của lô?",onOk:async()=>{
+              await reconcileBuyback(lot.id,Number(opening[lot.id])).catch(error=>{message.error(toApiError(error).message);throw error;}); await refreshLots();
+            }})}>Đối chiếu</AppActionButton></Space>:"Chờ đối chiếu")}
+        ]}/>
+      </Card>}
       <OpeningInventory year={asTon ? workingYear.year : factoryYear} month={asTon || factoryYear === workingYear.year ? workingYear.month : undefined} />
       {asTon ? <div className="stock-stat-grid">
         <Card size="small"><Statistic title="Tiền hàng nhập trong khoảng xem" value={stockFlow ? formatMoney(stockFlow.purchaseAmount) : "—"} /></Card>
