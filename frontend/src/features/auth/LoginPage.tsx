@@ -29,7 +29,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [pendingAccounts, setPendingAccounts] = useState<Array<FormValues["username"]>>([]);
-  const { control, handleSubmit, formState, getValues, setValue, watch } = useForm<FormValues>({
+  const { control, handleSubmit, formState, getValues, setValue, clearErrors, watch } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: getLastLogin(),
   });
@@ -128,12 +128,12 @@ export function LoginPage() {
                           }
                           setValue("password", passwordForAccount(value), {
                             shouldDirty: true,
-                            shouldValidate: true,
                           });
+                          clearErrors();
                           setError(null);
                           const password = await savedPassword(value).catch(() => null);
                           if (password && getValues("username") === value && !getValues("password")) {
-                            setValue("password", password, { shouldDirty: true, shouldValidate: true });
+                            setValue("password", password, { shouldDirty: true });
                           }
                         }}
                       />

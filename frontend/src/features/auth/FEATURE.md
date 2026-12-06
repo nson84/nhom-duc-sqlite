@@ -39,3 +39,5 @@ Sau đăng nhập thành công, ghi nhớ tài khoản gần nhất trong localS
 Ghi nhớ tài khoản cũng lấy từ phiên đang tồn tại khi khởi động, cập nhật phiên và trước khi clear/logout; áp dụng cả phiên được tạo trước bản sửa giao diện. Không cần đăng nhập lại để chuyển phiên cũ sang cơ chế nhớ tài khoản.
 
 Trong cùng tab web, sau khi đăng xuất, chọn tài khoản từng đăng nhập thành công để tự điền đúng mật khẩu của tài khoản đó. Tải lại hoặc đóng tab sẽ xóa bộ nhớ này. Khi đổi mật khẩu, chỉ mục cũ của tài khoản vừa đổi bị xóa khỏi bộ nhớ.
+
+Đổi tài khoản xóa lỗi đăng nhập trước đó. Form kiểm tra mật khẩu còn trống khi người dùng bấm Đăng nhập.
