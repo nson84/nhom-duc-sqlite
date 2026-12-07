@@ -202,6 +202,8 @@ Giao dịch Thu chi nhận và trả paperSource để phân biệt theo ngày t
 
 **POST /api/v1/stock-documents/monthly-sales** nhận `{ documents: DocumentRequest[] }` (1–500 dòng). Tất cả là phiếu bán ngoài cùng khách hàng và tháng giao. Trả về danh sách phiếu đã lưu trong một giao dịch.
 
+**POST /api/v1/stock-documents/monthly-purchases** nhận `{ documents: DocumentRequest[] }` (1–500 phiếu nhập cùng tháng và cùng chế độ nội bộ). Phiếu nhập ngoài lưu nháp, dùng ngày, các dòng khối lượng và cước riêng. Đợt nhập nội bộ chỉ dành cho Xưởng và xác nhận cả các phiếu xuất đối ứng. API lưu cả đợt trong một giao dịch.
+
 Kiểm kê Xưởng theo kỳ và chốt sổ tháng hỗ trợ trường đơn giá nhập tay `unitPricePerKg` trên dòng kiểm kê.
 
 Xác nhận nhiều phiếu bán nháp qua `POST /api/v1/stock-documents/sales/confirm-batch`, gửi `{ids: number[]}` tối đa 500 mã và nhận số phiếu được xác nhận.

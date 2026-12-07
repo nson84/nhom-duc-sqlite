@@ -220,6 +220,10 @@ export async function ensureCommonAluminum() {
   return (await api.post<Envelope<string>>("/api/v1/stock-documents/common-aluminum")).data.data;
 }
 
+export async function saveMonthlyPurchases(documents: DocumentInput[]) {
+  return (await api.post<Envelope<StockDocument[]>>("/api/v1/stock-documents/monthly-purchases", { documents })).data.data;
+}
+
 export async function saveMonthlySales(documents: DocumentInput[]) {
   return (await api.post<Envelope<StockDocument[]>>("/api/v1/stock-documents/monthly-sales", { documents })).data.data;
 }

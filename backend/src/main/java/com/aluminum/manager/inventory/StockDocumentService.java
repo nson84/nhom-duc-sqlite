@@ -415,6 +415,21 @@ public class StockDocumentService {
 	}
 
 	@Transactional
+	public List<DocumentDto> createMonthlyPurchases(List<DocumentRequest> requests) {
+		var month = java.time.YearMonth.from(requests.get(0).documentDate());
+		boolean internal = Boolean.TRUE.equals(requests.get(0).internal());
+		if (internal && shops.isDistribution()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN, "Chỉ Xưởng được lập phiếu nhập nội bộ", null);
+		}
+		if (requests.stream().anyMatch(request -> !"PURCHASE".equals(request.documentType())
+				|| internal != Boolean.TRUE.equals(request.internal())
+				|| !month.equals(java.time.YearMonth.from(request.documentDate())))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Các phiếu nhập phải cùng tháng và cùng chế độ nội bộ", null);
+		}
+		return requests.stream().map(request -> internal ? saveAndConfirm(null, request) : createDraft(request)).toList();
+	}
+
+	@Transactional
 	public DocumentDto createDraft(DocumentRequest request) {
 		return createDraft(request, false);
 	}

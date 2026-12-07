@@ -129,11 +129,16 @@ public class StockController {
 		return ApiResponse.ok(service.ensureCommonAluminum(), null);
 	}
 
-	public record MonthlySalesRequest(@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 500) java.util.List<@jakarta.validation.constraints.NotNull @Valid DocumentRequest> documents) {}
+	public record MonthlyDocumentsRequest(@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 500) java.util.List<@jakarta.validation.constraints.NotNull @Valid DocumentRequest> documents) {}
 
 	@PostMapping("/stock-documents/monthly-sales")
-	public ApiResponse<java.util.List<DocumentDto>> createMonthlySales(@Valid @RequestBody MonthlySalesRequest request) {
+	public ApiResponse<java.util.List<DocumentDto>> createMonthlySales(@Valid @RequestBody MonthlyDocumentsRequest request) {
 		return ApiResponse.ok(service.createMonthlySales(request.documents()), "Đã lưu các phiếu bán trong tháng");
+	}
+
+	@PostMapping("/stock-documents/monthly-purchases")
+	public ApiResponse<List<DocumentDto>> createMonthlyPurchases(@Valid @RequestBody MonthlyDocumentsRequest request) {
+		return ApiResponse.ok(service.createMonthlyPurchases(request.documents()), "Đã lưu các phiếu nhập trong tháng");
 	}
 
 	@PostMapping("/stock-documents")

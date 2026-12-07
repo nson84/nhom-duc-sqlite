@@ -81,6 +81,8 @@ Dòng phiếu nhập có pricingBasis LINE lấy số tiền hàng từ giá tr�
 
 API nhập bán theo tháng lưu tất cả dòng trong một giao dịch. Các phiếu cùng khách, cùng tháng và dùng ngày giao riêng. Phân phối xác nhận cả đợt, Xưởng lưu ở trạng thái nháp.
 
+API nhập kho theo tháng lưu cả đợt trong một giao dịch. Phiếu nhập ngoài lưu nháp ở cả hai cửa hàng và giữ ngày nhập, từng dòng khối lượng và cước của từng phiếu. Xưởng có thể gửi cả đợt nhập nội bộ. Mỗi phiếu nhập nội bộ xác nhận cùng phiếu xuất đối ứng ở Phân phối.
+
 Phiếu bán ngoài Xưởng dùng đơn vị giá KG có thể nhập đơn giá riêng từng dòng. Thành tiền tính theo kg của dòng nhân đơn giá đã nhập.
 
 Xác nhận nhiều phiếu bán nháp dùng quy tắc xác nhận từng phiếu trong cùng một giao dịch. Nếu một phiếu không hợp lệ, cả đợt không được ghi.

@@ -1908,3 +1908,139 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
   inset-block-start: 8px;
   inset-inline-end: 8px;
 }
+
+.distribution-monthly-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 108px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.distribution-monthly-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: start;
+  column-gap: 6px;
+}
+
+.distribution-monthly-block > button {
+  margin-top: 33px;
+}
+
+.ant-modal .document-editor-form .distribution-monthly-blocks .ant-form-item {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.distribution-monthly-block-actions {
+  grid-column: 1 / -1;
+}
+
+.ant-modal .document-editor-form .distribution-monthly-block-price {
+  width: min(100%, 240px);
+  margin: 12px 0;
+}
+
+.ant-modal .document-editor-form .doc-form-meta-row:has(+ .workshop-purchase-source) {
+  margin-bottom: 12px;
+}
+
+.workshop-purchase-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-bottom: 12px;
+}
+
+.ant-modal .document-editor-form .workshop-purchase-source .ant-form-item {
+  margin-bottom: 0;
+}
+
+.ant-modal .document-editor-form .purchase-line-buyback {
+  margin: 8px 0 0;
+}
+
+.workshop-purchase-day {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.ant-modal .document-editor-form .workshop-purchase-day > .ant-form-item {
+  margin-bottom: 0;
+}
+
+.workshop-purchase-day .purchase-lines {
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.workshop-purchase-day .purchase-line-grid {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) 72px repeat(2, minmax(0, 1fr)) 32px;
+  gap: 8px 12px;
+}
+
+.workshop-purchase-day .purchase-line-grid.has-purchase-category {
+  grid-template-columns: repeat(2, minmax(0, 1.5fr)) minmax(0, 1fr) 72px repeat(2, minmax(0, 1fr)) 32px;
+}
+
+.workshop-purchase-day.workshop-purchase-dated {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workshop-purchase-day .workshop-purchase-dated-row {
+  grid-template-columns: minmax(124px, 1.15fr) minmax(0, 1.65fr) minmax(0, 0.8fr) 72px repeat(2, minmax(0, 1fr));
+}
+
+.workshop-purchase-day .workshop-purchase-dated-row.has-purchase-category {
+  grid-template-columns: minmax(124px, 1.15fr) repeat(2, minmax(0, 1fr)) minmax(0, 0.8fr) 72px repeat(2, minmax(0, 1fr));
+}
+
+.workshop-purchase-date > button {
+  margin-top: 8px;
+}
+
+.workshop-purchase-unit .ant-form-item-label > label {
+  white-space: nowrap;
+}
+
+.workshop-purchase-freight {
+  margin-top: 6px;
+}
+
+.workshop-purchase-day .purchase-price-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workshop-purchase-day .purchase-line-block {
+  margin-bottom: 12px;
+}
+
+.workshop-purchase-day .purchase-line-remove {
+  align-self: end;
+}
+
+.ant-modal .document-editor-form .workshop-purchase-day .ant-form-item-label {
+  min-height: 28px;
+  padding-bottom: 4px;
+}
+
+.workshop-purchase-amount :is(.ant-input-number-input, .ant-input-number-suffix) {
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .workshop-purchase-day {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workshop-purchase-day .purchase-line-grid,
+  .workshop-purchase-day .purchase-line-grid.has-purchase-category,
+  .workshop-purchase-day .workshop-purchase-dated-row.has-purchase-category {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

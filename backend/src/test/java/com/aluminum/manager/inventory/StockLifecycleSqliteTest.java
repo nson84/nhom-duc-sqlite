@@ -150,6 +150,31 @@ class StockLifecycleSqliteTest {
 	}
 
 	@Test
+	void distributionMonthlyPurchasesKeepEachBlockAndRollbackIfOneDayFails() {
+		var firstBlock = new StockDtos.ItemRequest(product, category, unit, new BigDecimal("0.125"),
+				new BigDecimal("70000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "KG", null);
+		var secondBlock = new StockDtos.ItemRequest(product, category, unit, new BigDecimal("0.075"),
+				new BigDecimal("70000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "KG", null);
+		var first = new StockDtos.DocumentRequest("PURCHASE", day, "Test supplier", null, "Supplier", "Hải",
+				null, BigDecimal.ZERO, null, null, "first-day", List.of(firstBlock, secondBlock), false);
+		var invalid = new StockDtos.DocumentRequest("PURCHASE", day.plusDays(1), "Test supplier", null, "Supplier", null,
+				null, BigDecimal.ZERO, null, null, "next-day", List.of(firstBlock), false);
+		assertThrows(BusinessException.class, () -> transaction(() -> service.createMonthlyPurchases(List.of(first, invalid))));
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM stock_documents", Integer.class));
+
+		var next = new StockDtos.DocumentRequest("PURCHASE", day.plusDays(1), "Test supplier", null, "Supplier", "Hải",
+				null, BigDecimal.ZERO, null, null, "next-day", List.of(firstBlock), false);
+		var saved = transaction(() -> service.createMonthlyPurchases(List.of(first, next)));
+		assertEquals(List.of(day, day.plusDays(1)), saved.stream().map(StockDtos.DocumentDto::documentDate).toList());
+		assertEquals(List.of("DRAFT", "DRAFT"), saved.stream().map(StockDtos.DocumentDto::status).toList());
+		assertEquals(2, saved.get(0).items().size());
+		assertEquals(0, new BigDecimal("14000000").compareTo(saved.get(0).totalAmount()));
+		var retry = transaction(() -> service.createMonthlyPurchases(List.of(first, next)));
+		assertEquals(saved.stream().map(StockDtos.DocumentDto::id).toList(),
+				retry.stream().map(StockDtos.DocumentDto::id).toList());
+	}
+
+	@Test
 	void saleDraftKeepsDeliveryNotesAndAppliesInvoiceDiscount() {
 		var item = new StockDtos.ItemRequest(product, category, unit, new BigDecimal("0.037"),
 				new BigDecimal("92000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "KG", "B nhận dòng này");
@@ -430,6 +455,57 @@ class StockLifecycleSqliteTest {
 		jdbc.update("INSERT INTO products (shop_id, product_code, name, category_id, base_unit_name) VALUES (?, 'TEST-AL', 'Test aluminium', ?, 'kg')", factory, factoryCategory);
 		long factoryProduct = jdbc.queryForObject("SELECT id FROM products WHERE shop_id = ? AND product_code = 'TEST-AL'", Long.class, factory);
 		jdbc.update("INSERT INTO product_units (product_id, unit_name, factor_to_base) VALUES (?, 'tấn', '1000.00000000')", factoryProduct);
+	}
+
+	@Test
+	void workshopMonthlyInternalPurchasesPairOnceAndRollbackTheWholeBatch() {
+		createFactoryMirror();
+		confirm("PURCHASE", "1", "70000000");
+		long factory = shops.idOf(ShopContext.MANUFACTURING);
+		long factoryProduct = jdbc.queryForObject("SELECT id FROM products WHERE shop_id = ? AND product_code = 'TEST-AL'", Long.class, factory);
+		long factoryCategory = jdbc.queryForObject("SELECT category_id FROM products WHERE id = ?", Long.class, factoryProduct);
+		long factoryUnit = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id = ? AND unit_name = 'kg'", Long.class, factoryProduct);
+		ShopContext.set(ShopContext.MANUFACTURING);
+		SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+				new AuthenticatedAdmin(1L, "test", false, UserRole.MANUFACTURING, ShopContext.MANUFACTURING), null, List.of()));
+		var block = new StockDtos.ItemRequest(factoryProduct, factoryCategory, factoryUnit, new BigDecimal("300"),
+				new BigDecimal("70000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "KG", null);
+		var first = new StockDtos.DocumentRequest("PURCHASE", day, null, null, null, "Hải",
+				null, BigDecimal.ZERO, null, null, "workshop-first", List.of(block, block), true);
+		var second = new StockDtos.DocumentRequest("PURCHASE", day.plusDays(1), null, null, null, "Hải",
+				null, BigDecimal.ZERO, null, null, "workshop-next", List.of(block, block), true);
+		assertThrows(BusinessException.class, () -> transaction(() -> service.createMonthlyPurchases(List.of(first, second))));
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM stock_documents WHERE is_internal = 1", Integer.class));
+		assertEquals(0, new BigDecimal("1000").compareTo(decimalQuery("SELECT quantity_base FROM stock_balances WHERE product_id = ?", product)));
+
+		var smallerSecond = new StockDtos.DocumentRequest("PURCHASE", day.plusDays(1), null, null, null, "Hải",
+				null, BigDecimal.ZERO, null, null, "workshop-next", List.of(block), true);
+		var batch = List.of(first, smallerSecond);
+		var saved = transaction(() -> service.createMonthlyPurchases(batch));
+		assertEquals(List.of("CONFIRMED", "CONFIRMED"), saved.stream().map(StockDtos.DocumentDto::status).toList());
+		assertTrue(saved.stream().allMatch(document -> document.internalPairDocumentId() != null));
+		assertEquals(2, saved.get(0).items().size());
+		assertEquals(0, new BigDecimal("100").compareTo(decimalQuery("SELECT quantity_base FROM stock_balances WHERE product_id = ?", product)));
+		assertEquals(0, new BigDecimal("900").compareTo(decimalQuery("SELECT quantity_base FROM stock_balances WHERE product_id = ?", factoryProduct)));
+		transaction(() -> service.createMonthlyPurchases(batch));
+		assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM stock_documents WHERE is_internal = 1", Integer.class));
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM financial_transactions", Integer.class));
+	}
+
+	@Test
+	void workshopMonthlyBuybackKeepsEachBlockAndCreatesLotsOnlyOnConfirmation() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		var block = new StockDtos.ItemRequest(product, category, unit, new BigDecimal("0.125"),
+				new BigDecimal("55000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "KG", null, true, null, null, null);
+		var purchase = new StockDtos.DocumentRequest("PURCHASE", day, "Khách bán lại", null, "Khách bán lại", "Hải",
+				null, BigDecimal.ZERO, null, null, "workshop-buyback", List.of(block, block), false);
+		var draft = transaction(() -> service.createMonthlyPurchases(List.of(purchase))).get(0);
+		assertEquals("DRAFT", draft.status());
+		assertTrue(draft.items().stream().allMatch(StockDtos.ItemDto::buyback));
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM buyback_lots", Integer.class));
+		transaction(() -> service.confirm(draft.id()));
+		assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM buyback_lots", Integer.class));
+		assertEquals(0, new BigDecimal("250").compareTo(decimalQuery("SELECT decimal_sum(remaining) FROM buyback_lots")));
 	}
 
 	private StockDtos.DocumentDto internalTransfer() {

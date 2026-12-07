@@ -184,7 +184,7 @@ Phiếu bán Xưởng mới theo ngày nhập kg và giá bán đ/kg của từn
 
 Chế độ giá mặc định của phiếu mới được hiển thị ngay khi mở. Phiếu nháp đã lưu khôi phục chế độ giá đã chọn.
 
-Phiếu bán mới có hai cách nhập. **Theo ngày** sử dụng một ngày giao cho cả phiếu. **Nhập cả tháng** chọn khách đã có hồ sơ, tháng và ngày giao cho mỗi dòng. Mỗi dòng tính tiền bằng kg nhân đơn giá đ/kg và được lưu thành một phiếu bán của ngày giao. Giá phải có khi lưu. Phân phối xác nhận khi lưu, Xưởng lưu phiếu nháp để xác nhận theo luồng hiện có.
+Phân phối dùng một cách nhập cho phiếu bán và phiếu nhập mới. Chọn tháng rồi thêm một hoặc nhiều nhóm theo ngày thực giao hoặc ngày thực nhập. Phiếu bán mới của Xưởng cũng mở thẳng theo tháng, mỗi dòng có ngày giao riêng và lưu nháp để xác nhận sau. Phiếu xuất nội bộ và sửa phiếu đã có dùng ngày trên phiếu.
 
 Hộp thoại khi rời phiếu đang nhập có nút **Thoát không lưu** để bỏ phần vừa nhập.
 
@@ -218,13 +218,13 @@ Phiếu bán cho chọn giá từng dòng hoặc giá chung cả phiếu ở lu�
 
 Danh sách Bán hàng hiển thị cột Khối lượng (kg), cộng khối lượng thực của các dòng trong mỗi phiếu.
 
-Phiếu bán theo ngày và theo tháng mở form Thêm khách hàng khi bấm tạo với tên mới. Sau khi lưu khách, form giữ các dòng hàng và chờ người dùng bấm tạo phiếu.
+Phiếu bán mở form Thêm khách hàng khi bấm tạo với tên mới. Sau khi lưu khách, form giữ các dòng hàng và chờ người dùng bấm tạo phiếu.
 
 Phiếu bán khách có ghi chú giao nhận trong từng dòng hàng và giảm giá trực tiếp. Các ô này thu gọn mặc định. Khi nhập cả tháng, mở mục tùy chọn trên từng dòng để nhập giảm giá cho phiếu tương ứng. Chi tiết và bản in hiển thị ghi chú, tiền hàng, giảm giá và tổng sau giảm.
 
 Dòng sản phẩm bán mới để trống khối lượng cho đến khi người dùng nhập.
 
-Xưởng đánh dấu nhôm mua lại trên từng dòng phiếu nhập. Tồn kho hiển thị lô theo phiếu nhập và cho đối chiếu số kg thực còn của lô cũ. Phiếu bán theo ngày hoặc theo tháng chọn lô cho từng dòng, điền số kg lấy từ lô. Ô Nguồn thường tự tính khối lượng dòng bán trừ số kg lấy từ lô. Chi tiết phiếu bán và bản in hiển thị dòng hàng như phiếu thông thường.
+Khi tạo phiếu nhập ở Xưởng, tùy chọn mua lại từ khách đánh dấu tất cả các dòng trong đợt nhập. Có thể chỉnh nguồn từng dòng trên phiếu đã lập. Tồn kho hiển thị lô theo phiếu nhập và cho đối chiếu số kg thực còn của lô cũ. Phiếu bán chọn lô cho từng dòng, điền số kg lấy từ lô. Ô Nguồn thường tự tính khối lượng dòng bán trừ số kg lấy từ lô. Chi tiết phiếu bán và bản in hiển thị dòng hàng như phiếu thông thường.
 
 Trang Nhập kho của xưởng có nút Nhập nhôm từ khách. Mọi dòng trên phiếu mở từ nút này được đánh dấu mua lại. Trang Tồn kho hiển thị tổng kg đã mua từ khách qua tất cả các kỳ, kể cả lô đang chờ đối chiếu số thực còn.
 
@@ -235,3 +235,9 @@ Nhập kho Xưởng có mục Hàng nhập từ khách, dùng chung bộ lọc t
 Phiếu bán chỉ cho chọn lô mua lại có ngày nhập từ ngày giao trở về trước. Khi nhập cả tháng, áp dụng ngày giao riêng của từng dòng. Khi sửa ngày giao về trước ngày nhập lô đã chọn, form yêu cầu chọn lại lô trước khi lưu.
 
 Dropdown trên phiếu bán hiện lô đúng loại và đã đến ngày nhập đang chờ đối chiếu với nhãn Chờ đối chiếu tồn kho. Cần ghi số kg thực còn ở Tồn kho để chọn lô.
+
+Mỗi nhóm ngày trong Nhập kho và Bán hàng Phân phối có một đơn giá đ/kg và nhiều ô kg cho các cục nhôm. Nhóm được lưu thành một phiếu với từng cục là một dòng. Phiếu nhập dùng nguyên liệu và cước theo nhóm, lưu nháp để xác nhận sau. Phiếu bán xác nhận khi lưu. Các bản nháp chỉ có một cục vẫn dùng ô khối lượng sẵn có.
+
+Các ô kg theo cục trên phiếu tháng Phân phối xếp thành hàng và tự xuống hàng theo chiều rộng. Đơn giá chung nằm trên dòng riêng.
+
+Form phiếu nhập mới ở Xưởng hiển thị tháng làm việc đã chọn ở Tổng quan. Mỗi dòng nằm trong một khung riêng, có nút xóa ở góc trên bên phải khi có nhiều dòng. Nút dưới ngày nhập sao chép ngày, nguyên liệu và đơn giá. Khối lượng, thành tiền nhập tay và cước để trống trên dòng sao chép. Các dòng cùng ngày được lưu chung một phiếu và cước trên các dòng được cộng vào phiếu ngày đó. Phiếu nhập ngoài lưu nháp, phiếu nội bộ xác nhận cùng phiếu xuất đối ứng. Form sửa tiếp tục dùng ngày của phiếu đã lập.

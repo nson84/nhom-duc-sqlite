@@ -83,6 +83,7 @@ import {
   reverseDocument,
   saveDocument,
   saveMonthlySales,
+  saveMonthlyPurchases,
   trashDocument,
   type DocumentListFilter,
   type DocumentInput,
@@ -629,6 +630,7 @@ type EditorValues = {
   saleKgSharedPrice?: number;
   documentDate: Dayjs;
   counterpartyName?: string;
+  workshopBuyback?: boolean;
   customerId?: number;
   issuedBy?: string;
   receivedBy?: string;
@@ -637,6 +639,8 @@ type EditorValues = {
   items: {
     productId?: number;
     deliveredOn?: string;
+    extraBlocks?: { kg?: number }[];
+    groupFreight?: number;
     productName?: string;
     /** Loại nhôm của dòng — chọn sau sản phẩm; giá gợi ý lấy từ loại nhôm. */
     categoryId?: number;
@@ -728,6 +732,8 @@ function EditorModal({
   const blocker = useBlocker(() => dirty.current || saving);
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [offerSaveSupplier, setOfferSaveSupplier] = useState<StockDocument | null>(null);
+  const [monthlySupplierName, setMonthlySupplierName] = useState<string>();
+  const handledMonthlySupplier = useRef<string | undefined>(undefined);
   useEffect(() => {
     let active = true;
     if (kind === "PURCHASE") void listSuppliers().then((rows) => { if (active) setSuppliers(rows); })
@@ -743,13 +749,20 @@ function EditorModal({
   const autoReceiverRef = useRef(document?.receivedBy === document?.counterpartyName ? document?.receivedBy ?? "" : "");
   const items = Form.useWatch("items", form) ?? [];
   const documentDate = Form.useWatch("documentDate", form);
-  const monthly = Form.useWatch("entryMode", { form, preserve: true }) === "monthly" && !document && kind === "SALE";
   const internalTransfer = Form.useWatch("internal", form) === true;
+  const workshopPurchase = shop === "MANUFACTURING" && kind === "PURCHASE";
+  const workshopPurchaseDraft = workshopPurchase && !document;
+  const workshopBuyback = Form.useWatch("workshopBuyback", form) ?? buybackEntry;
+  const distributionDraft = shop === "DISTRIBUTION" && !document;
+  const workshopMonthlySale = sellByKg && !document;
+  const monthly = (distributionDraft || workshopMonthlySale) && !internalTransfer;
+  const monthlyPurchase = distributionDraft && kind === "PURCHASE" && monthly;
   const [commonCode, setCommonCode] = useState<string>();
   const rawProduct = products.find((product) => product.productCode === commonCode);
   const rawCategory = categories.find((category) => category.name === "Nhôm chung" && category.active);
   const commonAluminum = !document || document.items.every((item) => item.categoryName === "Nhôm chung");
   const rawLines = commonAluminum && (kind === "PURCHASE" || isDistributionSale);
+  const distributionMonthlyBlocks = monthly && rawLines;
   const saleProducts = products.filter(product => !commonAluminum || product.productCode !== commonCode);
   const normalizeProductName = (name: string) => name.trim().normalize("NFC").toLocaleLowerCase();
   const productSearchText = (name: string) => normalizeProductName(name).normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
@@ -855,7 +868,7 @@ function EditorModal({
           unitPrice,
           pricingBasis: basis,
           lineDiscount: i.lineDiscount ?? 0,
-          buyback: kind === "PURCHASE" && !internal && (buybackEntry || i.buyback),
+          buyback: kind === "PURCHASE" && !internal && ((workshopPurchaseDraft ? values.workshopBuyback : buybackEntry) || i.buyback),
           buybackLotId: sellByKg && !internal ? i.buybackLotId : undefined,
           buybackKg: sellByKg && !internal && i.buybackLotId ? i.buybackKg : undefined,
           lineNote: kind === "SALE" && !internal ? i.lineNote : undefined,
@@ -865,7 +878,7 @@ function EditorModal({
       }),
     };
     return input;
-  }, [document, kind, buybackEntry, canMarkInternal, idempotencyKey, rawProduct, rawCategory, products, rawLines, commonAluminum, sellByKg]);
+  }, [document, kind, buybackEntry, workshopPurchaseDraft, canMarkInternal, idempotencyKey, rawProduct, rawCategory, products, rawLines, commonAluminum, sellByKg]);
 
   const saveDraftDocument = useCallback((values: EditorValues, confirm = false) => {
     const input = buildDocumentInput(values);
@@ -895,7 +908,7 @@ function EditorModal({
       let saved = false;
       try {
         const values = await form.validateFields({ validateOnly: true });
-        if (values.entryMode !== "monthly") {
+        if (!monthly && !workshopPurchaseDraft) {
           await saveDraftDocument(values);
           saved = true;
         }
@@ -915,7 +928,7 @@ function EditorModal({
     onCancel: () => onContinue?.(),
     });
     return prompt;
-  }, [form, onClose, onPark, saveDraftDocument, snapshotDraft]);
+  }, [form, monthly, workshopPurchaseDraft, onClose, onPark, saveDraftDocument, snapshotDraft]);
 
   useEffect(() => {
     if (blocker.state !== "blocked") return;
@@ -938,10 +951,37 @@ function EditorModal({
     if (!draft || draft.targetId !== targetId) return;
     dirty.current = true;
     autoIssuerRef.current = draft.values.issuedBy === draft.values.counterpartyName ? draft.values.issuedBy ?? "" : "";
+    const restoringMonth = (distributionDraft || workshopMonthlySale) && !draft.values.internal && draft.values.entryMode !== "monthly";
+    const restoringPurchaseDates = restoringMonth || workshopPurchaseDraft && draft.values.entryMode !== "monthly";
+    const draftDate = draft.values.documentDate ? dayjs(draft.values.documentDate) : dayjs();
+    let remainingDiscount = draft.values.discountAmount ?? 0;
+    const monthlySaleItems = restoringMonth && kind === "SALE" ? draft.values.items.map((line, index) => {
+      const quantity = line.billingUnit === "m2" ? line.stockQuantityKg
+        : line.quantityDocument == null ? undefined : line.quantityDocument * weightFactor(line.weightInputUnit ?? "kg");
+      const unitPrice = draft.values.sharedPrice != null
+        ? draft.values.sharedPrice / priceFactors[draft.values.pricingBasis ?? "KG"]
+        : line.unitPrice;
+      const effectivePrice = draft.values.saleKgPriceMode === "shared" ? draft.values.saleKgSharedPrice : unitPrice;
+      const saleDiscount = workshopMonthlySale
+        ? Math.min(remainingDiscount, Math.max(0, Math.round((quantity ?? 0) * Math.round(effectivePrice ?? 0))))
+        : index === 0 ? remainingDiscount : 0;
+      remainingDiscount -= saleDiscount;
+      return {
+        ...line, deliveredOn: line.deliveredOn ?? draftDate.format("YYYY-MM-DD"), quantityDocument: quantity,
+        weightInputUnit: "kg" as const, billingUnit: "kg" as const, unitPrice,
+        saleDiscount: saleDiscount || undefined,
+      };
+    }) : undefined;
+    if (remainingDiscount > 0 && monthlySaleItems?.length) {
+      // Keep the full adjustment visible if the previous draft still needs prices or quantities.
+      monthlySaleItems[0].saleDiscount = (monthlySaleItems[0].saleDiscount ?? 0) + remainingDiscount;
+    }
     form.setFieldsValue({
       ...draft.values,
+      entryMode: restoringMonth || workshopPurchaseDraft ? "monthly" : draft.values.entryMode,
+      workshopBuyback: draft.values.workshopBuyback ?? (workshopPurchaseDraft && buybackEntry),
       pricingBasis: sellByKg && !document && draft.values.entryMode !== "monthly" ? "KG" : draft.values.pricingBasis,
-      items: kind === "SALE" ? draft.values.items.map((line) =>
+      items: kind === "SALE" ? monthlySaleItems ?? draft.values.items.map(line =>
         line.billingUnit === "m2"
           ? {
               ...line,
@@ -955,16 +995,18 @@ function EditorModal({
           : sellByKg && !document && draft.values.entryMode !== "monthly" && draft.values.pricingBasis && draft.values.pricingBasis !== "LINE" && draft.values.sharedPrice != null
             ? { ...line, unitPrice: Math.round(draft.values.sharedPrice / priceFactors[draft.values.pricingBasis]) }
             : line,
-      ) : draft.values.items.map((line) => ({
+      ) : draft.values.items.map((line, index) => ({
         ...line,
+        deliveredOn: restoringPurchaseDates ? line.deliveredOn ?? draftDate.format("YYYY-MM-DD") : line.deliveredOn,
+        groupFreight: restoringPurchaseDates && index === 0 ? line.groupFreight ?? draft.values.freightAmount : line.groupFreight,
         quantityDocument: line.quantityDocument == null ? undefined : line.quantityDocument * weightFactor(line.weightInputUnit ?? "kg"),
         unitPrice: line.unitPrice == null ? undefined : line.unitPrice / weightFactor(line.priceInputUnit ?? line.weightInputUnit ?? "kg"),
         weightInputUnit: "kg",
         priceInputUnit: "kg",
       })),
-      documentDate: draft.values.documentDate ? dayjs(draft.values.documentDate) : dayjs(),
+      documentDate: draftDate,
     });
-  }, [draftKey, targetId, form]);
+  }, [draftKey, targetId, form, distributionDraft, workshopMonthlySale, workshopPurchaseDraft, buybackEntry, kind, sellByKg]);
 
   useEffect(() => {
     (commonAluminum ? ensureCommonAluminum().then(setCommonCode) : Promise.resolve())
@@ -1224,7 +1266,7 @@ function EditorModal({
   function onQuantityBlur(index: number) {
     const list = [...(form.getFieldValue("items") as EditorValues["items"])];
     const raw = list[index]?.quantityDocument;
-    if (kind === "SALE" && (raw == null || !Number.isFinite(Number(raw)))) return;
+    if ((kind === "SALE" || workshopPurchaseDraft) && (raw == null || !Number.isFinite(Number(raw)))) return;
     const normalized =
       typeof raw === "number" ? raw : parseQtyInput(raw == null ? "" : String(raw));
     list[index] = { ...list[index], quantityDocument: normalized };
@@ -1234,7 +1276,7 @@ function EditorModal({
 
   function purchaseLineTotal(item: EditorValues["items"][number]) {
     if (kind === "PURCHASE" && item?.purchaseAmount != null) return item.purchaseAmount;
-    const qty = Number(item?.quantityDocument ?? 0);
+    const qty = monthlyPurchase ? groupKg(item) : Number(item?.quantityDocument ?? 0);
     const price = Number(item?.unitPrice ?? 0);
     const displayPrice = kind === "PURCHASE" ? price : Math.round(price);
     return Math.max(0, qty * displayPrice - (item?.lineDiscount ?? 0));
@@ -1242,9 +1284,11 @@ function EditorModal({
 
   const lineKg = (item: EditorValues["items"][number]) =>
     Number(item?.quantityDocument ?? 0) * weightFactor(weightOf(item));
+  const groupKg = (item: EditorValues["items"][number]) => lineKg(item) + (distributionMonthlyBlocks
+    ? (item?.extraBlocks ?? []).reduce((sum, block) => sum + Number(block?.kg ?? 0), 0) : 0);
   const saleLineTotal = (item: EditorValues["items"][number]) => {
     if (monthly || dailyProductPrice) {
-      return lineKg(item) * Math.round(Number((useSharedKgPrice ? saleKgSharedPrice : item?.unitPrice) ?? 0));
+      return groupKg(item) * Math.round(Number((useSharedKgPrice ? saleKgSharedPrice : item?.unitPrice) ?? 0));
     }
     if (!manualSalePrice) return purchaseLineTotal(item);
     if (pricingBasis === "LINE") return Number(item?.unitPrice ?? 0);
@@ -1254,18 +1298,39 @@ function EditorModal({
   const subtotal = items.reduce((sum, item) =>
     sum + (kind === "PURCHASE" ? purchaseLineTotal(item) : saleLineTotal(item)), 0);
   const discount = kind === "SALE" && !internalTransfer ? monthly ? items.reduce((sum, item) => sum + (item.saleDiscount ?? 0), 0) : saleDiscount : document?.discountAmount ?? 0;
-  const totalKg = items.reduce((sum, item) => sum + lineKg(item), 0);
+  const totalKg = items.reduce((sum, item) => sum + groupKg(item), 0);
+
+  const finishMonthlySupplier = () => {
+    handledMonthlySupplier.current = monthlySupplierName;
+    setMonthlySupplierName(undefined);
+    form.submit();
+  };
+
+  const documentDateField = (
+    <Form.Item name="documentDate" label={monthlyPurchase ? "Tháng nhập hàng" : monthly ? "Tháng giao hàng" : workshopPurchase ? "Ngày nhập" : "Ngày phiếu"} rules={[{ required: true, message: "Chọn ngày" }, {
+      validator: (_, value: Dayjs | null) => {
+        if (!value || !periodStart) return Promise.resolve();
+        if (value.isBefore(periodStart, monthly ? "month" : "day")) return Promise.reject(new Error(`Ngày phiếu không được trước ${periodStart.format("DD/MM/YYYY")}`));
+        if (periodEnd && value.isAfter(periodEnd, monthly ? "month" : "day")) return Promise.reject(new Error(`Ngày phiếu không được sau ${periodEnd.format("DD/MM/YYYY")}`));
+        if (workingPeriod?.closed) return Promise.reject(new Error("Năm đã chốt, không thể sửa phiếu"));
+        return Promise.resolve();
+      },
+    }]}>
+      <DatePicker picker={monthly ? "month" : "date"} format={monthly ? "MM/YYYY" : "DD/MM/YYYY"}
+        minDate={periodStart ?? undefined} maxDate={periodEnd ?? undefined} />
+    </Form.Item>
+  );
 
   return (
     <>
     <Modal
-      open={!offerSaveSupplier && !offerSaveCustomer && !saveCustomerForm && !newProductName}
+      open={!offerSaveSupplier && !monthlySupplierName && !offerSaveCustomer && !saveCustomerForm && !newProductName}
       width={1120}
       title={
         kind === "PURCHASE"
           ? <Space wrap>
-              {document ? `Sửa ${document.documentCode}` : buybackEntry ? "Nhập nhôm từ khách" : "Tạo phiếu nhập"}
-              <Tag color={document?.internal ? "blue" : undefined}>{document?.internal ? "Nội bộ" : buybackEntry || document?.items.every(i=>i.buyback) ? "Mua lại từ khách" : "Nhà cung cấp"}</Tag>
+              {document ? `Sửa ${document.documentCode}` : workshopBuyback ? "Nhập nhôm từ khách" : "Tạo phiếu nhập"}
+              <Tag color={internalTransfer ? "blue" : undefined}>{internalTransfer ? "Nội bộ" : workshopBuyback || document?.items.every(i=>i.buyback) ? "Mua lại từ khách" : "Nhà cung cấp"}</Tag>
             </Space>
           : document
           ? `Sửa ${document.documentCode}`
@@ -1413,11 +1478,14 @@ function EditorModal({
               }
             : {
                 documentDate: defaultDocumentDate,
+                entryMode: distributionDraft || workshopMonthlySale || workshopPurchaseDraft ? "monthly" : undefined,
                 internal: false,
+                workshopBuyback: buybackEntry,
                 pricingBasis: kind === "SALE" ? "KG" : undefined,
                 items: [
                   {
-                    quantityDocument: kind === "PURCHASE" ? 1 : undefined,
+                    quantityDocument: kind === "PURCHASE" && !distributionDraft ? 1 : undefined,
+                    deliveredOn: workshopPurchaseDraft ? defaultDocumentDate.format("YYYY-MM-DD") : undefined,
                     billingUnit: "kg" as const,
                     weightInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                     priceInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
@@ -1426,15 +1494,15 @@ function EditorModal({
               }
         }
         onValuesChange={(changed: Partial<EditorValues>) => {
-          if (changed.entryMode === "daily" && sellByKg) {
-            form.setFieldValue("pricingBasis", "KG");
-          }
-          if (changed.entryMode === "monthly") {
-            const lines: EditorValues["items"] = form.getFieldValue("items") ?? [];
-            form.setFieldValue("items", lines.map(line => ({ ...line,
-              quantityDocument: line.quantityDocument == null ? undefined : lineKg(line),
-              weightInputUnit: "kg", unitPrice: sellByKg ? line.unitPrice : undefined,
-            })));
+          if (workshopPurchaseDraft) {
+            if (changed.internal) form.setFieldValue("workshopBuyback", false);
+            if (changed.workshopBuyback !== undefined) {
+              if (changed.workshopBuyback) form.setFieldValue("internal", false);
+              const lines: EditorValues["items"] = form.getFieldValue("items") ?? [];
+              if (lines.some(line => line?.buyback)) {
+                form.setFieldValue("items", lines.map(line => ({ ...line, buyback: undefined })));
+              }
+            }
           }
           if (kind === "PURCHASE" && !form.getFieldValue("internal") && typeof changed.counterpartyName === "string") {
             const current = String(form.getFieldValue("issuedBy") ?? "").trim();
@@ -1496,16 +1564,49 @@ function EditorModal({
               return;
             }
           }
+          const supplierName = values.counterpartyName?.trim();
+          if ((monthlyPurchase || workshopPurchaseDraft && !values.internal) && supplierName && handledMonthlySupplier.current !== supplierName &&
+              !suppliers.some(supplier => supplier.name.trim().localeCompare(supplierName, "vi", { sensitivity: "accent" }) === 0)) {
+            setMonthlySupplierName(supplierName);
+            return;
+          }
           setSaving(true);
           try {
+            if (workshopPurchaseDraft) {
+              const itemsByDay = new Map<string, EditorValues["items"]>();
+              for (const item of values.items) {
+                const day = item.deliveredOn;
+                if (!day) throw new ApiError("Chọn ngày nhập cho từng dòng.");
+                const dayItems = itemsByDay.get(day) ?? [];
+                dayItems.push(item);
+                itemsByDay.set(day, dayItems);
+              }
+              const documents = Array.from(itemsByDay, ([day, dayItems]) => buildDocumentInput({
+                ...values, documentDate: dayjs(day), items: dayItems,
+                freightAmount: dayItems.reduce((sum, item) => sum + (item.groupFreight ?? 0), 0),
+              }, `${idempotencyKey}-${day}`));
+              const saved = await saveMonthlyPurchases(documents);
+              const last = saved[saved.length - 1];
+              message.success(`Đã lưu ${saved.length} ${last.internal ? "phiếu nhập nội bộ" : "phiếu nhập nháp"}`);
+              onSaved(last, saved.length > 1);
+              return;
+            }
             if (monthly) {
-              const documents = values.items.map((item, index) => buildDocumentInput({
-                ...values, internal: false, documentDate: dayjs(item.deliveredOn), pricingBasis: "KG",
-                discountAmount: item.saleDiscount ?? 0, sharedPrice: item.unitPrice, items: [{ ...item, weightInputUnit: "kg", quantityDocument: lineKg(item) }],
-              }, idempotencyKey + "-" + index));
-              const saved = await saveMonthlySales(documents);
-              message.success("Đã lưu " + saved.length + " phiếu bán theo ngày giao");
-              onSaved(saved[saved.length - 1], true);
+              const documents = values.items.map((item, index) => {
+                const first = { ...item, weightInputUnit: "kg" as const, quantityDocument: lineKg(item) };
+                const blocks = distributionMonthlyBlocks ? (item.extraBlocks ?? []).map(block => ({
+                  ...first, quantityDocument: block.kg, lineNote: undefined,
+                })) : [];
+                return buildDocumentInput({
+                  ...values, internal: false, documentDate: dayjs(item.deliveredOn), pricingBasis: "KG",
+                  discountAmount: item.saleDiscount ?? 0, sharedPrice: item.unitPrice, freightAmount: item.groupFreight,
+                  items: [first, ...blocks],
+                }, idempotencyKey + "-" + index);
+              });
+              const saved = await (monthlyPurchase ? saveMonthlyPurchases(documents) : saveMonthlySales(documents));
+              const last = saved[saved.length - 1];
+              message.success(`Đã lưu ${saved.length} ${monthlyPurchase ? "phiếu nhập nháp" : "phiếu bán"}`);
+              onSaved(last, true);
               return;
             }
             const saved = await saveDraftDocument(values, isDistributionSale || (kind === "PURCHASE" && Boolean(values.internal)));
@@ -1533,26 +1634,16 @@ function EditorModal({
         <Form.Item name="customerId" hidden>
           <InputNumber />
         </Form.Item>
-        {kind === "SALE" && !document && !internalTransfer && <Form.Item name="entryMode" label="Cách nhập" initialValue="daily">
-          <Segmented options={[{ value: "daily", label: "Theo ngày" }, { value: "monthly", label: "Nhập cả tháng" }]} />
-        </Form.Item>}
+        {(distributionDraft || workshopMonthlySale) && <Form.Item name="entryMode" hidden><Input /></Form.Item>}
         <Space className="doc-form-meta-row" align="start" wrap size={[16, 32]}>
           <Form.Item name="paperSource" label="Nguồn phiếu" initialValue={false}>
             <Select style={{ width: 136 }}
               options={[{ value: false, label: "Ghi từ app" }, { value: true, label: "Ghi từ sổ" }]} />
           </Form.Item>
-          <Form.Item name="documentDate" label={monthly ? "Tháng giao hàng" : "Ngày phiếu"} rules={[{ required: true, message: "Chọn ngày" }, {
-            validator: (_, value: Dayjs | null) => {
-              if (!value || !periodStart) return Promise.resolve();
-              if (value.isBefore(periodStart, monthly ? "month" : "day")) return Promise.reject(new Error(`Ngày phiếu không được trước ${periodStart.format("DD/MM/YYYY")}`));
-              if (periodEnd && value.isAfter(periodEnd, monthly ? "month" : "day")) return Promise.reject(new Error(`Ngày phiếu không được sau ${periodEnd.format("DD/MM/YYYY")}`));
-              if (workingPeriod?.closed) return Promise.reject(new Error("Năm đã chốt, không thể sửa phiếu"));
-              return Promise.resolve();
-            },
-          }]}>
-            <DatePicker picker={monthly ? "month" : "date"} format={monthly ? "MM/YYYY" : "DD/MM/YYYY"}
-              minDate={periodStart ?? undefined} maxDate={periodEnd ?? undefined} />
-          </Form.Item>
+          {workshopPurchaseDraft && <Form.Item label="Tháng nhập">
+            <Input value={(periodStart ?? defaultDocumentDate).format("MM/YYYY")} readOnly style={{ width: 108 }} />
+          </Form.Item>}
+          {!workshopPurchase && documentDateField}
           {internalTransfer ? (
             <Form.Item label={text.counterparty}>
               <Input value={kind === "PURCHASE" ? "Phân phối (nội bộ)" : "Nội bộ"} readOnly style={{ width: 280 }} />
@@ -1587,7 +1678,7 @@ function EditorModal({
               />
             </Form.Item>
           ) : (
-            <Form.Item name="counterpartyName" label={buybackEntry ? "Khách bán lại nhôm" : text.counterparty} rules={buybackEntry ? requiredNameRules("Nhập tên người bán lại nhôm", 200) : optionalNameRules(200)}>
+            <Form.Item name="counterpartyName" label={workshopBuyback ? "Khách bán lại nhôm" : text.counterparty} rules={workshopBuyback ? requiredNameRules("Nhập tên người bán lại nhôm", 200) : optionalNameRules(200)}>
               <AutoComplete style={{ width: 240 }} options={suppliers.map(({ name }) => ({ value: name }))}
                 filterOption={(input, option) => (option?.value ?? "").toLocaleLowerCase("vi").includes(input.toLocaleLowerCase("vi"))}>
                 <Input maxLength={200} />
@@ -1626,14 +1717,22 @@ function EditorModal({
               <Select style={{ width: 200 }} options={staffOptions} placeholder={staffPlaceholder} />
             ) : <Input style={{ width: 200 }} maxLength={50} />}
           </Form.Item>
-          {canMarkInternal && !buybackEntry && !monthly ? (
+          {isDistributionSale ? (
             <Form.Item name="internal" valuePropName="checked" label=" ">
-              <Checkbox>
-                {kind === "PURCHASE" ? "Nhập nội bộ từ Phân phối" : "Giao dịch nội bộ"}
+              <Checkbox disabled={isDistributionSale && monthly && items.some(item => item?.deliveredOn || item?.extraBlocks?.length)}>
+                Giao dịch nội bộ
               </Checkbox>
             </Form.Item>
           ) : null}
         </Space>
+        {workshopPurchase && <div className="workshop-purchase-source">
+          <Form.Item name="internal" valuePropName="checked">
+            <Checkbox>Nhập nội bộ từ Phân phối</Checkbox>
+          </Form.Item>
+          {workshopPurchaseDraft && <Form.Item name="workshopBuyback" valuePropName="checked">
+            <Checkbox>Nhôm mua lại từ khách</Checkbox>
+          </Form.Item>}
+        </div>}
         {manualSalePrice && priceMode === "line" && <Form.Item name="pricingBasis" hidden><Input /></Form.Item>}
         {canChooseKgPrice && <Space wrap align="start" style={{ marginBottom: 12 }}>
           <Form.Item name="saleKgPriceMode" label="Cách nhập giá" initialValue="line" style={{ margin: 0 }}>
@@ -1647,10 +1746,13 @@ function EditorModal({
             <InputNumber {...vndInputNumberProps} style={{ width: 180 }} />
           </Form.Item>}
         </Space>}
+        <div className={workshopPurchaseDraft ? "workshop-purchase-day workshop-purchase-dated"
+          : workshopPurchase ? "sale-line-card workshop-purchase-day" : undefined}>
+        {workshopPurchase && !workshopPurchaseDraft && documentDateField}
         <Form.List name="items">
           {(fields, { add, remove }) => (
             <div className="purchase-lines">
-              {kind === "PURCHASE" ? (
+              {kind === "PURCHASE" && !monthlyPurchase && !workshopPurchase ? (
                 <div
                   className="purchase-line-grid purchase-line-head"
                   style={{ gridTemplateColumns: commonAluminum ? commonPurchaseLineColumns : purchaseLineColumns }}
@@ -1677,20 +1779,42 @@ function EditorModal({
                     ? purchaseLineTotal(current)
                     : saleLineTotal(current);
 
-                if (kind === "PURCHASE") {
+                if (kind === "PURCHASE" && !monthlyPurchase) {
                   const quantity = current?.quantityDocument ?? 0;
                   const calculatedPrice = current?.purchaseAmount != null && quantity > 0
                     ? Math.round(current.purchaseAmount / quantity)
                     : undefined;
                   return (
-                    <div key={field.key} className="purchase-line-block">
-                      {shop === "MANUFACTURING" && !buybackEntry && !internalTransfer && <Form.Item name={[field.name,"buyback"]} valuePropName="checked"><Checkbox>Nhôm mua lại từ khách</Checkbox></Form.Item>}
+                    <div key={field.key} className={["purchase-line-block", workshopPurchaseDraft && "sale-line-card",
+                      workshopPurchaseDraft && fields.length > 1 && "sale-line-card-removable"].filter(Boolean).join(" ")}>
+                      {workshopPurchaseDraft && fields.length > 1 && <div className="sale-line-remove">
+                        <AppActionButton tone="delete" icon={<DeleteOutlined />}
+                          aria-label="Xóa dòng" title="Xóa dòng" onClick={() => remove(field.name)} />
+                      </div>}
                       <div
-                        className="purchase-line-grid purchase-line-body"
-                        style={{ gridTemplateColumns: commonAluminum ? commonPurchaseLineColumns : purchaseLineColumns }}
+                        className={["purchase-line-grid purchase-line-body", workshopPurchase && !commonAluminum && "has-purchase-category",
+                          workshopPurchaseDraft && "workshop-purchase-dated-row"].filter(Boolean).join(" ")}
+                        style={workshopPurchase ? undefined : { gridTemplateColumns: commonAluminum ? commonPurchaseLineColumns : purchaseLineColumns }}
                       >
+                        {workshopPurchaseDraft && <div className="workshop-purchase-date">
+                          <Form.Item name={[field.name, "deliveredOn"]} label="Ngày nhập"
+                            getValueProps={(value?: string) => ({ value: value ? dayjs(value) : null })}
+                            normalize={(value: Dayjs | null) => value?.format("YYYY-MM-DD")}
+                            rules={[{ required: true, message: "Chọn ngày nhập" }]}>
+                            <DatePicker format="DD/MM/YYYY" minDate={periodStart ?? undefined} maxDate={periodEnd ?? undefined}
+                              defaultPickerValue={defaultDocumentDate} style={{ width: "100%" }} />
+                          </Form.Item>
+                          <AppActionButton tone="secondary" icon={<CopyOutlined />} aria-label="Sao chép dòng" title="Sao chép dòng"
+                            onClick={() => {
+                              if (!canAddSaleLine()) return;
+                              const source = form.getFieldValue(["items", field.name]) as EditorValues["items"][number];
+                              add({ ...source, quantityDocument: undefined, purchaseAmount: undefined, groupFreight: undefined }, field.name + 1);
+                              window.requestAnimationFrame(() => form.scrollToField(["items", field.name + 1, "quantityDocument"], { block: "nearest", focus: true }));
+                            }} />
+                        </div>}
                         <Form.Item
                           name={[field.name, "productId"]}
+                          label={workshopPurchase ? "Nguyên liệu" : undefined}
                           validateFirst
                           rules={[{ required: true, message: "Chọn sản phẩm" }]}
                         >
@@ -1707,6 +1831,7 @@ function EditorModal({
                         </Form.Item>
                         {!commonAluminum && <Form.Item
                           name={[field.name, "categoryId"]}
+                          label={workshopPurchase ? "Loại nhôm" : undefined}
                           validateFirst
                           rules={[{ required: true, message: "Chọn loại nhôm" }]}
                         >
@@ -1718,22 +1843,26 @@ function EditorModal({
                             options={categoryOptions(current?.categoryId)}
                           />
                         </Form.Item>}
-                        <Form.Item name={[field.name, "quantityDocument"]} validateFirst rules={positiveDecimalRules}>
+                        <Form.Item name={[field.name, "quantityDocument"]} label={workshopPurchase ? "Khối lượng" : undefined}
+                          validateFirst rules={positiveDecimalRules}>
                           <InputNumber<number>
                             {...qtyInputNumberProps}
                             formatter={(value, info) => info.userTyping
                               ? info.input
                               : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
-                            parser={parsePurchaseWeightInput}
+                            parser={value => workshopPurchaseDraft && !value?.trim() ? NaN : parsePurchaseWeightInput(value)}
                             onFocus={(event) => event.currentTarget.select()}
                             placeholder="Khối lượng"
                             style={{ width: "100%" }}
                             onBlur={() => onQuantityBlur(field.name)}
                           />
                         </Form.Item>
-                        <span className="purchase-line-static">kg</span>
+                        {workshopPurchase
+                          ? <Form.Item label="Đơn vị" className="workshop-purchase-unit"><span className="purchase-line-static">kg</span></Form.Item>
+                          : <span className="purchase-line-static">kg</span>}
                         <div className="purchase-price-fields">
                           <Form.Item name={[field.name, "unitPrice"]}
+                            label={workshopPurchase ? "Đơn giá (đ/kg)" : undefined}
                             getValueProps={(price) => ({ value: price ?? calculatedPrice })}
                             rules={[
                               { type: "number", min: 0 },
@@ -1756,9 +1885,11 @@ function EditorModal({
                               }}
                             />
                           </Form.Item>
-                          <span className="purchase-line-static">đ/kg</span>
+                          {!workshopPurchase && <span className="purchase-line-static">đ/kg</span>}
                         </div>
                         <Form.Item name={[field.name, "purchaseAmount"]}
+                          label={workshopPurchase ? "Thành tiền" : undefined}
+                          className={workshopPurchase ? "workshop-purchase-amount" : undefined}
                           getValueProps={(amount) => ({ value: amount ?? (current?.unitPrice != null && quantity > 0 ? Math.round(lineTotal) : undefined) })}
                           rules={[{ type: "number", min: 0, max: 999999999999999, message: "Nhập thành tiền hợp lệ" }]}>
                           <InputNumber<number> {...vndInputNumberProps} placeholder="Nhập thành tiền"
@@ -1768,7 +1899,7 @@ function EditorModal({
                               persistDraft();
                             }} />
                         </Form.Item>
-                        {fields.length > 1 ? (
+                        {!workshopPurchaseDraft && (fields.length > 1 ? (
                           <AppActionButton
                             tone="delete"
                             className="purchase-line-remove"
@@ -1778,8 +1909,21 @@ function EditorModal({
                           />
                         ) : (
                           <span aria-hidden />
-                        )}
+                        ))}
                       </div>
+                      {workshopPurchaseDraft && !internalTransfer && <details className="sale-extra-fields workshop-purchase-freight">
+                        <summary>Cước vận chuyển{current?.groupFreight ? ` · ${formatMoney(current.groupFreight)}` : ""}</summary>
+                        <Form.Item name={[field.name, "groupFreight"]} label="Cước vận chuyển"
+                          rules={[{ type: "number", min: 0, max: 999999999999999, message: "Nhập cước hợp lệ" }]}>
+                          <InputNumber {...vndInputNumberProps} placeholder="0" />
+                        </Form.Item>
+                      </details>}
+                      {workshopPurchase && document && !internalTransfer && <Form.Item className="purchase-line-buyback"
+                        name={[field.name, "buyback"]} valuePropName="checked">
+                        <Checkbox>Nhôm mua lại từ khách</Checkbox>
+                      </Form.Item>}
+                      {workshopPurchaseDraft && !internalTransfer && !workshopBuyback && current?.buyback &&
+                        <Tag>Mua lại từ khách</Tag>}
                       <Form.Item name={[field.name, "billingUnit"]} hidden initialValue="kg">
                         <Input />
                       </Form.Item>
@@ -1789,6 +1933,25 @@ function EditorModal({
                     </div>
                   );
                 }
+
+                const quantityField = (
+                  <Form.Item
+                    name={[field.name, "quantityDocument"]}
+                    label={distributionMonthlyBlocks ? "Cục 1 (kg)" : sellByKg ? "Khối lượng" : rawLines ? "Khối lượng (kg)" : "Khối lượng (tấn)"}
+                    validateFirst
+                    rules={positiveDecimalRules}
+                  >
+                    <InputNumber<number>
+                      {...qtyInputNumberProps}
+                      formatter={(value, info) => info.userTyping
+                        ? info.input
+                        : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
+                      parser={value => kind === "SALE" && !value?.trim() ? NaN : parsePurchaseWeightInput(value)}
+                      style={{ width: "100%" }}
+                      onBlur={() => onQuantityBlur(field.name)}
+                    />
+                  </Form.Item>
+                );
 
                 return (
                   <div key={field.key} className={["sale-line-card", fields.length > 1 && "sale-line-card-removable", sellByKg && manualSalePrice && (monthly || priceMode === "line") && "sale-line-card-compact", sellByKg && monthly && "sale-line-card-monthly"].filter(Boolean).join(" ")}>
@@ -1800,21 +1963,26 @@ function EditorModal({
                         onClick={() => remove(field.name)}
                       />
                     </div>}
-                     {monthly && <Form.Item name={[field.name, "deliveredOn"]} label="Ngày giao"
+                    {monthly && <Form.Item name={[field.name, "deliveredOn"]} label={monthlyPurchase ? "Ngày nhập" : "Ngày giao"}
                       getValueProps={(value?: string) => ({ value: value ? dayjs(value) : null })}
                       normalize={(value: Dayjs | null) => value?.format("YYYY-MM-DD")}
-                      rules={[{ required: true, message: "Chọn ngày giao" }, { validator: (_, value?: string) => {
+                      rules={[{ required: true, message: monthlyPurchase ? "Chọn ngày nhập" : "Chọn ngày giao" }, { validator: (_, value?: string) => {
                         if (!value) return Promise.resolve();
                         const day = dayjs(value);
                         if (!day.isSame(form.getFieldValue("documentDate"), "month") ||
                             periodStart && day.isBefore(periodStart, "day") || periodEnd && day.isAfter(periodEnd, "day")) {
-                          return Promise.reject(new Error("Chọn ngày trong tháng giao hàng và kỳ đang mở"));
+                          return Promise.reject(new Error(monthlyPurchase ? "Chọn ngày trong tháng nhập hàng và kỳ đang mở" : "Chọn ngày trong tháng giao hàng và kỳ đang mở"));
                         }
                         return Promise.resolve();
                       } }]}>
                       <DatePicker format="DD/MM/YYYY" minDate={periodStart ?? undefined} maxDate={periodEnd ?? undefined} />
                     </Form.Item>}
-                    {rawLines ? <strong>Cục nhôm {field.name + 1}</strong> : <>
+                    {monthlyPurchase && <Form.Item name={[field.name, "productId"]} label="Nguyên liệu"
+                      rules={[{ required: true, message: "Chọn nguyên liệu" }]}>
+                      <Select showSearch optionFilterProp="label" placeholder="Chọn sản phẩm" style={{ width: "min(100%, 240px)" }}
+                        options={products.map(product => ({ value: product.id, label: product.name }))} />
+                    </Form.Item>}
+                    {rawLines ? (!distributionMonthlyBlocks && <strong>Cục nhôm {field.name + 1}</strong>) : <>
                     <div className="sale-line-fields">
                       <Form.Item name={[field.name, "productId"]} hidden><InputNumber /></Form.Item>
                       <Form.Item
@@ -1872,23 +2040,61 @@ function EditorModal({
                     </div>
 
                     </>}
-                    <div className="sale-line-fields sale-line-fields-kg">
-                        <Form.Item
-                          name={[field.name, "quantityDocument"]}
-                          label={sellByKg ? "Khối lượng" : rawLines ? "Khối lượng (kg)" : "Khối lượng (tấn)"}
-                          validateFirst
-                          rules={positiveDecimalRules}
-                        >
-                          <InputNumber<number>
-                            {...qtyInputNumberProps}
-                            formatter={(value, info) => info.userTyping
-                              ? info.input
-                              : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
-                            parser={value => kind === "SALE" && !value?.trim() ? NaN : parsePurchaseWeightInput(value)}
-                            style={{ width: "100%" }}
-                            onBlur={() => onQuantityBlur(field.name)}
-                          />
+                    {distributionMonthlyBlocks ? <>
+                      <div className="distribution-monthly-blocks">
+                        <div className="distribution-monthly-block">{quantityField}</div>
+                        <Form.List name={[field.name, "extraBlocks"]}>
+                          {(blocks, { add: addBlock, remove: removeBlock }) => (
+                            <>
+                                {blocks.map((block, index) => (
+                                  <div key={block.key} className="distribution-monthly-block">
+                                    <Form.Item name={[block.name, "kg"]} label={`Cục ${index + 2} (kg)`}
+                                      validateFirst rules={positiveDecimalRules}>
+                                      <InputNumber<number>
+                                        {...qtyInputNumberProps}
+                                        formatter={(value, info) => info.userTyping
+                                          ? info.input
+                                          : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
+                                        parser={value => value?.trim() ? parsePurchaseWeightInput(value) : NaN}
+                                        style={{ width: "100%" }}
+                                      />
+                                    </Form.Item>
+                                    <AppActionButton tone="delete" icon={<DeleteOutlined />}
+                                      aria-label={`Xóa cục nhôm ${index + 2}`} onClick={() => removeBlock(block.name)} />
+                                  </div>
+                                ))}
+                              <Space wrap className="distribution-monthly-block-actions">
+                                <Button icon={<PlusOutlined />} disabled={monthlyPurchase && current?.purchaseAmount != null}
+                                  onClick={() => addBlock({})}>Thêm cục nhôm</Button>
+                                <span>{monthlyPurchase ? "Tổng kg ngày nhập" : "Tổng khối lượng ngày giao"} <b>{groupKg(current).toLocaleString("en-US", { maximumFractionDigits: 6 })} kg</b></span>
+                              </Space>
+                            </>
+                          )}
+                        </Form.List>
+                      </div>
+                      {monthlyPurchase && current?.purchaseAmount != null ? (
+                        <Space wrap align="start">
+                          <Form.Item name={[field.name, "purchaseAmount"]} label="Tiền hàng từ bản nháp">
+                            <InputNumber {...vndInputNumberProps} readOnly />
+                          </Form.Item>
+                          <Button onClick={() => { form.setFieldValue(["items", field.name, "purchaseAmount"], undefined); persistDraft(); }}>
+                            Nhập theo đơn giá
+                          </Button>
+                        </Space>
+                      ) : <Form.Item name={[field.name, "unitPrice"]} label="Đơn giá chung (đ/kg)"
+                        className="distribution-monthly-block-price"
+                        rules={[{ required: true, message: "Nhập đơn giá" }, { type: "number", min: monthlyPurchase ? 0 : 1 }]}>
+                        <InputNumber {...vndInputNumberProps} style={{ width: "100%" }} />
+                      </Form.Item>}
+                      {monthlyPurchase && <details className="sale-extra-fields" open={current?.groupFreight ? true : undefined}>
+                        <summary>Cước vận chuyển{current?.groupFreight ? " · " + formatMoney(current.groupFreight) : ""}</summary>
+                        <Form.Item name={[field.name, "groupFreight"]} label="Cước của phiếu nhập"
+                          rules={[{ type: "number", min: 0, max: 999999999999999, message: "Nhập cước hợp lệ" }]}>
+                          <InputNumber {...vndInputNumberProps} placeholder="0" style={{ width: 224 }} />
                         </Form.Item>
+                      </details>}
+                    </> : <div className="sale-line-fields sale-line-fields-kg">
+                        {quantityField}
                         {sellByKg ? ((monthly || !document && !internalTransfer && (current?.weightInputUnit ?? "kg") === "kg") ? (
                           <Form.Item label="Đơn vị"><Input value="kg" readOnly style={{ width: 88 }} /></Form.Item>
                         ) : (
@@ -1938,8 +2144,7 @@ function EditorModal({
                           />
                         </Form.Item>
                         )}
-                    </div>
-
+                    </div>}
 
                     {sellByKg && !internalTransfer && <details id={`sale-buyback-${field.name}`} className="sale-extra-fields">
                       <summary>Dùng nhôm mua lại{current?.buybackKg ? " · "+current.buybackKg+" kg" : ""}</summary>
@@ -2023,7 +2228,7 @@ function EditorModal({
                             if (!canAddSaleLine()) return;
                             const source = form.getFieldValue(["items", field.name]);
                             const nextIndex = field.name + 1;
-                            add({ ...source, buybackLotId: undefined, buybackKg: undefined, quantityDocument: undefined, saleDiscount: undefined, lineNote: undefined }, nextIndex);
+                            add({ ...source, extraBlocks: undefined, groupFreight: undefined, purchaseAmount: undefined, buybackLotId: undefined, buybackKg: undefined, quantityDocument: undefined, saleDiscount: undefined, lineNote: undefined }, nextIndex);
                             revealSaleLine(nextIndex, nextIndex === fields.length ? event.currentTarget.closest<HTMLElement>(".ant-modal-body") : null);
                           }}
                         />}
@@ -2051,9 +2256,9 @@ function EditorModal({
                 tone="create"
                 icon={<PlusOutlined />}
                 onClick={event => {
-                  if (kind === "SALE" && !canAddSaleLine()) return;
+                  if ((kind === "SALE" || workshopPurchaseDraft) && !canAddSaleLine()) return;
                   add({
-                    quantityDocument: kind === "PURCHASE" ? 1 : undefined,
+                    quantityDocument: kind === "PURCHASE" && !monthlyPurchase && !workshopPurchaseDraft ? 1 : undefined,
                     billingUnit: "kg" as const,
                     weightInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                     priceInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
@@ -2061,11 +2266,12 @@ function EditorModal({
                   if (kind === "SALE") revealSaleLine(fields.length, event.currentTarget.closest<HTMLElement>(".ant-modal-body"));
                 }}
               >
-                Thêm dòng
+                {monthlyPurchase ? "Thêm ngày nhập" : distributionMonthlyBlocks ? "Thêm ngày giao" : "Thêm dòng"}
               </AppActionButton>
             </div>
           )}
         </Form.List>
+        </div>
         {manualSalePrice && priceMode === "total" && !monthly && (
           <Space align="start" wrap>
             <Form.Item name="sharedPrice" label="Đơn giá chung" rules={[{ required: true, message: "Nhập đơn giá" }, { type: "number", min: 0 }]}>
@@ -2076,7 +2282,7 @@ function EditorModal({
             </Form.Item>
           </Space>
         )}
-        {kind === "PURCHASE" && !internalTransfer && (
+        {kind === "PURCHASE" && !internalTransfer && !monthlyPurchase && !workshopPurchaseDraft && (
           <Form.Item name="freightAmount" label="Cước vận chuyển"
             extra="Khi xác nhận phiếu nhập, cước sẽ được ghi vào Thu chi theo ngày phiếu."
             rules={[{ type: "number", min: 0, max: 999999999999999, message: "Nhập cước hợp lệ" }]}>
@@ -2098,7 +2304,7 @@ function EditorModal({
             {discount > 0 && <div style={{textAlign:"center"}}>Tiền hàng {formatMoney(subtotal)} · Giảm giá {formatMoney(discount)}</div>}
           </>
         )}
-        {kind === "SALE" && commonAluminum && <div>Tổng khối lượng: <b>{formatQtyInput(totalKg)} kg</b></div>}
+        {(kind === "SALE" && commonAluminum || monthlyPurchase) && <div>Tổng khối lượng: <b>{formatQtyInput(totalKg)} kg</b></div>}
         <div style={{ textAlign: "center", fontSize: 16, marginTop: 16 }}>
         {kind === "PURCHASE" ? "Tổng tiền hàng" : "Tổng thanh toán"}: <b>{formatMoney(Math.max(0, subtotal - discount))}</b>
         </div>
@@ -2123,6 +2329,8 @@ function EditorModal({
       {offerSaveSupplier && <SupplierForm name={offerSaveSupplier.counterpartyName ?? undefined}
         documentId={offerSaveSupplier.id}
         onCancel={() => onSaved(offerSaveSupplier)} onSaved={() => onSaved(offerSaveSupplier)} />}
+      {monthlySupplierName && <SupplierForm name={monthlySupplierName} lockName
+        onCancel={finishMonthlySupplier} onSaved={finishMonthlySupplier} />}
       {offerSaveCustomer ? (
         <Modal
           title="Lưu khách hàng?"
