@@ -32,8 +32,11 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -43,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class StockDocumentService {
 
 	private static final Set<String> SUPPORTED = Set.of("PURCHASE", "SALE", "ADJUSTMENT_IN", "ADJUSTMENT_OUT");
+	private static final String SUPPLIER_PAYMENT_KEY = "supplier-pay:";
 
 	private final JdbcTemplate jdbc;
 	private final DocumentSequenceService sequences;
@@ -98,6 +102,11 @@ public class StockDocumentService {
 	}
 
 	public List<DocumentSummary> list(String type, String filter, LocalDate from, LocalDate to, String query, String purchaseSource) {
+		return list(type, filter, from, to, query, purchaseSource, false);
+	}
+
+	public List<DocumentSummary> list(String type, String filter, LocalDate from, LocalDate to, String query,
+			String purchaseSource, boolean completeRange) {
 		String bucket = filter == null || filter.isBlank() ? "all" : filter.trim().toLowerCase();
 		boolean internalHistory = "internal-history".equals(bucket);
 		if (internalHistory) {
@@ -172,7 +181,10 @@ public class StockDocumentService {
 		if ("trash".equals(bucket)) {
 			sql.append(" ORDER BY d.trashed_at DESC, d.id DESC LIMIT 500");
 		} else {
-			sql.append(" ORDER BY d.document_date DESC, d.id DESC LIMIT 500");
+			sql.append(" ORDER BY d.document_date DESC, d.id DESC");
+			if (!(completeRange && working != null && "SALE".equals(type) && shops.isDistribution())) {
+				sql.append(" LIMIT 500");
+			}
 		}
 		return jdbc.query(sql.toString(), (rs, i) -> new DocumentSummary(
 				rs.getLong("id"),
@@ -305,7 +317,7 @@ public class StockDocumentService {
 
 	private static final String PURCHASE_SETTLED = """
 			decimal_add(%s, COALESCE((
-			    SELECT decimal_sum(f.amount) FROM financial_transactions f
+			    SELECT decimal_sum(decimal_add(f.amount, f.supplier_discount_amount)) FROM financial_transactions f
 			    WHERE f.reference_type='STOCK_DOCUMENT' AND f.reference_id=d.id
 			      AND f.category='PURCHASE_PAYMENT' AND f.status='CONFIRMED'
 			), '0'))
@@ -393,9 +405,9 @@ public class StockDocumentService {
 
 	@Transactional
 	public DocumentDto saveAndConfirm(Long id, DocumentRequest request) {
-		if (!(shops.isDistribution() && "SALE".equals(request.documentType()))
-				&& !(!shops.isDistribution() && "PURCHASE".equals(request.documentType()) && Boolean.TRUE.equals(request.internal()))) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ áp dụng cho phiếu bán Phân phối hoặc phiếu nhập nội bộ Xưởng", null);
+		rejectInternalTransfer(request);
+		if (!(shops.isDistribution() && "SALE".equals(request.documentType()))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ áp dụng cho phiếu bán Phân phối", null);
 		}
 		DocumentDto saved = id == null ? createDraft(request) : updateDraft(id, request);
 		return "CONFIRMED".equals(saved.status()) ? saved : confirm(saved.id());
@@ -417,16 +429,12 @@ public class StockDocumentService {
 	@Transactional
 	public List<DocumentDto> createMonthlyPurchases(List<DocumentRequest> requests) {
 		var month = java.time.YearMonth.from(requests.get(0).documentDate());
-		boolean internal = Boolean.TRUE.equals(requests.get(0).internal());
-		if (internal && shops.isDistribution()) {
-			throw new BusinessException(ErrorCode.FORBIDDEN, "Chỉ Xưởng được lập phiếu nhập nội bộ", null);
-		}
+		requests.forEach(StockDocumentService::rejectInternalTransfer);
 		if (requests.stream().anyMatch(request -> !"PURCHASE".equals(request.documentType())
-				|| internal != Boolean.TRUE.equals(request.internal())
 				|| !month.equals(java.time.YearMonth.from(request.documentDate())))) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Các phiếu nhập phải cùng tháng và cùng chế độ nội bộ", null);
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Các phiếu nhập phải cùng tháng", null);
 		}
-		return requests.stream().map(request -> internal ? saveAndConfirm(null, request) : createDraft(request)).toList();
+		return requests.stream().map(this::createDraft).toList();
 	}
 
 	@Transactional
@@ -435,6 +443,7 @@ public class StockDocumentService {
 	}
 
 	private DocumentDto createDraft(DocumentRequest request, boolean allowLockedMonth) {
+		rejectInternalTransfer(request);
 		requireWorkingDate(request.documentDate(), allowLockedMonth);
 		assertYearNotClosed(request.documentDate());
 		requireSupported(request.documentType());
@@ -449,23 +458,22 @@ public class StockDocumentService {
 		}
 		List<Line> lines = buildLines(request);
 		Totals totals = totals(lines, request.discountAmount());
-		boolean internal = resolveInternal(request);
 		Long customerId = resolveCustomerId(request);
 		String counterparty = resolveCounterpartyName(request, customerId);
 		String code = sequences.nextCode(request.documentType(), request.documentDate().toLocalDate());
 		long id = insertReturningId("""
 				INSERT INTO stock_documents (document_code, document_type, status, document_date,
 				    counterparty_name, customer_id, issued_by, received_by, reason, subtotal, discount_amount,
-				    total_amount, payment_status, payment_method, idempotency_key, notes, shop_id, is_internal, paper_source, freight_amount, supplier_id)
-				VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?, ?, ?, ?, ?, ?, ?)
+				    total_amount, payment_status, payment_method, idempotency_key, notes, shop_id, paper_source, freight_amount, supplier_id)
+				VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?, ?, ?, ?, ?, ?)
 				""",
 				code, request.documentType(), SqlDialect.bindDateTime(request.documentDate()),
 				counterparty, customerId, blank(request.issuedBy()), blank(request.receivedBy()),
 				blank(request.reason()), totals.subtotal(), totals.discount(), totals.total(),
 				blank(request.paymentMethod()), blank(request.idempotencyKey()), blank(request.notes()),
-				shops.currentId(), internal, Boolean.TRUE.equals(request.paperSource()),
-				java.util.Objects.requireNonNullElse(freightFor(request, internal), BigDecimal.ZERO),
-				supplierFor(request, internal, counterparty));
+				shops.currentId(), Boolean.TRUE.equals(request.paperSource()),
+				java.util.Objects.requireNonNullElse(freightFor(request), BigDecimal.ZERO),
+				supplierFor(request, counterparty));
 		insertLines(id, lines);
 		audit.record(CurrentAdmin.get().id(), "CREATE_" + request.documentType(), "stock_documents",
 				String.valueOf(id), "Tạo phiếu nháp " + code);
@@ -474,7 +482,9 @@ public class StockDocumentService {
 
 	@Transactional
 	public DocumentDto updateDraft(long id, DocumentRequest request) {
+		rejectInternalTransfer(request);
 		DocRow doc = lock(id);
+		requireExternalDraft(id);
 		requireWorkingDate(doc.date());
 		requireWorkingDate(request.documentDate());
 		assertYearNotClosed(doc.date());
@@ -490,23 +500,22 @@ public class StockDocumentService {
 		requirePurchaseReceivedBy(request);
 		List<Line> lines = buildLines(request);
 		Totals totals = totals(lines, request.discountAmount());
-		boolean internal = resolveInternal(request);
 		Long customerId = resolveCustomerId(request);
 		String counterparty = resolveCounterpartyName(request, customerId);
-		Long supplierId = supplierFor(request, internal, counterparty);
+		Long supplierId = supplierFor(request, counterparty);
 		jdbc.update("""
 				UPDATE stock_documents
 				SET document_date = ?, counterparty_name = ?, customer_id = ?, issued_by = ?, received_by = ?, reason = ?,
 				    subtotal = ?, discount_amount = ?, total_amount = ?, payment_method = ?, notes = ?,
-				    is_internal = ?, paper_source = COALESCE(?, paper_source), freight_amount = COALESCE(?, freight_amount),
-				    supplier_id = CASE WHEN ? = 0 AND document_type = 'PURCHASE' AND counterparty_name IS ?
+				    paper_source = COALESCE(?, paper_source), freight_amount = COALESCE(?, freight_amount),
+				    supplier_id = CASE WHEN document_type = 'PURCHASE' AND counterparty_name IS ?
 				        THEN COALESCE(supplier_id, ?) ELSE ? END
 				WHERE id = ?
 				""",
 				SqlDialect.bindDateTime(request.documentDate()), counterparty, customerId,
 				blank(request.issuedBy()), blank(request.receivedBy()), blank(request.reason()),
 				totals.subtotal(), totals.discount(), totals.total(), blank(request.paymentMethod()),
-				blank(request.notes()), internal, request.paperSource(), freightFor(request, internal), internal, counterparty, supplierId, supplierId, id);
+				blank(request.notes()), request.paperSource(), freightFor(request), counterparty, supplierId, supplierId, id);
 		jdbc.update("DELETE FROM stock_document_items WHERE document_id = ?", id);
 		insertLines(id, lines);
 		audit.record(CurrentAdmin.get().id(), "UPDATE_" + doc.type(), "stock_documents",
@@ -514,13 +523,13 @@ public class StockDocumentService {
 		return get(id);
 	}
 
-	private Long supplierFor(DocumentRequest request, boolean internal, String counterparty) {
-		return !internal && "PURCHASE".equals(request.documentType())
+	private Long supplierFor(DocumentRequest request, String counterparty) {
+		return "PURCHASE".equals(request.documentType())
 				? SupplierController.findByName(jdbc, shops.currentId(), counterparty) : null;
 	}
 
-	private BigDecimal freightFor(DocumentRequest request, boolean internal) {
-		boolean eligible = "PURCHASE".equals(request.documentType()) && !internal;
+	private BigDecimal freightFor(DocumentRequest request) {
+		boolean eligible = "PURCHASE".equals(request.documentType());
 		BigDecimal amount = request.freightAmount();
 		if (amount != null && (amount.signum() < 0 || (!eligible && amount.signum() > 0))) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
@@ -660,35 +669,34 @@ public class StockDocumentService {
 
 	@Transactional
 	public int confirmSales(List<Long> ids) {
+		return confirmDrafts(ids, "SALE", "bán");
+	}
+
+	@Transactional
+	public int confirmPurchases(List<Long> ids) {
+		if (!shops.isDistribution()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN, "Xác nhận hàng loạt phiếu nhập dành cho Phân phối", null);
+		}
+		return confirmDrafts(ids, "PURCHASE", "nhập");
+	}
+
+	private int confirmDrafts(List<Long> ids, String type, String label) {
 		List<Long> uniqueIds = ids.stream().distinct().sorted().toList();
 		for (long id : uniqueIds) {
 			DocRow doc = lock(id);
-			if (!"SALE".equals(doc.type()) || !"DRAFT".equals(doc.status())) {
-				throw invalidBatchSale(doc.code());
+			if (!type.equals(doc.type()) || !"DRAFT".equals(doc.status())) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+						"Phiếu " + doc.code() + " không còn là phiếu " + label + " nháp.", null);
 			}
 			confirm(id);
 		}
 		return uniqueIds.size();
 	}
 
-	private BusinessException invalidBatchSale(String code) {
-		return new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu " + code + " không còn là phiếu bán nháp.", null);
-	}
-
 	private DocumentDto confirm(long id, boolean allowLockedMonth) {
-		return confirm(id, allowLockedMonth, false);
-	}
-
-	private DocumentDto confirm(long id, boolean allowLockedMonth, boolean counterpart) {
 		DocRow doc = lock(id);
-		if (counterpart) {
-			if (!"OPEN".equals(yearPeriods.monthStatusAt(doc.date().toLocalDate()))) {
-				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-						"Tháng của phiếu chuyển bên Phân phối phải đang mở", null);
-			}
-		} else {
-			requireWorkingDate(doc.date(), allowLockedMonth);
-		}
+		requireWorkingDate(doc.date(), allowLockedMonth);
+		requireExternalDraft(id);
 		assertYearNotClosed(doc.date());
 		StockConfirmationPolicy.requireDraft(doc.status());
 		if (!shops.isDistribution()) assertFactoryYearOpen(doc.date());
@@ -815,32 +823,16 @@ public class StockDocumentService {
 					""", id, item.id(), item.productId(), item.categoryId(), movementType, delta, costPerBase,
 					SqlDialect.bindDateTime(doc.date()));
 		}
-		boolean internal = Boolean.TRUE.equals(jdbc.queryForObject(
-				"SELECT is_internal FROM stock_documents WHERE id = ?", Boolean.class, id));
-		if (internal) {
-			jdbc.update("""
-					UPDATE stock_documents
-					SET status = 'CONFIRMED', confirmed_at = ?, version = version + 1, payment_status = 'PAID'
-					WHERE id = ?
-					""", SqlDialect.bindDateTime(now), id);
-		} else {
-			jdbc.update("""
-					UPDATE stock_documents
-					SET status = 'CONFIRMED', confirmed_at = ?, version = version + 1,
-					    payment_status = CASE WHEN decimal_compare(total_amount, '0') = 0 THEN 'PAID' ELSE payment_status END
-					WHERE id = ?
-					""", SqlDialect.bindDateTime(now), id);
-		}
+		jdbc.update("""
+				UPDATE stock_documents
+				SET status = 'CONFIRMED', confirmed_at = ?, version = version + 1,
+				    payment_status = CASE WHEN decimal_compare(total_amount, '0') = 0 THEN 'PAID' ELSE payment_status END
+				WHERE id = ?
+				""", SqlDialect.bindDateTime(now), id);
 		audit.record(CurrentAdmin.get().id(), "CONFIRM_" + doc.type(), "stock_documents",
 				String.valueOf(id), "Xác nhận phiếu " + doc.code());
-		if (internal && !counterpart && "SALE".equals(doc.type()) && shops.isDistribution()) {
-			assertFactoryYearOpen(doc.date());
-			createPairedManufacturingPurchase(id, doc);
-		} else if (internal && "PURCHASE".equals(doc.type()) && !shops.isDistribution()) {
-			createPairedDistributionSale(doc);
-		}
 		DocumentDto confirmed = get(id);
-		if (!internal && "PURCHASE".equals(doc.type())) recordPurchaseFreight(confirmed);
+		if ("PURCHASE".equals(doc.type())) recordPurchaseFreight(confirmed);
 		return confirmed;
 	}
 
@@ -1092,6 +1084,214 @@ public class StockDocumentService {
 
 	@Transactional
 	public DocumentDto addPayment(long id, PaymentRequest request) {
+		return addPayment(id, request, true);
+	}
+
+	public record SupplierAllocation(long documentId, String documentCode, BigDecimal amount, BigDecimal discountAmount) {}
+	public record SupplierPayment(String id, LocalDateTime paymentDate, BigDecimal amount, String paymentMethod,
+			String note, List<SupplierAllocation> allocations, BigDecimal discountAmount) {}
+	private record SupplierPaymentLine(String groupId, LocalDateTime date, String description, SupplierAllocation allocation) {}
+	private record SupplierOutstanding(DocRow document, BigDecimal debt) {}
+	private record SupplierPaymentDateLine(long id, LocalDateTime date, LocalDate documentDate, boolean eligible) {}
+
+	public List<SupplierPayment> supplierPayments(long supplierId) {
+		var lines = jdbc.query("""
+				SELECT f.id, f.idempotency_key, f.transaction_date, f.amount, f.supplier_discount_amount, f.description, d.id AS document_id, d.document_code
+				FROM financial_transactions f JOIN stock_documents d ON d.id = f.reference_id AND d.shop_id = f.shop_id
+				WHERE d.shop_id = ? AND d.supplier_id = ? AND d.document_type = 'PURCHASE'
+				  AND f.reference_type = 'STOCK_DOCUMENT' AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
+				ORDER BY f.transaction_date DESC, f.id DESC
+				""", (rs, i) -> {
+			String key = rs.getString("idempotency_key");
+			String group = key != null && key.startsWith(SUPPLIER_PAYMENT_KEY)
+					? key.substring(0, key.lastIndexOf(':')) : "transaction:" + rs.getLong("id");
+			return new SupplierPaymentLine(group, SqlDialect.readDateTime(rs, "transaction_date"), rs.getString("description"),
+					new SupplierAllocation(rs.getLong("document_id"), rs.getString("document_code"), rs.getBigDecimal("amount"), rs.getBigDecimal("supplier_discount_amount")));
+		}, shops.currentId(), supplierId);
+		return lines.stream().collect(Collectors.groupingBy(SupplierPaymentLine::groupId, LinkedHashMap::new, Collectors.toList()))
+				.values().stream().map(group -> {
+					var first = group.get(0);
+					var allocations = group.stream().map(SupplierPaymentLine::allocation)
+							.sorted(Comparator.comparing(SupplierAllocation::documentCode)).toList();
+					return new SupplierPayment(first.groupId(), first.date(),
+							allocations.stream().map(SupplierAllocation::amount).reduce(BigDecimal.ZERO, BigDecimal::add),
+							extractPaymentMethodFromDescription(first.description()),
+							extractPaymentNoteFromDescription(first.description()), allocations,
+							allocations.stream().map(SupplierAllocation::discountAmount).reduce(BigDecimal.ZERO, BigDecimal::add));
+				}).toList();
+	}
+
+	@Transactional
+	public SupplierPayment paySupplier(long supplierId, SupplierController.SupplierPaymentRequest request) {
+		if (!shops.isDistribution()) throw new BusinessException(ErrorCode.FORBIDDEN, "Chức năng dành cho Phân phối", null);
+		String groupId = SUPPLIER_PAYMENT_KEY + request.paymentId();
+		BigDecimal discount = request.discountAmount() == null ? BigDecimal.ZERO : request.discountAmount();
+		var previous = supplierPayments(supplierId).stream().filter(payment -> payment.id().equals(groupId)).findFirst();
+		if (previous.isPresent()) {
+			var saved = previous.get();
+			if (saved.amount().compareTo(request.amount()) != 0 || saved.discountAmount().compareTo(discount) != 0
+					|| !saved.paymentDate().toLocalDate().equals(request.paymentDate())
+					|| !localizePaymentMethod(request.paymentMethod()).equals(supplierMethodOnly(saved.paymentMethod()))) {
+				throw supplierPaymentError("Lần trả này đã được ghi với thông tin khác. Hãy tải lại lịch sử thanh toán.");
+			}
+			return saved;
+		}
+		if (request.paymentDate().isAfter(LocalDate.now(clock))) throw supplierPaymentError("Ngày trả không được sau hôm nay");
+		var when = request.paymentDate().atStartOfDay();
+		yearPeriods.requireWorkingDate(when);
+		var selected = new ArrayList<SupplierOutstanding>();
+		var ids = new java.util.HashSet<Long>();
+		for (var target : request.targets()) {
+			if (!ids.add(target.documentId())) throw supplierPaymentError("Phiếu nhập bị chọn trùng");
+			var doc = lock(target.documentId());
+			var total = jdbc.query("""
+					SELECT total_amount FROM stock_documents WHERE id = ? AND supplier_id = ? AND document_type = 'PURCHASE'
+					  AND status = 'CONFIRMED' AND is_internal = 0 AND trashed_at IS NULL
+					  AND reversal_of_document_id IS NULL
+					  AND NOT EXISTS (SELECT 1 FROM stock_documents reversal WHERE reversal.reversal_of_document_id = stock_documents.id)
+					""", (rs, i) -> rs.getBigDecimal(1), doc.id(), supplierId).stream().findFirst();
+			if (total.isEmpty() || doc.date().toLocalDate().isAfter(request.paymentDate())) {
+				throw supplierPaymentError("Phiếu " + doc.code() + " không thuộc nhà cung cấp hoặc chưa đến ngày được trả");
+			}
+			BigDecimal debt = total.get().subtract(paid(doc.id(), "PURCHASE"));
+			if (debt.signum() <= 0 || debt.compareTo(target.debt()) != 0) {
+				throw supplierPaymentError("Dư nợ phiếu " + doc.code() + " đã thay đổi. Hãy tải lại danh sách phiếu.");
+			}
+			selected.add(new SupplierOutstanding(doc, debt));
+		}
+		selected.sort(Comparator.comparing((SupplierOutstanding item) -> item.document().date())
+				.thenComparingLong(item -> item.document().id()));
+		BigDecimal remaining = request.amount().add(discount);
+		BigDecimal totalDebt = selected.stream().map(SupplierOutstanding::debt).reduce(BigDecimal.ZERO, BigDecimal::add);
+		if (remaining.compareTo(totalDebt) > 0) throw supplierPaymentError("Tổng tiền trả và giảm giá vượt số nợ các phiếu đã chọn");
+		if ("CASH".equals(request.paymentMethod()) && remaining.compareTo(totalDebt) != 0
+				&& request.amount().remainder(BigDecimal.valueOf(500)).signum() != 0) {
+			throw supplierPaymentError("Số tiền mặt phải là bội 500 đ (VD: 1,000 hoặc 1,500)");
+		}
+		var allocations = new ArrayList<SupplierOutstanding>();
+		for (var item : selected) {
+			if (remaining.signum() == 0) break;
+			BigDecimal settled = remaining.min(item.debt());
+			allocations.add(new SupplierOutstanding(item.document(), settled));
+			remaining = remaining.subtract(settled);
+		}
+		BigDecimal cashLeft = request.amount();
+		BigDecimal minimumCash = cashLeft.compareTo(BigDecimal.valueOf(allocations.size())) >= 0
+				&& allocations.stream().allMatch(item -> item.debt().compareTo(BigDecimal.ONE) >= 0)
+				? BigDecimal.ONE : new BigDecimal("0.0001");
+		if (cashLeft.compareTo(minimumCash.multiply(BigDecimal.valueOf(allocations.size()))) < 0)
+			throw supplierPaymentError("Số tiền thực trả quá nhỏ để phân bổ cho các phiếu đã chọn");
+		for (int i = 0; i < allocations.size(); i++) {
+			var item = allocations.get(i);
+			var documentId = item.document().id();
+			BigDecimal reserve = minimumCash.multiply(BigDecimal.valueOf(allocations.size() - i - 1));
+			BigDecimal cash = cashLeft.subtract(reserve).min(item.debt());
+			addPayment(documentId, new PaymentRequest(cash, request.paymentMethod(), when, request.note(),
+					groupId + ":" + documentId, request.receivedBy(), request.paidBy()), false, item.debt().subtract(cash));
+			cashLeft = cashLeft.subtract(cash);
+		}
+		return supplierPayments(supplierId).stream().filter(payment -> payment.id().equals(groupId)).findFirst().orElseThrow();
+	}
+
+	@Transactional
+	public SupplierPayment updateSupplierPaymentParticipants(long supplierId, UUID paymentId, SupplierController.PaymentParticipants request) {
+		if (!shops.isDistribution()) throw new BusinessException(ErrorCode.FORBIDDEN, "Chức năng dành cho Phân phối", null);
+		String groupId = SUPPLIER_PAYMENT_KEY + paymentId;
+		var payment = supplierPayments(supplierId).stream().filter(row -> row.id().equals(groupId)).findFirst()
+				.orElseThrow(() -> supplierPaymentError("Không tìm thấy lần trả nợ của nhà cung cấp"));
+		String method = payment.paymentMethod();
+		if (method == null || supplierMethodOnly(method).isBlank()) {
+			throw supplierPaymentError("Không tìm thấy phương thức thanh toán của lần trả nợ");
+		}
+		if (method.contains(". Người trả: ") && method.contains(". Người thu: ")) {
+			throw supplierPaymentError("Lần trả nợ đã có người trả và người thu");
+		}
+		String description = ". Hình thức thanh toán: " + supplierMethodOnly(method)
+				+ ". Người trả: " + request.paidBy().trim() + ". Người thu: " + request.receivedBy().trim()
+				+ (payment.note() == null ? "" : ". Ghi chú: " + payment.note());
+		long shopId = shops.currentId();
+		for (var allocation : payment.allocations()) {
+			int changed = jdbc.update("""
+					UPDATE financial_transactions SET description = ?
+					WHERE shop_id = ? AND idempotency_key = ? AND reference_type = 'STOCK_DOCUMENT'
+					  AND reference_id = ? AND category = 'PURCHASE_PAYMENT' AND status = 'CONFIRMED'
+					""", "Chi tiền phiếu " + allocation.documentCode() + description, shopId,
+					groupId + ":" + allocation.documentId(), allocation.documentId());
+			if (changed != 1) throw supplierPaymentError("Khoản phân bổ đã thay đổi. Hãy tải lại lịch sử thanh toán.");
+		}
+		audit.record(CurrentAdmin.get().id(), "UPDATE_SUPPLIER_PAYMENT_PARTICIPANTS", "financial_transactions",
+				paymentId.toString(), description);
+		return supplierPayments(supplierId).stream().filter(row -> row.id().equals(groupId)).findFirst().orElseThrow();
+	}
+
+	private static String supplierMethodOnly(String method) {
+		if (method == null) return null;
+		return method.split("\\. Người (?:trả|thu): ", 2)[0];
+	}
+
+	@Transactional
+	public void editSupplierPaymentDate(long supplierId, String paymentId, SupplierController.SupplierPaymentDate request) {
+		if (!shops.isDistribution()) throw new BusinessException(ErrorCode.FORBIDDEN, "Chức năng dành cho Phân phối", null);
+		long shopId = shops.currentId();
+		LocalDate date = request.date();
+		var lines = jdbc.query("""
+				SELECT f.id, f.transaction_date, d.document_date,
+				       d.supplier_id = ? AND d.status = 'CONFIRMED' AND d.is_internal = 0 AND d.trashed_at IS NULL
+				       AND d.reversal_of_document_id IS NULL AND NOT EXISTS (
+				           SELECT 1 FROM stock_documents reversal WHERE reversal.reversal_of_document_id = d.id
+				       ) AS eligible
+				FROM financial_transactions f JOIN stock_documents d ON d.id = f.reference_id AND d.shop_id = f.shop_id
+				WHERE f.shop_id = ? AND d.document_type = 'PURCHASE' AND f.reference_type = 'STOCK_DOCUMENT'
+				  AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED' AND f.is_internal = 0
+				  AND CASE WHEN COALESCE(f.idempotency_key, '') LIKE 'supplier-pay:%'
+				      THEN f.idempotency_key = ? || ':' || d.id ELSE 'transaction:' || f.id = ? END
+				""", (rs, i) -> new SupplierPaymentDateLine(rs.getLong("id"), SqlDialect.readDateTime(rs, "transaction_date"),
+				SqlDialect.readDateTime(rs, "document_date").toLocalDate(), rs.getBoolean("eligible")), supplierId, shopId, paymentId, paymentId);
+		if (lines.isEmpty() || lines.stream().anyMatch(line -> !line.eligible())) {
+			throw supplierPaymentError("Không tìm thấy lần trả nợ hợp lệ của nhà cung cấp");
+		}
+		if (date.isAfter(LocalDate.now(clock)) || lines.stream().anyMatch(line -> date.isBefore(line.documentDate()))) {
+			throw supplierPaymentError("Ngày thực trả phải từ ngày nhập muộn nhất của các phiếu đến hôm nay");
+		}
+		if (lines.stream().allMatch(line -> date.equals(line.date().toLocalDate()))) return;
+		if (lines.stream().anyMatch(line -> !request.previousDate().equals(line.date().toLocalDate()))) {
+			throw supplierPaymentError("Ngày thực trả đã thay đổi. Hãy tải lại lịch sử thanh toán.");
+		}
+		requireSupplierPaymentCorrectionDate(shopId, request.previousDate());
+		requireSupplierPaymentCorrectionDate(shopId, date);
+		for (var line : lines) {
+			int changed = jdbc.update("""
+					UPDATE financial_transactions SET transaction_date = ?
+					WHERE id = ? AND shop_id = ? AND date(transaction_date) = ? AND status = 'CONFIRMED'
+					""", SqlDialect.bindDateTime(date.atTime(line.date().toLocalTime())), line.id(), shopId,
+					SqlDialect.bindDate(request.previousDate()));
+			if (changed != 1) throw supplierPaymentError("Khoản phân bổ đã thay đổi. Hãy tải lại lịch sử thanh toán.");
+		}
+		audit.record(CurrentAdmin.get().id(), "EDIT_SUPPLIER_PAYMENT_DATE", "financial_transactions", paymentId,
+				request.previousDate() + " → " + date);
+	}
+
+	private void requireSupplierPaymentCorrectionDate(long shopId, LocalDate date) {
+		yearPeriods.requirePaymentDateCorrection(date.atStartOfDay());
+		var period = yearPeriods.periodAt(date);
+		Integer year = period == null ? null : period.year();
+		String day = SqlDialect.bindDate(date);
+		boolean closed = Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM monthly_books WHERE shop_id = ? AND month_start = ?
+				               AND (? IS NULL OR period_year = ?))
+				    OR EXISTS (SELECT 1 FROM distribution_period_closings WHERE shop_id = ? AND ? BETWEEN period_from AND period_to)
+				""", Boolean.class, shopId, SqlDialect.bindDate(date.withDayOfMonth(1)), year, year, shopId, day));
+		if (closed) throw supplierPaymentError("Ngày thực trả thuộc tháng hoặc kỳ đã chốt sổ");
+	}
+
+	private BusinessException supplierPaymentError(String message) {
+		return new BusinessException(ErrorCode.VALIDATION_ERROR, message, null);
+	}
+
+	private DocumentDto addPayment(long id, PaymentRequest request, boolean enforceDenomination) {
+		return addPayment(id, request, enforceDenomination, BigDecimal.ZERO);
+	}
+	private DocumentDto addPayment(long id, PaymentRequest request, boolean enforceDenomination, BigDecimal supplierDiscount) {
 		DocRow doc = lock(id);
 		if (!"CONFIRMED".equals(doc.status())) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ thu hoặc chi tiền cho phiếu đã xác nhận", null);
@@ -1118,12 +1318,12 @@ public class StockDocumentService {
 		BigDecimal alreadyPaid = paid(id, doc.type());
 		BigDecimal amount = InventoryMath.snapshotMoney(request.amount());
 		BigDecimal remaining = total.subtract(alreadyPaid);
-		if (amount.compareTo(remaining) > 0) {
+		if (amount.add(supplierDiscount).compareTo(remaining) > 0) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Số tiền vượt phần còn lại của phiếu (" + remaining.stripTrailingZeros().toPlainString() + ")", null);
 		}
 		// Tiền mặt VN: chỉ nhận bội 500 đ (…,000 hoặc …,500), không nhận số lẻ kiểu 1.111.
-		if (amount.compareTo(remaining) != 0 && amount.remainder(BigDecimal.valueOf(500)).signum() != 0) {
+		if (enforceDenomination && amount.compareTo(remaining) != 0 && amount.remainder(BigDecimal.valueOf(500)).signum() != 0) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Số tiền phải là bội 500 đ (VD: 1.000 hoặc 1.500)", null);
 		}
@@ -1158,11 +1358,11 @@ public class StockDocumentService {
 		long financeId = insertReturningId("""
 				INSERT INTO financial_transactions (transaction_code, transaction_date, transaction_type,
 				    category, amount, description, reference_type, reference_id, status, idempotency_key,
-				    shop_id, is_internal)
-				VALUES (?, ?, ?, ?, ?, ?, 'STOCK_DOCUMENT', ?, 'CONFIRMED', ?, ?, ?)
+				    shop_id, is_internal, supplier_discount_amount)
+				VALUES (?, ?, ?, ?, ?, ?, 'STOCK_DOCUMENT', ?, 'CONFIRMED', ?, ?, ?, ?)
 				""", financeCode, SqlDialect.bindDateTime(when), sale ? "INCOME" : "EXPENSE",
 				sale ? "SALE_RECEIPT" : "PURCHASE_PAYMENT", amount, description, id, sale ? null : key,
-				shops.currentId(), false);
+				shops.currentId(), false, supplierDiscount);
 		if (sale) {
 			jdbc.update("""
 					INSERT INTO sales_payments (document_id, payment_date, amount, payment_method, note,
@@ -1171,7 +1371,7 @@ public class StockDocumentService {
 					""", id, SqlDialect.bindDateTime(when), amount, methodVi,
 					userNote, collector, financeId, key);
 		}
-		BigDecimal newPaid = alreadyPaid.add(amount);
+		BigDecimal newPaid = alreadyPaid.add(amount).add(supplierDiscount);
 		String status = newPaid.compareTo(total) >= 0 ? "PAID" : "PARTIAL";
 		jdbc.update("UPDATE stock_documents SET payment_status = ? WHERE id = ?", status, id);
 		audit.record(CurrentAdmin.get().id(), sale ? "RECEIVE_PAYMENT" : "MAKE_PAYMENT", "stock_documents",
@@ -1213,6 +1413,12 @@ public class StockDocumentService {
 		PaymentLink payment = links.get(0);
 		if (date.equals(payment.paymentDate().toLocalDate()) && date.equals(payment.financeDate().toLocalDate())) {
 			return get(id);
+		}
+		if (!sale) {
+			String key = jdbc.queryForObject("SELECT idempotency_key FROM financial_transactions WHERE id = ?", String.class, payment.id());
+			if (key != null && key.startsWith(SUPPLIER_PAYMENT_KEY)) {
+				throw supplierPaymentError("Khoản này thuộc một lần trả nợ chung, không sửa ngày riêng trên từng phiếu");
+			}
 		}
 		yearPeriods.requirePaymentDateCorrection(payment.paymentDate());
 		yearPeriods.requirePaymentDateCorrection(payment.financeDate());
@@ -1416,22 +1622,18 @@ public class StockDocumentService {
 	// ---------- Internals ----------
 
 	private List<Line> buildLines(DocumentRequest request) {
-		boolean internalSale = Boolean.TRUE.equals(request.internal())
-				&& "SALE".equals(request.documentType())
-				&& shops.isDistribution();
 		if (request.items().isEmpty()) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu cần ít nhất một dòng hàng", null);
 		ItemRequest firstItem = request.items().get(0);
 		String pricingBasis = firstItem.pricingBasis();
 		if ("SALE".equals(request.documentType()) && request.items().stream().anyMatch(item ->
 				!java.util.Objects.equals(item.pricingBasis(), pricingBasis)
 				|| (pricingBasis != null && !"LINE".equals(pricingBasis)
-					&& !(!shops.isDistribution() && !internalSale && "KG".equals(pricingBasis))
+					&& !(!shops.isDistribution() && "KG".equals(pricingBasis))
 					&& item.unitPrice().compareTo(firstItem.unitPrice()) != 0))) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Phiếu phải dùng cùng cách tính tiền và cùng đơn giá khi tính theo tổng cân", null);
 		}
-		if (pricingBasis != null && !"PURCHASE".equals(request.documentType()) && (!"SALE".equals(request.documentType()) || internalSale
-				|| (shops.isDistribution() && "LINE".equals(pricingBasis)))) {
+		if (pricingBasis != null && !"PURCHASE".equals(request.documentType()) && !"SALE".equals(request.documentType())) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Cách tính tiền không áp dụng cho phiếu này", null);
 		}
 		List<Line> lines = new ArrayList<>();
@@ -1492,10 +1694,6 @@ public class StockDocumentService {
 			BigDecimal quantityBase;
 			String unitNameSnapshot = unit.name();
 			if ("SALE".equals(request.documentType()) && "m2".equals(billing)) {
-				if (internalSale) {
-					throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-							"Xuất nội bộ chỉ theo khối lượng (tấn), không bán theo m²", null);
-				}
 				unit = requireKgUnit(product.id(), product.code());
 				width = item.widthM();
 				height = item.heightM();
@@ -1529,9 +1727,6 @@ public class StockDocumentService {
 			if ("PURCHASE".equals(request.documentType()) && "LINE".equals(linePricingBasis)) {
 				if (quantityBase.signum() <= 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Nhập khối lượng lớn hơn 0", null);
 				unitPrice = lineTotal.divide(quantityBase, InventoryMath.MONEY_SCALE, InventoryMath.ROUNDING);
-			}
-			if (internalSale) {
-				requireMatchingManufacturingProduct(product.code(), category.name());
 			}
 			BigDecimal referenceCost = null;
 			Long sourceItemId = null;
@@ -1574,7 +1769,7 @@ public class StockDocumentService {
 			lines.add(new Line(
 					product, category, unit, billing, width, height, unitNameSnapshot, quantity, factor, quantityBase,
 					unitPrice, discount, sourceItemId, referenceCost,
-					"SALE".equals(request.documentType()) && !internalSale && item.buybackLotId()==null ? item.enteredCostPerKg() : null,
+					"SALE".equals(request.documentType()) && item.buybackLotId()==null ? item.enteredCostPerKg() : null,
 					lineTotal, linePricingBasis, blank(item.lineNote()),buyback,item.buybackLotId(),item.buybackKg(),item.materialKg()));
 		}
 		return lines;
@@ -1756,7 +1951,7 @@ public class StockDocumentService {
 				: "PURCHASE".equals(type)
 						? jdbc.queryForObject("""
 								SELECT COALESCE(decimal_sum(amount), '0') FROM (
-                                    SELECT amount FROM financial_transactions WHERE reference_type='STOCK_DOCUMENT'
+                                    SELECT decimal_add(amount, supplier_discount_amount) AS amount FROM financial_transactions WHERE reference_type='STOCK_DOCUMENT'
                                       AND reference_id=? AND category='PURCHASE_PAYMENT' AND status='CONFIRMED'
                                     UNION ALL SELECT amount FROM customer_supplier_offsets WHERE purchase_id=? AND void_reason IS NULL
                                 )
@@ -1773,11 +1968,18 @@ public class StockDocumentService {
 					""", (rs, i) -> new PaymentDto(
 					rs.getLong("id"), SqlDialect.readDateTime(rs, "payment_date"), rs.getBigDecimal("amount"),
 					localizePaymentMethod(rs.getString("payment_method")), rs.getString("note"),
-					rs.getString("collected_by_name")), documentId);
+					rs.getString("collected_by_name"), BigDecimal.ZERO, null), documentId);
 		}
 		if ("PURCHASE".equals(type)) {
 			return jdbc.query("""
-					SELECT id, transaction_date, amount, description FROM financial_transactions
+					SELECT id, transaction_date, amount, description, supplier_discount_amount,
+					       CASE WHEN f.idempotency_key LIKE 'supplier-pay:%' THEN (
+					           SELECT decimal_sum(p.amount) FROM financial_transactions p
+					           WHERE p.shop_id = f.shop_id AND p.category = 'PURCHASE_PAYMENT' AND p.status = 'CONFIRMED'
+					             AND p.reference_type = 'STOCK_DOCUMENT'
+					             AND p.idempotency_key = substr(f.idempotency_key, 1, length(f.idempotency_key) - length(f.reference_id)) || p.reference_id
+					       ) END AS supplier_payment_total
+					FROM financial_transactions f
 					WHERE reference_type = 'STOCK_DOCUMENT' AND reference_id = ?
 					  AND category = 'PURCHASE_PAYMENT' AND status = 'CONFIRMED'
 					ORDER BY transaction_date, id
@@ -1789,7 +1991,7 @@ public class StockDocumentService {
 						rs.getBigDecimal("amount"),
 						extractPaymentMethodFromDescription(description),
 						extractPaymentNoteFromDescription(description),
-						null);
+						null, rs.getBigDecimal("supplier_discount_amount"), rs.getBigDecimal("supplier_payment_total"));
 			}, documentId);
 		}
 		return List.of();
@@ -1943,239 +2145,16 @@ public class StockDocumentService {
 	private record DocRow(long id, String code, String type, String status, LocalDateTime date) {
 	}
 
-	private boolean resolveInternal(DocumentRequest request) {
-		if (!Boolean.TRUE.equals(request.internal())) {
-			return false;
-		}
-		if (!(shops.isDistribution() && "SALE".equals(request.documentType()))
-				&& !(!shops.isDistribution() && "PURCHASE".equals(request.documentType()))) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Chỉ phiếu bán Phân phối và phiếu nhập Xưởng được đánh dấu nội bộ", null);
-		}
-		return true;
-	}
-
-	private void requireMatchingManufacturingProduct(String productCode, String categoryName) {
-		long manufacturingShopId = shops.idOf(ShopContext.MANUFACTURING);
-		Integer count = jdbc.queryForObject("""
-				SELECT COUNT(*) FROM products
-				WHERE shop_id = ? AND product_code = ? AND is_active = 1
-				""", Integer.class, manufacturingShopId, productCode);
-		if (count == null || count == 0) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Xưởng chưa có sản phẩm cùng mã " + productCode
-							+ ". Hãy tạo cùng mã ở danh mục xưởng trước khi chuyển nội bộ",
-					null);
-		}
-		Integer categoryCount = jdbc.queryForObject("""
-				SELECT COUNT(*) FROM product_categories
-				WHERE shop_id = ? AND name = ? AND is_active = 1
-				""", Integer.class, manufacturingShopId, categoryName);
-		if (categoryCount == null || categoryCount == 0) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Xưởng chưa có loại nhôm cùng tên \"" + categoryName
-							+ "\". Hãy tạo loại cùng tên ở xưởng trước khi chuyển nội bộ",
-					null);
-		}
-		Integer tonUnit = jdbc.queryForObject("""
-				SELECT COUNT(*) FROM products p
-				JOIN product_units u ON u.product_id = p.id
-				WHERE p.shop_id = ? AND p.product_code = ? AND p.is_active = 1
-				  AND u.unit_name = 'tấn' AND u.is_active = 1
-				""", Integer.class, manufacturingShopId, productCode);
-		if (tonUnit == null || tonUnit == 0) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Sản phẩm " + productCode + " bên xưởng cần có đơn vị tấn đang dùng để nhận hàng nội bộ",
-					null);
+	private static void rejectInternalTransfer(DocumentRequest request) {
+		if (Boolean.TRUE.equals(request.internal())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Đã ngừng lập phiếu giao dịch nội bộ", null);
 		}
 	}
 
-	/**
-	 * Sau khi xác nhận bán nội bộ ở phân phối: tự tạo + xác nhận phiếu nhập xưởng
-	 * cùng mã SP, cùng số tấn, theo đơn giá trên phiếu bán.
-	 */
-	private void createPairedManufacturingPurchase(long saleId, DocRow sale) {
-		long manufacturingShopId = shops.idOf(ShopContext.MANUFACTURING);
-		List<MapRow> saleLines = jdbc.query("""
-				SELECT product_code_snapshot, category_name_snapshot, quantity_document, unit_price, line_total,
-				       quantity_base, factor_to_base_snapshot
-				FROM stock_document_items WHERE document_id = ? ORDER BY id
-				""", (rs, i) -> new MapRow(
-				rs.getString("product_code_snapshot"),
-				rs.getString("category_name_snapshot"),
-				rs.getBigDecimal("quantity_document"),
-				rs.getBigDecimal("unit_price"),
-				rs.getBigDecimal("line_total"),
-				rs.getBigDecimal("quantity_base"),
-				rs.getBigDecimal("factor_to_base_snapshot")), saleId);
-
-		BigDecimal subtotal = BigDecimal.ZERO.setScale(InventoryMath.MONEY_SCALE, InventoryMath.ROUNDING);
-		List<PairLine> pairLines = new ArrayList<>();
-		for (MapRow line : saleLines) {
-			requireMatchingManufacturingProduct(line.code(), line.categoryName());
-			ProductInfo mfgProduct = jdbc.query("""
-					SELECT id, product_code, name, is_active, shop_id, sell_mode, kg_per_m2 FROM products
-					WHERE shop_id = ? AND product_code = ? AND is_active = 1
-					""", (rs, i) -> new ProductInfo(
-					rs.getLong("id"), rs.getString("product_code"), rs.getString("name"),
-					rs.getBoolean("is_active"), rs.getLong("shop_id"),
-					CatalogService.normalizeSellMode(rs.getString("sell_mode")),
-					rs.getBigDecimal("kg_per_m2")),
-					manufacturingShopId, line.code()).stream().findFirst()
-					.orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR,
-							"Không tìm thấy sản phẩm " + line.code() + " bên xưởng", null));
-			CategoryInfo mfgCategory = jdbc.query("""
-					SELECT id, name, is_active, shop_id FROM product_categories
-					WHERE shop_id = ? AND name = ? AND is_active = 1
-					""", (rs, i) -> new CategoryInfo(
-					rs.getLong("id"), rs.getString("name"), rs.getBoolean("is_active"), rs.getLong("shop_id")),
-					manufacturingShopId, line.categoryName()).stream().findFirst()
-					.orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR,
-							"Không tìm thấy loại nhôm \"" + line.categoryName() + "\" bên xưởng", null));
-			UnitInfo ton = jdbc.query("""
-					SELECT id, unit_name, factor_to_base, is_active FROM product_units
-					WHERE product_id = ? AND unit_name = 'tấn' AND is_active = 1
-					""", (rs, i) -> new UnitInfo(
-					rs.getLong("id"), rs.getString("unit_name"), rs.getBigDecimal("factor_to_base"),
-					rs.getBoolean("is_active")), mfgProduct.id()).stream().findFirst()
-					.orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR,
-							"Sản phẩm " + line.code() + " bên xưởng thiếu đơn vị tấn", null));
-			BigDecimal qtyBase = InventoryMath.toBaseQuantity(line.quantity(), ton.factor());
-			if (qtyBase.compareTo(line.quantityBase()) != 0) {
-				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-						"Hệ số tấn→kg của " + line.code() + " ở xưởng khác phân phối, không chuyển nội bộ được",
-						null);
-			}
-			pairLines.add(new PairLine(
-					mfgProduct, mfgCategory, ton, line.quantity(), line.unitPrice(), line.lineTotal(), qtyBase));
-			subtotal = subtotal.add(line.lineTotal());
+	private void requireExternalDraft(long id) {
+		if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT is_internal FROM stock_documents WHERE id = ?", Boolean.class, id))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Đã ngừng sửa và xác nhận phiếu giao dịch nội bộ", null);
 		}
-
-		String purchaseCode = sequences.nextCode("PURCHASE", sale.date().toLocalDate(), ShopContext.MANUFACTURING);
-		LocalDateTime now = LocalDateTime.now(clock);
-		long purchaseId = insertReturningId("""
-				INSERT INTO stock_documents (document_code, document_type, status, document_date,
-				    counterparty_name, issued_by, received_by, reason, subtotal, discount_amount,
-				    total_amount, payment_status, notes, shop_id, is_internal, confirmed_at,
-				    internal_pair_document_id)
-				VALUES (?, 'PURCHASE', 'CONFIRMED', ?, ?, ?, ?, ?, ?, 0, ?, 'PAID', ?, ?, 1, ?, ?)
-				""",
-				purchaseCode,
-				SqlDialect.bindDateTime(sale.date()),
-				"Phân phối nhôm khối (nội bộ)",
-				"Phân phối",
-				"Hệ thống",
-				null,
-				subtotal,
-				subtotal,
-				null,
-				manufacturingShopId,
-				SqlDialect.bindDateTime(now),
-				saleId);
-
-		jdbc.update("UPDATE stock_documents SET internal_pair_document_id = ? WHERE id = ?", purchaseId, saleId);
-
-		LocalDate documentDay = sale.date().toLocalDate();
-		for (PairLine line : pairLines) {
-			long itemId = insertReturningId("""
-					INSERT INTO stock_document_items (document_id, product_id, category_id, unit_id,
-					    product_code_snapshot, product_name_snapshot, category_name_snapshot,
-					    unit_name_snapshot, quantity_document, factor_to_base_snapshot,
-					    quantity_base, unit_price, line_discount, line_total)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-					""", purchaseId, line.product().id(), line.category().id(), line.unit().id(),
-					line.product().code(), line.product().name(), line.category().name(),
-					line.unit().name(), line.quantity(), line.unit().factor(),
-					line.quantityBase(), line.unitPrice(), line.lineTotal());
-
-			Balance balance = lockBalance(line.product().id(), line.category().id());
-			BigDecimal costPerBase = line.lineTotal().divide(
-					line.quantityBase(), InventoryMath.COST_SCALE, InventoryMath.ROUNDING);
-			BigDecimal newCost = InventoryMath.weightedAverageCost(
-					balance.quantity(), balance.cost(), line.quantityBase(), costPerBase);
-			BigDecimal newQuantity = InventoryMath.applyDelta(balance.quantity(), line.quantityBase());
-			ResolvedPrice standard = purchasePrices.resolve(line.category().id(), documentDay);
-			BigDecimal standardPerBase = standard == null ? null : standard.pricePerBase();
-			BigDecimal standardTotal = standardPerBase == null
-					? null
-					: InventoryMath.costTotal(line.quantityBase(), standardPerBase);
-			jdbc.update("""
-					UPDATE stock_document_items
-					SET cost_per_base_snapshot = ?, cost_total_snapshot = ?,
-					    purchase_price_id = ?, standard_cost_per_base_snapshot = ?,
-					    standard_cost_total_snapshot = ?
-					WHERE id = ?
-					""", costPerBase, line.lineTotal(),
-					standard == null ? null : standard.priceId(),
-					standardPerBase, standardTotal, itemId);
-			jdbc.update("""
-					UPDATE stock_balances SET quantity_base = ?, average_cost_per_base = ?
-					WHERE product_id = ? AND category_id = ?
-					""", newQuantity, newCost, line.product().id(), line.category().id());
-			jdbc.update("""
-					INSERT INTO stock_movements (document_id, document_item_id, product_id, category_id,
-					    movement_type, quantity_delta_base, unit_cost, movement_at)
-					VALUES (?, ?, ?, ?, 'IN', ?, ?, ?)
-					""", purchaseId, itemId, line.product().id(), line.category().id(),
-					line.quantityBase(), costPerBase, SqlDialect.bindDateTime(sale.date()));
-		}
-		audit.record(CurrentAdmin.get().id(), "CONFIRM_PURCHASE", "stock_documents",
-				String.valueOf(purchaseId),
-				"Tự tạo phiếu nhập nội bộ xưởng " + purchaseCode + " từ " + sale.code());
-	}
-
-	private void createPairedDistributionSale(DocRow purchase) {
-		long distributionId = shops.idOf(ShopContext.DISTRIBUTION);
-		String code = sequences.nextCode("SALE", purchase.date().toLocalDate(), ShopContext.DISTRIBUTION);
-		long saleId = insertReturningId("""
-				INSERT INTO stock_documents (document_code, document_type, status, document_date,
-				    counterparty_name, issued_by, received_by, subtotal, discount_amount, total_amount,
-				    payment_status, shop_id, is_internal, internal_pair_document_id)
-				SELECT ?, 'SALE', 'DRAFT', document_date,
-				       'Xưởng sản xuất (nội bộ)', COALESCE(issued_by, 'Phân phối'), received_by,
-				       subtotal, discount_amount, total_amount, 'PAID', ?, 1, id
-				FROM stock_documents WHERE id = ?
-				""", code, distributionId, purchase.id());
-
-		int copied = jdbc.update("""
-				INSERT INTO stock_document_items (document_id, product_id, category_id, unit_id,
-				    product_code_snapshot, product_name_snapshot, category_name_snapshot, unit_name_snapshot,
-				    quantity_document, factor_to_base_snapshot, quantity_base, unit_price, line_discount, line_total, billing_unit, pricing_basis)
-				SELECT ?, p.id, c.id, u.id, p.product_code, p.name, c.name, u.unit_name,
-				       i.quantity_document, i.factor_to_base_snapshot, i.quantity_base,
-				       i.unit_price, i.line_discount, i.line_total, 'kg', i.pricing_basis
-				FROM stock_document_items i
-				JOIN products p ON p.shop_id = ? AND p.product_code = i.product_code_snapshot AND p.is_active = 1
-				JOIN product_categories c ON c.shop_id = p.shop_id AND c.name = i.category_name_snapshot AND c.is_active = 1
-				JOIN product_units u ON u.product_id = p.id AND u.unit_name = i.unit_name_snapshot AND u.is_active = 1
-				    AND decimal_compare(u.factor_to_base, i.factor_to_base_snapshot) = 0
-				WHERE i.document_id = ?
-				ORDER BY i.id
-				""", saleId, distributionId, purchase.id());
-		int expected = storedItems(purchase.id()).size();
-		if (copied != expected) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Phân phối thiếu sản phẩm, loại nhôm hoặc đơn vị tương ứng với phiếu nhập nội bộ", null);
-		}
-		jdbc.update("UPDATE stock_documents SET internal_pair_document_id = ? WHERE id = ?", saleId, purchase.id());
-
-		String originalShop = ShopContext.code();
-		ShopContext.set(ShopContext.DISTRIBUTION);
-		try {
-			confirm(saleId, false, true);
-		} finally {
-			ShopContext.set(originalShop);
-		}
-	}
-
-	private record MapRow(
-			String code, String categoryName, BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineTotal,
-			BigDecimal quantityBase, BigDecimal factor) {
-	}
-
-	private record PairLine(
-			ProductInfo product, CategoryInfo category, UnitInfo unit, BigDecimal quantity, BigDecimal unitPrice,
-			BigDecimal lineTotal, BigDecimal quantityBase) {
 	}
 
 	private void requireUnitForShop(String documentType, String unitName, boolean explicitPricing) {

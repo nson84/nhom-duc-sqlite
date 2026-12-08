@@ -51,6 +51,8 @@ export type DocumentItem = {
 };
 
 export type Payment = {
+  supplierDiscountAmount?: number;
+  supplierPaymentTotal?: number | null;
   id: number;
   paymentDate: string;
   amount: number;
@@ -127,7 +129,6 @@ export type DocumentInput = {
   paymentMethod?: string;
   notes?: string;
   idempotencyKey?: string;
-  internal?: boolean;
   paperSource?: boolean;
   items: {
     enteredCostPerKg?: number;
@@ -194,6 +195,7 @@ export async function listDocuments(params: {
   q?: string;
   from?: string;
   to?: string;
+  completeRange?: boolean;
 }) {
   return (await api.get<Envelope<DocumentSummary[]>>("/api/v1/stock-documents", { params })).data.data;
 }
@@ -241,6 +243,10 @@ export async function editConfirmedDocument(id: number, input: DocumentInput) {
 
 export async function confirmSales(ids: number[]): Promise<number> {
   return (await api.post<Envelope<number>>("/api/v1/stock-documents/sales/confirm-batch", { ids })).data.data;
+}
+
+export async function confirmPurchases(ids: number[]): Promise<number> {
+  return (await api.post<Envelope<number>>("/api/v1/stock-documents/purchases/confirm-batch", { ids })).data.data;
 }
 
 export async function documentAction(id: number, action: "confirm" | "cancel") {

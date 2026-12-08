@@ -172,7 +172,9 @@ public final class StockDtos {
 			String paymentMethod,
 			String note,
 			/** Tài khoản đang đăng nhập lúc ghi thu. Null với phiếu chi hoặc lần thu cũ không ghép được nhật ký. */
-			String collectedBy
+			String collectedBy,
+			BigDecimal supplierDiscountAmount,
+			BigDecimal supplierPaymentTotal
 	) {
 	}
 

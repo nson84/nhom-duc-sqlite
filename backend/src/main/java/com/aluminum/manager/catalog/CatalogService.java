@@ -1,6 +1,5 @@
 package com.aluminum.manager.catalog;
 
-import com.aluminum.manager.catalog.CatalogDtos.CatalogSyncResult;
 import com.aluminum.manager.catalog.CatalogDtos.CategoryDto;
 import com.aluminum.manager.catalog.CatalogDtos.CategoryRequest;
 import com.aluminum.manager.catalog.CatalogDtos.ProductDto;
@@ -15,7 +14,6 @@ import com.aluminum.manager.common.ErrorCode;
 import com.aluminum.manager.common.NameValidation;
 import com.aluminum.manager.security.CurrentAdmin;
 import com.aluminum.manager.shop.ShopAccess;
-import com.aluminum.manager.shop.ShopContext;
 import com.aluminum.manager.system.AuditService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -54,138 +52,6 @@ public class CatalogService {
 		this.clock = clock;
 		this.shops = shops;
 		this.images = images;
-	}
-
-	/**
-	 * Chỉ Phân phối → Xưởng: loại khớp theo tên, SP khớp theo mã.
-	 * Loại mới: copy giá nhập tham khảo, KHÔNG copy giá bán thành phẩm.
-	 * Loại đã có: đồng bộ giá nhập tham khảo, giữ giá bán/mô tả/trạng thái của Xưởng.
-	 * SP mới: tạo kèm đơn vị; SP đã có: chỉ cập nhật tên/ảnh. Tồn kho không đụng.
-	 */
-	@Transactional
-	public CatalogSyncResult syncCatalogToOtherShop() {
-		if (!shops.isDistribution()) {
-			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-					"Chỉ Phân phối được đồng bộ danh mục sang Xưởng. Xưởng không đồng bộ ngược về Phân phối.",
-					null);
-		}
-		long sourceShopId = shops.currentId();
-		String targetCode = ShopContext.MANUFACTURING;
-		long targetShopId = shops.idOf(targetCode);
-		String targetName = shops.shopName(targetCode);
-
-		int categoriesCreated = 0;
-		int categoriesUpdated = 0;
-		List<CategoryRow> sourceCategories = jdbc.query("""
-				SELECT id, name, description, is_active, reference_purchase_price,
-				       default_selling_price, default_selling_price_ta,
-				       default_selling_price_ton, default_selling_price_m2
-				FROM product_categories WHERE shop_id = ?
-				ORDER BY name
-				""", (rs, i) -> new CategoryRow(
-				rs.getLong("id"),
-				rs.getString("name"),
-				rs.getString("description"),
-				rs.getBoolean("is_active"),
-				rs.getBigDecimal("reference_purchase_price"),
-				rs.getBigDecimal("default_selling_price"),
-				rs.getBigDecimal("default_selling_price_ta"),
-				rs.getBigDecimal("default_selling_price_ton"),
-				orZero(rs.getBigDecimal("default_selling_price_m2"))), sourceShopId);
-
-		for (CategoryRow src : sourceCategories) {
-			// Ưu tiên giá nhập có hiệu lực hôm nay, không ghi đè giá bán Xưởng.
-			var sourcePrice = purchasePrices.resolve(src.id(), LocalDate.now(clock));
-			BigDecimal referencePrice = sourcePrice == null ? orZero(src.purchaseKg()) : sourcePrice.pricePerBase();
-			Long targetId = jdbc.query("""
-					SELECT id FROM product_categories WHERE shop_id = ? AND name = ?
-					""", (rs, i) -> rs.getLong("id"), targetShopId, src.name()).stream().findFirst().orElse(null);
-			if (targetId == null) {
-				long newId = insert("""
-						INSERT INTO product_categories (
-						    name, description, reference_purchase_price, default_selling_price,
-						    default_selling_price_ta, default_selling_price_ton, default_selling_price_m2,
-						    is_active, shop_id)
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-						""", src.name(), blankToNull(src.description()),
-						storedMoney(referencePrice), storedMoney(BigDecimal.ZERO), storedMoney(BigDecimal.ZERO),
-						storedMoney(BigDecimal.ZERO), storedMoney(BigDecimal.ZERO), src.active(), targetShopId);
-				if (referencePrice.signum() > 0) purchasePrices.record(newId, referencePrice, LocalDate.now(clock),
-						"Đồng bộ từ " + ShopContext.code());
-				categoriesCreated++;
-			} else {
-				jdbc.update("""
-						UPDATE product_categories
-						SET reference_purchase_price = ?
-						WHERE id = ?
-						""", storedMoney(referencePrice), targetId);
-				// Đồng bộ mốc giá nhập tham khảo, không đụng các trường giá bán của Xưởng.
-				var currentPrice = purchasePrices.resolve(targetId, LocalDate.now(clock));
-				if (referencePrice.signum() > 0 && (currentPrice == null || currentPrice.pricePerBase().compareTo(referencePrice) != 0)) {
-					purchasePrices.record(targetId, referencePrice, LocalDate.now(clock),
-							"Đồng bộ giá nhập từ " + ShopContext.code());
-				}
-				categoriesUpdated++;
-			}
-		}
-
-		int productsCreated = 0;
-		int productsUpdated = 0;
-		List<ProductRow> sourceProducts = jdbc.query("""
-				SELECT id, product_code, name, image_path, description, is_active, base_unit_name
-				FROM products WHERE shop_id = ?
-				ORDER BY product_code
-				""", (rs, i) -> new ProductRow(
-				rs.getLong("id"),
-				rs.getString("product_code"),
-				rs.getString("name"),
-				rs.getString("image_path"),
-				rs.getString("description"),
-				rs.getBoolean("is_active"),
-				rs.getString("base_unit_name")), sourceShopId);
-
-		for (ProductRow src : sourceProducts) {
-			String image = images.save(src.imagePath());
-			if (!java.util.Objects.equals(image, src.imagePath())) {
-				jdbc.update("UPDATE products SET image_path = ? WHERE id = ? AND image_path = ?",
-						image, src.id(), src.imagePath());
-			}
-			Long targetId = jdbc.query("""
-					SELECT id FROM products WHERE shop_id = ? AND product_code = ?
-					""", (rs, i) -> rs.getLong("id"), targetShopId, src.code()).stream().findFirst().orElse(null);
-			if (targetId == null) {
-				long newId = insert("""
-						INSERT INTO products (product_code, name, category_id, specification, base_unit_name,
-						                      sell_mode, reference_purchase_price, default_selling_price,
-						                      default_selling_price_ta, default_selling_price_m2, kg_per_m2,
-						                      image_path, description, is_active, shop_id)
-						VALUES (?, ?, NULL, NULL, ?, 'WEIGHT', 0, 0, 0, 0, NULL, ?, ?, ?, ?)
-						""",
-						src.code(), src.name().trim(),
-						src.baseUnit() == null || src.baseUnit().isBlank() ? UNIT_KG : src.baseUnit(),
-						image, blankToNull(src.description()),
-						src.active(), targetShopId);
-				ensureRetailTaUnit(newId, UNIT_KG);
-				ensureTonUnit(newId, UNIT_KG);
-				productsCreated++;
-			} else {
-				jdbc.update("""
-						UPDATE products
-						SET name = ?, image_path = ?
-						WHERE id = ?
-						""", src.name().trim(), image, targetId);
-				ensureRetailTaUnit(targetId, UNIT_KG);
-				ensureTonUnit(targetId, UNIT_KG);
-				productsUpdated++;
-			}
-		}
-
-		audit.record(CurrentAdmin.get().id(), "SYNC_CATALOG", "shops", String.valueOf(targetShopId),
-				"Đồng bộ danh mục → " + targetCode
-						+ " (loại +" + categoriesCreated + "/~" + categoriesUpdated
-						+ ", SP +" + productsCreated + "/~" + productsUpdated + ")");
-		return new CatalogSyncResult(
-				targetCode, targetName, categoriesCreated, categoriesUpdated, productsCreated, productsUpdated);
 	}
 
 	@Transactional(readOnly = true)
@@ -654,27 +520,5 @@ public class CatalogService {
 	private record UnitRow(long id, BigDecimal factor, boolean base) {
 	}
 
-	private record CategoryRow(
-			long id,
-			String name,
-			String description,
-			boolean active,
-			BigDecimal purchaseKg,
-			BigDecimal sellKg,
-			BigDecimal sellTa,
-			BigDecimal sellTon,
-			BigDecimal sellM2
-	) {
-	}
 
-	private record ProductRow(
-			long id,
-			String code,
-			String name,
-			String imagePath,
-			String description,
-			boolean active,
-			String baseUnit
-	) {
-	}
 }

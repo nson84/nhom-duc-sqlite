@@ -131,7 +131,6 @@ class SqliteBusinessLifecycleTest {
 	@Autowired private PurchasePriceService purchasePrices;
 	@Autowired private CustomerService customers;
 	@Autowired private StockDocumentService stockDocs;
-	@Autowired private StockController stockController;
 	@Autowired private SupplierController suppliers;
 	@Autowired private MonthlyBookController monthlyBook;
 	@Autowired private DashboardService dashboard;
@@ -529,10 +528,10 @@ class SqliteBusinessLifecycleTest {
 
 	@Test
 	@Order(2)
-	void distributionFullLifecycleCarryoverInternalTransferAndRollback() {
+	void distributionFullLifecycleCarryoverAndRollback() {
 		actAs("phanphoi", UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION);
 
-		// Period 2025 spans m1..m2 so 2026 opens mNow (matching Manufacturing for internal transfer!)
+		// Period 2025 spans m1..m2 so 2026 opens mNow
 		YearMonth mNow = YearMonth.now();
 		YearMonth m1 = mNow.minusMonths(2);
 		YearMonth m2 = mNow.minusMonths(1);
@@ -558,8 +557,6 @@ class SqliteBusinessLifecycleTest {
 		assertThrows(BusinessException.class, () -> catalog.addUnit(prod.id(),
 				new UnitRequest("bó", new BigDecimal("50"), false, true)));
 
-		var sync = catalog.syncCatalogToOtherShop();
-		assertTrue(sync.categoriesCreated() >= 1);
 
 		var cust = customers.create(new CustomerRequest("Khách Nhôm O'Brien", "0901234567", "Ghi chú 'đặc biệt'", true));
 
@@ -738,7 +735,7 @@ class SqliteBusinessLifecycleTest {
 		dashboard.closeDistribution(from, to, true, 2025);
 		assertNotNull(yearPeriods.get(2025));
 
-		// Start 2026 at mNow.atDay(1) (matches Manufacturing's open month for internal transfer!)
+		// Start 2026 at mNow.atDay(1)
 		yearPeriods.saveStart(2026, to.plusDays(1), "Năm 2026 PP");
 		yearPeriods.openMonth(2026, mNow);
 		var ppCarryover = carryover.get(2026, null);
@@ -750,66 +747,26 @@ class SqliteBusinessLifecycleTest {
 		assertTrue(debtCarryover.invoices().stream().anyMatch(i -> i.id() == s1Id
 				&& i.openingDebt().compareTo(new BigDecimal("4200000")) == 0));
 
-		// Internal transfer DISTRIBUTION -> MANUFACTURING (both shops have mNow open)
 		LocalDateTime transferAt = mNow.atDay(1).atStartOfDay();
-		var internalDoc = stockDocs.confirm(stockDocs.createDraft(new DocumentRequest(
-				"SALE", transferAt, "Xưởng sản xuất", null,
-				"NV PP", "Kho Xưởng", null, BigDecimal.ZERO, "CASH", "Chuyển nội bộ", "pp-int-1",
-				List.of(new ItemRequest(prod.id(), cat.id(), tonUnitId,
-						new BigDecimal("0.04"), new BigDecimal("70000000"), BigDecimal.ZERO,
-						"kg", null, null, null, null, null)), true)).id());
-		assertTrue(internalDoc.internal());
-		assertNotNull(internalDoc.internalPairDocumentId());
-
-		var delivered = stockController.deliveredByCategory(
-				mNow.atDay(1), mNow.atEndOfMonth(), null, null).data();
-		assertEquals(1, delivered.size());
-		assertBd("40", delivered.get(0).quantityKg());
-
-		// Manufacturing can view internal purchase history
 		actAs("xuong", UserRole.MANUFACTURING, ShopContext.MANUFACTURING);
-		var mfgInternal = stockDocs.getInternalPurchaseHistory(internalDoc.internalPairDocumentId());
-		assertEquals("PURCHASE", mfgInternal.documentType());
-		assertTrue(mfgInternal.internal());
-
-		// Distribution reverses internal transfer pair cleanly
-		actAs("phanphoi", UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION);
-		var reversed = stockDocs.reverse(internalDoc.id(), "Hủy chuyển thử");
-		assertNotNull(reversed.reversalOfDocumentId());
-		// The workshop can initiate the same transfer and retry without recording it twice.
-		actAs("xuong", UserRole.MANUFACTURING, ShopContext.MANUFACTURING);
-		var line = mfgInternal.items().get(0);
-		long kgUnit = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id = ? AND unit_name = 'kg'",
-				Long.class, line.productId());
-		var request = new DocumentRequest("PURCHASE", transferAt, "Phân phối", null,
-				"Hải", "Kho Xưởng", null, BigDecimal.ZERO, null, null, "workshop-int-1",
-				List.of(new ItemRequest(line.productId(), line.categoryId(), kgUnit,
-						new BigDecimal("40"), new BigDecimal("70000000"), BigDecimal.ZERO, "kg", null, null, null, null, null, "TON")), true);
-		var purchase = stockDocs.saveAndConfirm(null, request);
-		assertNotNull(purchase.internalPairDocumentId());
-		actAs("phanphoi", UserRole.DISTRIBUTION, ShopContext.DISTRIBUTION);
-		var sale = stockDocs.getForView(purchase.internalPairDocumentId());
-		assertTrue(sale.internal());
-		assertEquals(purchase.id(), sale.internalPairDocumentId());
-		assertEquals(0, purchase.totalAmount().compareTo(sale.totalAmount()));
-		assertBd("40", sale.items().get(0).quantityBase());
-		assertBd("2800000", sale.totalAmount());
-		assertEquals("TON", sale.items().get(0).pricingBasis());
-		actAs("xuong", UserRole.MANUFACTURING, ShopContext.MANUFACTURING);
-		assertEquals(purchase.id(), stockDocs.saveAndConfirm(null, request).id());
-		assertNotNull(stockDocs.reverse(purchase.id(), "Đảo phiếu nhập nội bộ").reversalOfDocumentId());
 		stockDocs.ensureCommonAluminum();
 		long rawCategory = jdbc.queryForObject("""
 				SELECT c.id FROM product_categories c JOIN shops s ON s.id = c.shop_id
 				WHERE c.name = 'Nhôm chung' AND s.code = 'MANUFACTURING'
 				""", Long.class);
+		long workshopProduct = jdbc.queryForObject("SELECT id FROM products WHERE common_material = 1 AND shop_id = (SELECT id FROM shops WHERE code = 'MANUFACTURING')", Long.class);
+		long kgUnit = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id = ? AND unit_name = 'kg'", Long.class, workshopProduct);
+		stockDocs.confirm(stockDocs.createDraft(new DocumentRequest("PURCHASE", transferAt, "NCC thử", null,
+				"Hải", "Kho", null, BigDecimal.ZERO, null, null, "workshop-test-stock", List.of(new ItemRequest(
+				workshopProduct, rawCategory, kgUnit, new BigDecimal("100"), new BigDecimal("70000"), BigDecimal.ZERO,
+				"kg", null, null, null, null, null, "KG")), false)).id());
 		long workshopCustomer = jdbc.queryForObject("""
 				SELECT MIN(c.id) FROM customers c JOIN shops s ON s.id = c.shop_id WHERE s.code = 'MANUFACTURING'
 				""", Long.class);
 		var monthlyRows = java.util.stream.IntStream.range(0, 2).mapToObj(i -> new DocumentRequest(
 				"SALE", transferAt.plusDays(i), null, workshopCustomer, "Hải", "Người nhận", null,
 				BigDecimal.ZERO, null, null, "monthly-workshop-" + i,
-				List.of(new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("12"),
+				List.of(new ItemRequest(workshopProduct, rawCategory, kgUnit, new BigDecimal("12"),
 						new BigDecimal(i == 0 ? "95000" : "96000"), BigDecimal.ZERO,
 						"kg", null, null, null, null, null, "KG")), false)).toList();
 		var monthlySaved = stockDocs.createMonthlySales(monthlyRows);
@@ -832,10 +789,10 @@ class SqliteBusinessLifecycleTest {
 			var workshopSale = stockDocs.confirm(stockDocs.createDraft(new DocumentRequest("SALE", transferAt, null, workshopCustomer,
 					"Hải", "Người nhận", null, BigDecimal.ZERO, null, null, "workshop-price-" + basis,
 					List.of(
-							new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("80"),
+							new ItemRequest(workshopProduct, rawCategory, kgUnit, new BigDecimal("80"),
 									new BigDecimal("LINE".equals(basis) ? "22000000" : "KG".equals(basis) ? "275000" : "270000000"),
 									BigDecimal.ZERO, "kg", null, null, null, null, null, basis),
-							new ItemRequest(line.productId(), rawCategory, kgUnit, new BigDecimal("20"),
+							new ItemRequest(workshopProduct, rawCategory, kgUnit, new BigDecimal("20"),
 									new BigDecimal("LINE".equals(basis) ? "5000000" : "KG".equals(basis) ? "250000" : "270000000"),
 									BigDecimal.ZERO, "kg", null, null, null, null, null, basis)), false)).id());
 			assertBd("27000000", workshopSale.totalAmount());

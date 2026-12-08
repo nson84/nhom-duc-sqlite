@@ -64,8 +64,7 @@ Phân phối hiển thị năm thẻ tổng hợp doanh thu và công nợ theo 
 | API | reports profit / price-variance / sales-by-product / inventory / payroll |
 
 **Tabs**
-1. **Doanh thu & lợi nhuận** — doanh thu, COGS, lãi gộp, LN thuần dự kiến, đã thu từ các hóa đơn lập trong kỳ (cộng cả lần trả sau ngày lập phiếu), chưa thu, nhập kỳ, lãi theo giá chuẩn, chênh lệch giá nhập; bảng theo ngày lập phiếu xếp ngày mới nhất trước. Cột số phiếu bán đếm cả phiếu chuyển nội bộ; doanh thu và đã thu loại chuyển nội bộ. Chi tiết phiếu nội bộ vẫn có trong tab lãi gộp hóa đơn với lãi bằng 0.
-2. **Chênh lệch giá nhập** — thực tế vs chuẩn theo SP/phiếu
+1. **Doanh thu & lợi nhuận** — doanh thu, COGS, lãi gộp, LN thuần dự kiến, đã thu từ các hóa đơn lập trong kỳ (cộng cả lần trả sau ngày lập phiếu), chưa thu, nhập kỳ, lãi theo giá chuẩn; bảng theo ngày lập phiếu xếp ngày mới nhất trước. Cột số phiếu bán đếm cả phiếu chuyển nội bộ; doanh thu và đã thu loại chuyển nội bộ. Chi tiết phiếu nội bộ vẫn có trong tab lãi gộp hóa đơn với lãi bằng 0.
 3. **Bán theo sản phẩm** — mỗi cặp sản phẩm và loại nhôm trên phiếu là một dòng; bộ lọc sản phẩm chỉ hiển thị tên sản phẩm (không kèm mã sản phẩm).
 4. **Tồn / biến động kho** — mỗi cặp sản phẩm và loại nhôm trong kho là một dòng.
 5. **Hao hụt Phân phối** — tổng hao hụt và thừa kiểm kê hiển thị theo tấn trong hai thẻ cùng kích thước, kèm phiếu điều chỉnh trong khoảng ngày và liên kết đến Tồn kho để nhập số cân thực tế.
@@ -80,6 +79,8 @@ Xưởng và Phân phối xuất CSV theo tab được hỗ trợ. Tab doanh thu
 Phân phối ghi nước, bánh cho đội giao nhôm, bảo trì trong chi phí hoạt động kèm ghi chú; không có lựa chọn chi lương.
 
 Báo cáo Phân phối hiển thị doanh thu, thực thu và công nợ.
+Tab **Doanh thu & Lợi nhuận** hiển thị tổng kết kỳ ở chế độ **Cả kỳ** và nhóm thẻ tổng hợp tháng ở chế độ **Theo tháng**. Bảng chi tiết theo ngày có ở cả hai chế độ.
+Tổng kết kỳ Phân phối tách **Giá vốn hàng bán** và **Hao hụt (giá trị)**. Hao hụt tính theo chênh lệch giá trị tồn trước và sau các điều chỉnh kiểm kê bằng cùng phương pháp định giá tồn cuối kỳ. Lãi kỳ dùng tổng hai khoản.
 
 Tab Doanh thu & Lợi nhuận ở cả Xưởng và Phân phối hiển thị quyết toán lợi nhuận cả năm (gồm trạng thái Đã chốt năm / Đã kiểm kê đủ / Tạm tính theo tồn sổ, doanh thu, đã thu, còn phải thu, tiền nhập, giá trị tồn cuối năm sau kiểm kê, giá vốn & hao hụt, chi phí hoạt động và lãi cả năm), mặc định xem phạm vi Cả năm (Từ đầu kỳ) và cho phép chuyển sang Theo tháng đang chọn. Sổ thu chi gom khoản thu bán hàng và chi trả hàng nhập theo **ngày phiếu kho gốc** trong kỳ (kể cả thanh toán được ghi sau kỳ), còn chi phí độc lập theo ngày chi. Cột ngày trên từng khoản giữ ngày thực thu/chi để đối chiếu; không thay đổi ngày giao dịch trong cơ sở dữ liệu.
 
@@ -99,6 +100,7 @@ Xem `docs/audit-progress-20261119.md` để biết thay đổi và giới hạn 
 Thu chi có lựa chọn Theo ngày từ sổ giấy để lưu ngày thực chi theo dạng DD/MM/YYYY. Nếu sổ chỉ có số tổng, chọn Tổng tháng từ sổ giấy. Chọn tháng, nhóm chi, tiền và ghi chú. Dropdown Khoản chi của Xưởng có Tiền công thợ và Thưởng lễ để ghi thủ công các khoản thuộc nhóm chi lương. Khi nhập tổng tháng từ sổ giấy, Xưởng có thêm khoản Công thợ đã trả đủ từ sổ giấy: nhập tên, tổng công và tổng ứng để hiển thị phần trả cuối tháng. Dùng khi đã trả đủ và chưa tính trong kỳ công trên app. Đây là khoản chi tổng hợp, không thay bảng công hoặc theo dõi lương chưa trả.
 
 Tab Lãi gộp hóa đơn / tháng có bảng Lãi tháng sau chi phí (tạm tính): lấy lãi hóa đơn theo ngày bán trừ chi hoạt động và công thợ. Ưu tiên giá vốn nhập tay, sau đó tra giá tham chiếu. Thiếu giá vốn thì để trống lãi, không giả định bằng 0.
+Bảng lãi tháng bên Phân phối ẩn cột **Chi phí công thợ**.
 Cột Khách / nơi nhận chỉ hiện nhãn Nội bộ cho phiếu chuyển nội bộ.
 
 Báo cáo theo tháng lấy phần tháng thuộc kỳ, kể cả danh sách hao hụt. Báo cáo cả kỳ đang mở đến hiện tại, còn thẻ quyết toán ghi rõ nếu dùng mốc kiểm kê khác. Giá trị nhập – xuất – tồn Phân phối định giá tồn cuối khoảng xem theo các lớp nhập mới nhất tính đến mốc đó; nếu thiếu lớp thì báo thiếu dữ liệu.

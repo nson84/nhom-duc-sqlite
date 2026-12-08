@@ -1,6 +1,5 @@
 package com.aluminum.manager.catalog;
 
-import com.aluminum.manager.catalog.CatalogDtos.CatalogSyncResult;
 import com.aluminum.manager.catalog.CatalogDtos.CategoryDto;
 import com.aluminum.manager.catalog.CatalogDtos.CategoryRequest;
 import com.aluminum.manager.catalog.CatalogDtos.ProductDto;
@@ -35,15 +34,6 @@ public class CatalogController {
 	@GetMapping("/categories")
 	public ApiResponse<List<CategoryDto>> categories() {
 		return ApiResponse.ok(service.categories(), null);
-	}
-
-	/** Chỉ Phân phối → Xưởng: đẩy SP + loại nhôm (khớp mã/tên). Không đồng bộ tồn kho. */
-	@PostMapping("/catalog/sync-to-other-shop")
-	public ApiResponse<CatalogSyncResult> syncCatalogToOtherShop() {
-		CatalogSyncResult result = service.syncCatalogToOtherShop();
-		return ApiResponse.ok(result,
-				"Đã đồng bộ danh mục sang " + result.targetShopName()
-						+ " (loại +" + result.categoriesCreated() + ", SP +" + result.productsCreated() + ")");
 	}
 
 	@PostMapping("/categories")

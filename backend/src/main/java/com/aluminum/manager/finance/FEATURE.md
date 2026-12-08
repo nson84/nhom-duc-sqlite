@@ -63,3 +63,5 @@ Profile `sqlite`: `FinanceService` và `AnnualBookService` hỗ trợ SQLite b�
 Thu chi lưu nguồn ghi từ sổ giấy độc lập với cờ tổng tháng. Nhập theo ngày từ sổ giấy giữ ngày chi đã chọn.
 
 Báo cáo lãi gộp, lãi tháng và doanh thu tính giảm nợ theo ngày phiếu thu. Số thực thu lấy riêng trường amount.
+
+Sổ in Xưởng dùng chung nghiệp vụ số dư sổ khách, gồm tiền thu chung, tiền thu gắn phiếu, giảm nợ, bù trừ, phí dịch vụ và sổ cũ. Dữ liệu giữ riêng ngày chốt và ngày in.

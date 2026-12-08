@@ -231,6 +231,37 @@ public class CustomerService {
 		}, args.toArray());
 	}
 
+	public record StatementItem(long documentId, String productName, BigDecimal quantityBase, BigDecimal unitPrice,
+			BigDecimal lineTotal, String pricingBasis, String billingUnit, String unitName, String lineNote) {}
+
+	public record DebtStatementData(BigDecimal opening, BigDecimal closing, List<CustomerDocumentRow> documents,
+			List<StatementItem> items, List<ReceiptRow> receipts, List<ServiceCharge> charges,
+			List<OffsetRow> offsets, List<PaperEntry> paperEntries) {}
+
+	@Transactional(readOnly = true)
+	public DebtStatementData debtStatement(long id, LocalDate from, LocalDate to) {
+		var customer = requireCustomer(id, true);
+		checkPaper("MANUFACTURING".equals(customer.shopCode()), "Bảng kê nợ dành cho khách của Xưởng");
+		checkPaper(from != null && to != null && !from.isAfter(to), "Khoảng ngày in bảng kê không hợp lệ");
+		var items = jdbc.query("""
+				SELECT i.document_id, i.product_name_snapshot, i.quantity_base, i.unit_price, i.line_total,
+				       i.pricing_basis, i.billing_unit, i.unit_name_snapshot, i.line_note
+				FROM stock_document_items i JOIN stock_documents d ON d.id=i.document_id
+				WHERE d.customer_id=? AND d.shop_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
+				  AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
+				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
+				  AND d.document_date>=? AND d.document_date<?
+				ORDER BY i.document_id,i.id
+				""", (rs, index) -> new StatementItem(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3),
+				rs.getBigDecimal(4), rs.getBigDecimal(5), rs.getString(6), rs.getString(7),
+				rs.getString(8), rs.getString(9)), id, customer.shopId(), SqlDialect.bindDateTime(from.atStartOfDay()),
+				SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
+		LocalDate prior = from.minusDays(1);
+		return new DebtStatementData(workshopPeriodTotals(id, prior, prior).outstanding(),
+				workshopPeriodTotals(id, from, to).outstanding(), documents(id, null, from, to), items,
+				receipts(id), serviceCharges(id), offsets(id), paperEntries(id, to));
+	}
+
 	@Transactional(readOnly = true)
 	public List<ReminderDto> reminders(long customerId) {
 		requireCustomer(customerId, true);
@@ -454,6 +485,20 @@ public class CustomerService {
 				id,day,input.action(),amount,SqlDialect.bindDate(input.paperDate()),input.receiptId(),blank(input.note()));
 		audit.record(CurrentAdmin.get().id(),"CUSTOMER_PAPER_"+input.action(),"customers",String.valueOf(id),day);
 	}
+    public record WorkshopBookTotals(BigDecimal openingDebt, BigDecimal sales, BigDecimal receipts,
+                                     BigDecimal closingDebt, BigDecimal receivedNow, BigDecimal currentDebt) {}
+
+    @Transactional(readOnly = true)
+    public WorkshopBookTotals workshopBookTotals(long id, LocalDate from, LocalDate to, LocalDate today) {
+        checkPaper("MANUFACTURING".equals(requireCustomer(id, true).shopCode()), "Chỉ áp dụng sổ khách của Xưởng");
+        LocalDate prior = from.minusDays(1);
+        DebtTotals opening = workshopPeriodTotals(id, prior, prior);
+        DebtTotals closing = workshopPeriodTotals(id, from, to);
+        DebtTotals current = today.equals(to) ? closing : workshopPeriodTotals(id, from, today);
+        return new WorkshopBookTotals(opening.outstanding(), closing.totalSales(), closing.receivedAmount(),
+                closing.outstanding(), current.receivedAmount(), current.outstanding());
+    }
+
 	private DebtTotals workshopPeriodTotals(long customerId, LocalDate from, LocalDate to) {
 		var opening = jdbc.query("""
 				SELECT amount,paper_date,action FROM customer_paper_ledger

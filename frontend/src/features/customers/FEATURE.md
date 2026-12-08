@@ -106,3 +106,11 @@ Khi ghi phiếu thu thiếu thông tin hoặc nhập sai, form hiện thông bá
 Gợi ý khách và tìm phiếu theo tên đối tác hỗ trợ tìm tiếng Việt không dấu và không phân biệt hoa thường.
 Tổng công nợ hiển thị tiền hàng trước giảm và cộng giảm giá trên phiếu bán với giảm nợ khi thu. Số dư dùng tiền hàng sau giảm trên phiếu.
 Chi tiết khách Xưởng có Ghi phí dịch vụ. Khoản phí hiện riêng trong tổng công nợ và được thanh toán qua luồng Ghi nhận khách trả tiền.
+
+Khách Xưởng có In bảng kê nợ. Chọn đợt in để xem số dư trước ngày bắt đầu và công nợ đến hết ngày kết thúc. Bản in giữ tiền gốc từng phiếu, liệt kê khoản thu, giảm nợ và bù trừ trong đợt. Tiền trả trước được trừ trong tổng và ghi ngày nhận khi truy được khoản thu chung. Xem trước và in không ghi trạng thái tất toán.
+
+Bản in bảng kê Xưởng Nhôm nhóm sản phẩm theo phiếu, liệt kê ngày giao, sản phẩm, khối lượng, đơn giá, thành tiền và tổng sau giảm nếu có. Các cột căn giữa.
+
+Bảng kê nợ tách các đợt có khoảng đối chiếu đã ghi và số dư đúng 0 xuống Lịch sử đã tất toán trong bản xem trước. Các phiếu và khoản đã cấn đủ được bỏ khỏi bản in chính. Khi dữ liệu chưa đủ để xác định đợt, phiếu vẫn hiện trên bảng kê.
+
+Bản xem trước bảng kê nợ có hai nút In phần hiện tại và In lịch sử. Bản in lịch sử hiện đầy đủ phiếu và khoản đã thu theo đợt tất toán. Nút này khả dụng khi có đợt đã tất toán trong khoảng đã chọn.

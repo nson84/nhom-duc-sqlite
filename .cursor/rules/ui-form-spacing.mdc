@@ -1,13 +1,17 @@
 ---
-description: Khoảng cách form — mỗi ô nhập phải có khoảng trống bằng 1 dòng để không dính nhau
+description: Căn hàng nhãn, ô nhập và khoảng cách trong form
 globs: frontend/**/*.{tsx,css}
 alwaysApply: false
 ---
 
-# Khoảng cách form (bắt buộc khi code giao diện)
+# Căn hàng và khoảng cách trong form
 
 Khi tạo / sửa form, modal, hàng nhập liệu trên `frontend/`:
 
+- Trong cùng một hàng, căn các nhãn theo mép trên và căn mép trên các ô theo một đường ngang. Mỗi nhãn bắt đầu ở mép trái ô tương ứng. Input, ô số, dropdown, ô ngày và ô chỉ đọc dùng chiều cao đồng nhất trong hàng.
+- Ưu tiên đủ chiều rộng cho tên nhãn và đơn vị. Nếu một nhãn cần hai dòng, dành cùng chiều cao vùng nhãn cho cả hàng. Nếu màn hình hẹp, cho cả cặp nhãn và ô xuống hàng cùng nhau, đồng thời căn lại các ô trên từng hàng.
+- Dùng lưới của form để căn các cột và dành chỗ riêng bên dưới cho lỗi hoặc trợ giúp. Dấu bắt buộc, nhãn dài và lỗi ở một ô không được làm các ô khác cùng hàng lệch vị trí.
+- Kiểm tra trên trình duyệt ở màn hình rộng và hẹp, với nhãn dài và lỗi hiển thị. Ví dụ, nếu “Khối lượng dây (kg)” xuống hai dòng thì ô bên dưới vẫn phải thẳng hàng với “Tổng cân (kg)” và “Thực nhận (kg)”.
 - **Mỗi ô (fill / Form.Item / hàng input) phải có khoảng cách dưới bằng đúng khoảng 1 dòng ô đó** (thường ≈ chiều cao control, ví dụ input 32px → `margin-bottom` / `gap` ≥ 32px).
 - **Không** để hai hàng input hoặc hàng tiêu đề cột dính sát nhau (0 margin) — nhìn không chuyên nghiệp.
 - Hàng lưới nhiều cột (vd. dòng phiếu nhập): khoảng cách **giữa các dòng** ≥ 1 dòng control; cột ngang dùng `column-gap` hợp lý, không đè khoảng cách dọc.

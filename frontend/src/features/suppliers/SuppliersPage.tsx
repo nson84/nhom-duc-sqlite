@@ -7,9 +7,11 @@ import { formatMoney } from "../../utils/money";
 import { StockDocumentDetailModal } from "../stock/DocumentsPage";
 import { SupplierForm } from "./SupplierForm";
 import { useShop } from "../shop/shop-store";
+import { useCanWrite } from "../auth/auth-store";
+import { SupplierPaymentDateModal, SupplierPaymentModal, SupplierPaymentParticipantsModal } from "./SupplierPaymentModal";
 import {
   getSupplier, linkSupplierPurchase, listSuppliers, listUnlinkedPurchases,
-  type SupplierPurchase, type SupplierSummary,
+  type SupplierPayment, type SupplierPurchase, type SupplierSummary,
 } from "./suppliers-api";
 
 const dateLabel = (value: string) => dayjs(value).format("DD/MM/YYYY");
@@ -18,6 +20,7 @@ export function SuppliersPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const shop = useShop();
+  const canWrite = useCanWrite();
   const [rows, setRows] = useState<SupplierSummary[]>([]);
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof getSupplier>>>();
   const [loading, setLoading] = useState(false);
@@ -29,6 +32,15 @@ export function SuppliersPage() {
   const [unlinked, setUnlinked] = useState<SupplierPurchase[]>();
   const [selected, setSelected] = useState<number>();
   const [linking, setLinking] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [showPayments, setShowPayments] = useState(false);
+  const [editingPaymentDate, setEditingPaymentDate] = useState<SupplierPayment>();
+  const [editingParticipants, setEditingParticipants] = useState<string>();
+  const openPaymentHistory = () => {
+    setLoading(true);
+    setShowPayments(true);
+    setVersion(current => current + 1);
+  };
 
   useEffect(() => {
     let active = true;
@@ -53,7 +65,7 @@ export function SuppliersPage() {
         <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
           {([
             { field: "total", title: "Tổng tiền hàng từ nhà cung cấp" },
-            { field: "paid", title: "Tổng tiền hàng đã trả" },
+            { field: "paid", title: shop === "DISTRIBUTION" ? "Tổng tiền hàng đã tất toán" : "Tổng tiền hàng đã trả" },
             { field: "debt", title: "Còn nợ nhà cung cấp" },
           ] as const).map(({ field, title }) => (
             <Col xs={24} md={8} key={field}>
@@ -70,7 +82,7 @@ export function SuppliersPage() {
           dataSource={rows.filter((row) => row.name.toLocaleLowerCase("vi").includes(search) || row.phone?.includes(search))}
           columns={[
             { title: "Nhà cung cấp", render: (_, row) => <Link to={"/nha-cung-cap/" + row.id} onClick={(event) => event.stopPropagation()}>{row.name}</Link> },
-            { title: "Số điện thoại", dataIndex: "phone" },
+            { title: "Số điện thoại", dataIndex: "phone", hidden: shop === "DISTRIBUTION" },
             { title: "Tổng tiền hàng", dataIndex: "total", align: "right", render: formatMoney },
             { title: "Đã tất toán tiền hàng", dataIndex: "paid", align: "right", render: formatMoney },
             { title: "Còn phải trả", dataIndex: "debt", align: "right", render: (value) => <b>{formatMoney(value)}</b> },
@@ -85,6 +97,11 @@ export function SuppliersPage() {
   return (
     <Card title={detail?.supplier.name ?? "Chi tiết nhà cung cấp"} loading={loading}
       extra={<Space wrap><Link to="/nha-cung-cap">Danh sách nhà cung cấp</Link>
+        {shop === "DISTRIBUTION" && <>
+          <Button disabled={!detail} onClick={openPaymentHistory}>Lịch sử trả nợ</Button>
+          {canWrite && <Button type="primary" disabled={!detail || !purchases.some(row => row.debt > 0)}
+            onClick={() => setPaying(true)}>Trả nợ</Button>}
+        </>}
         <Button disabled={!detail} onClick={() => setEditing(true)}>Sửa thông tin</Button>
         <Button disabled={!detail} onClick={async () => {
           try { setUnlinked(await listUnlinkedPurchases()); }
@@ -107,8 +124,51 @@ export function SuppliersPage() {
           { title: "Tiền hàng", dataIndex: "total", align: "right", render: formatMoney },
           { title: "Đã tất toán", dataIndex: "paid", align: "right", render: formatMoney },
           { title: "Còn nợ", dataIndex: "debt", align: "right", render: (value) => <b>{formatMoney(value)}</b> },
-          { title: "Cước đã chi", dataIndex: "freight", align: "right", render: (value) => value > 0 ? formatMoney(value) : "—" },
+          { title: "Cước đã chi", dataIndex: "freight", align: "right", render: (value) =>
+            shop === "DISTRIBUTION" ? formatMoney(value ?? 0) : value > 0 ? formatMoney(value) : "—" },
         ]} />
+      {paying && detail && shop === "DISTRIBUTION" && <SupplierPaymentModal supplier={detail.supplier} purchases={purchases}
+        onClose={() => setPaying(false)} onSaved={() => { setPaying(false); openPaymentHistory(); }} />}
+      {showPayments && detail && shop === "DISTRIBUTION" && <Modal open width={800}
+        title={`Lịch sử trả nợ · ${detail.supplier.name}`} footer={null} onCancel={() => setShowPayments(false)}>
+        <Table rowKey="id" dataSource={detail.payments ?? []} loading={loading} pagination={{ pageSize: 10 }} scroll={{ x: 620 }}
+          columns={[
+            { title: "Ngày thực trả", dataIndex: "paymentDate", render: (value: string, row) => <>
+              {dateLabel(value)}
+              {canWrite && <div><Button type="link" size="small" onClick={() => setEditingPaymentDate(row)}>Sửa ngày</Button></div>}
+            </> },
+            { title: "Phiếu nhập", render: (_, row) => row.allocations.map(allocation => (
+              <div key={allocation.documentId}>
+                <span style={{ whiteSpace: "nowrap" }}>{allocation.documentCode}</span>
+                {row.allocations.length > 1 && <div>{formatMoney(allocation.amount)}</div>}
+                {row.allocations.length > 1 && allocation.discountAmount > 0 && <div>Giảm {formatMoney(allocation.discountAmount)}</div>}
+              </div>
+            )) },
+            { title: "Phương thức", dataIndex: "paymentMethod", render: (value: string | undefined, row) => (
+              <>
+                {value ?? "—"}
+                {canWrite && row.id.startsWith("supplier-pay:") &&
+                  (!value?.includes(". Người trả: ") || !value.includes(". Người thu: ")) &&
+                  <div><Button type="link" onClick={() => setEditingParticipants(row.id.slice("supplier-pay:".length))}>
+                    Bổ sung người trả / thu
+                  </Button></div>}
+              </>
+            ) },
+            { title: "Số tiền", dataIndex: "amount", align: "right", render: (value: number, row) => <>
+              {formatMoney(value)}
+              {row.discountAmount > 0 && <div>Giảm {formatMoney(row.discountAmount)}</div>}
+            </> },
+          ]} />
+      </Modal>}
+      {editingPaymentDate && detail && shop === "DISTRIBUTION" && canWrite &&
+        <SupplierPaymentDateModal supplierId={detail.supplier.id} payment={editingPaymentDate}
+          latestPurchaseDate={purchases.find(purchase => editingPaymentDate.allocations.some(row => row.documentId === purchase.id))?.documentDate}
+          onClose={() => setEditingPaymentDate(undefined)}
+          onSaved={() => { setEditingPaymentDate(undefined); openPaymentHistory(); }} />}
+      {editingParticipants && detail && shop === "DISTRIBUTION" &&
+        <SupplierPaymentParticipantsModal supplier={detail.supplier} paymentId={editingParticipants}
+          onClose={() => setEditingParticipants(undefined)}
+          onSaved={() => { setEditingParticipants(undefined); openPaymentHistory(); }} />}
       {editing && detail && <SupplierForm supplier={detail.supplier} onCancel={() => setEditing(false)}
         onSaved={() => { setEditing(false); setVersion((current) => current + 1); }} />}
       {viewing != null && <StockDocumentDetailModal id={viewing} kind="PURCHASE" internalHistory={false}

@@ -77,3 +77,17 @@ test('factory shows an earlier internal receipt as before period without adding 
   assert.match(html, /NOI-BO-001 · 10\/0?2\/2025 · Nội bộ · Trước kỳ/);
   assert.ok(html.includes('Tổng nhôm nhập nội bộ trong kỳ: 0 kg'));
 });
+
+test('workshop prints customer-ledger receipts and credits without assigning them to invoices', () => {
+  const book = fixture('MANUFACTURING');
+  book.sales = book.sales.map(sale => ({ ...sale, paidAsOf: 0, paidNow: 0 }));
+  book.payments = [];
+  book.customers[0] = { ...book.customers[0], receipts: 1_500_000, receivedNow: 2_100_000,
+    closingDebt: 500_000, currentDebt: -100_000 };
+  book.customers[1] = { ...book.customers[1], receivedNow: 1_800_000, currentDebt: 200_000 };
+  const html = buildAnnualBookHtml([book]);
+  assert.match(html, /2\.100\.000 đ<\/td><td>Trả trước 100\.000 đ/);
+  assert.match(html, /Khách còn nợ đến lúc in <b>200\.000 đ/);
+  assert.match(html, /Nợ khách tại ngày chốt <b>1\.000\.000 đ/);
+  assert.doesNotMatch(html, /⚠ Chưa thanh toán/);
+});

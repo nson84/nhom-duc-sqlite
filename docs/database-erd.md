@@ -84,3 +84,5 @@ V64 bổ sung stock_document_items.line_note dạng TEXT nullable để lưu ghi
 V65 bổ sung customer_service_charges có khóa yêu cầu duy nhất và liên kết khách hàng.
 
 V66 bổ sung quan hệ từ dòng bán đến dòng nhập mua lại trên stock_document_items. View buyback_lots tính số còn từ các lần xuất đã xác nhận còn hiệu lực. Lô cũ lấy từ các phiếu bù trừ cần đối chiếu tồn trước khi dùng.
+
+V67 thêm `financial_transactions.supplier_discount_amount` cho khoản giảm nợ bên Phân phối. `amount` tiếp tục lưu tiền thực chi. Công nợ cộng cả hai giá trị khi tính số đã tất toán của phiếu nhập.

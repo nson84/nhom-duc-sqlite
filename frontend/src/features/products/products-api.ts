@@ -146,18 +146,3 @@ export async function savePurchasePrice(
 ): Promise<PurchasePrice[]> {
   return (await api.post<Envelope<PurchasePrice[]>>(`/api/v1/categories/${categoryId}/purchase-prices`, input)).data.data;
 }
-
-/** Kết quả đẩy danh mục (SP + loại) sang shop kia — không đụng tồn. */
-export type CatalogSyncResult = {
-  targetShopCode: string;
-  targetShopName: string;
-  categoriesCreated: number;
-  categoriesUpdated: number;
-  productsCreated: number;
-  productsUpdated: number;
-};
-
-/** Đồng bộ SP + loại nhôm từ shop hiện tại sang shop còn lại. */
-export async function syncCatalogToOtherShop(): Promise<CatalogSyncResult> {
-  return (await api.post<Envelope<CatalogSyncResult>>("/api/v1/catalog/sync-to-other-shop")).data.data;
-}

@@ -17,6 +17,7 @@ Thanh toán nợ cũ trên màn Công nợ có thể xác định kỳ từ ngà
 Khi mở tháng, tháng còn trạng thái mở thuộc kỳ năm đã chốt không chặn kỳ mới. Nếu một tháng của kỳ chưa chốt còn mở, thông báo ghi rõ tháng cần khóa.
 
 `DashboardService` tổng hợp doanh thu, tiền thu, chi phí, kho và biểu đồ; phân phối không tính tiền công. Xưởng sử dụng quyết toán năm cho lãi. `GET /api/v1/dashboard/distribution-year-report?year=...` tổng hợp báo cáo quyết toán cả năm cho Phân phối (doanh thu, thực thu, công nợ, tồn đầu/cuối, giá vốn & hao hụt, chi phí hoạt động và lãi cả năm) cả trước và sau khi bấm Chốt năm.
+API trả `shrinkageValue` là thay đổi giá trị tồn do kiểm kê, tính theo lớp nhập ở thời điểm từng điều chỉnh. Giá vốn hàng bán trên báo cáo lấy `materialCost` trừ giá trị hao hụt. Nếu thiếu lớp giá để tách thì giá trị hao hụt chưa xác định.
 
 `summary.purchaseKg` cộng kg từ phiếu nhập đã xác nhận trong đúng cửa hàng và khoảng ngày yêu cầu, gồm các phiếu nhập nội bộ.
 

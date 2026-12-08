@@ -136,6 +136,10 @@ Số liệu Phân phối theo tháng lấy giao của tháng và kỳ. Tồn ki�
 
 Danh mục nhà cung cấp dùng riêng cho từng cửa hàng. Công nợ tính theo từng phiếu nhập ngoài đã xác nhận, lấy tiền hàng trừ khoản trả đã ghi. Cước đã trả hiển thị riêng và không cộng vào công nợ.
 
+Bên Phân phối, một lần trả nợ có thể phân bổ vào nhiều phiếu còn nợ của cùng nhà cung cấp. Phân bổ ưu tiên phiếu cũ trong danh sách đã chọn, kiểm tra lại dư nợ trước khi ghi và hiện một lần trả trong lịch sử nhà cung cấp.
+
+Sửa ngày thực trả trong lịch sử nhà cung cấp bên Phân phối áp dụng cho toàn bộ lần trả. Sổ thu chi dùng ngày đã sửa, số tiền và phân bổ giữ nguyên. Chỉ sửa nếu cả ngày cũ và ngày mới thuộc tháng đã mở và chưa có bản chốt sổ tháng hoặc chốt kỳ.
+
 Sổ công nợ khách hỗ trợ chọn khoảng ngày giao qua nhiều tháng và đối chiếu các phiếu bán ngoài còn nợ. Các khoản đã trả của phiếu được chọn hiển thị theo ngày thực nhận.
 
 Nhập cả tháng trên phiếu bán cho ghi ngày giao và giá theo kg riêng từng dòng. Sổ khách tính các phiếu từ ngày giao thực tế.

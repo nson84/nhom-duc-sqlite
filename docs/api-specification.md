@@ -65,7 +65,6 @@ Giá nhập tham khảo được quản lý theo loại nhôm (`category_purchas
 | POST / PUT | `/categories` / `/categories/{id}` | Tạo/sửa loại kèm giá. Khi sửa, bỏ `referencePurchasePrice` để giữ lịch sử giá nhập hiện có. |
 | GET/POST | `/categories/{id}/purchase-prices` | Lịch sử giá nhập loại (`pricePerBase` = đ/kg). Dòng lưu từ form loại nhôm có thêm `sellingPriceKg`, `sellingPriceTa`, `sellingPriceTon`. Mốc ID mới nhất áp dụng nếu trùng ngày. |
 | POST | `/categories/{id}/purchase-prices/{priceId}/apply` | Áp dụng lại một bộ giá đủ dữ liệu của chính loại nhôm đó kể từ hôm nay. Trả lịch sử cập nhật. |
-| POST | `/catalog/sync-to-other-shop` | Phân phối đẩy tên/ảnh SP và loại/giá nhập tham khảo sang Xưởng; giữ giá bán, mô tả, trạng thái SP/loại đã có và không đụng tồn |
 | GET/POST | `/customers` | Sổ khách theo shop; Admin `?scope=all` xem gộp |
 | GET/PUT | `/customers/{id}` | Chi tiết / sửa khách; GET trả `totalSales`, `receivedAmount`, `outstandingDebt`, `deliveredKg` |
 | GET | `/customers/{id}/documents` | Hóa đơn bán của khách (`paymentStatus`, `OPEN` = còn nợ) |
@@ -202,11 +201,23 @@ Giao dịch Thu chi nhận và trả paperSource để phân biệt theo ngày t
 
 **POST /api/v1/stock-documents/monthly-sales** nhận `{ documents: DocumentRequest[] }` (1–500 dòng). Tất cả là phiếu bán ngoài cùng khách hàng và tháng giao. Trả về danh sách phiếu đã lưu trong một giao dịch.
 
-**POST /api/v1/stock-documents/monthly-purchases** nhận `{ documents: DocumentRequest[] }` (1–500 phiếu nhập cùng tháng và cùng chế độ nội bộ). Phiếu nhập ngoài lưu nháp, dùng ngày, các dòng khối lượng và cước riêng. Đợt nhập nội bộ chỉ dành cho Xưởng và xác nhận cả các phiếu xuất đối ứng. API lưu cả đợt trong một giao dịch.
+**POST /api/v1/stock-documents/monthly-purchases** nhận `{ documents: DocumentRequest[] }` (1–500 phiếu nhập cùng tháng). Phiếu nhập lưu nháp, dùng ngày, các dòng khối lượng và cước riêng. API lưu cả đợt trong một giao dịch.
 
 Kiểm kê Xưởng theo kỳ và chốt sổ tháng hỗ trợ trường đơn giá nhập tay `unitPricePerKg` trên dòng kiểm kê.
 
 Xác nhận nhiều phiếu bán nháp qua `POST /api/v1/stock-documents/sales/confirm-batch`, gửi `{ids: number[]}` tối đa 500 mã và nhận số phiếu được xác nhận.
+
+Phân phối xác nhận nhiều phiếu nhập nháp qua `POST /api/v1/stock-documents/purchases/confirm-batch` với cùng cấu trúc. Cả đợt được xác nhận trong một giao dịch và từng phiếu phải thuộc tháng làm việc đang mở.
+
+`POST /api/v1/suppliers/{id}/payments` dành cho Phân phối. Nhận `paymentId` (UUID), `paymentDate` (ngày thực trả), `amount`, `paymentMethod`, `paidBy`, `receivedBy`, `note` tùy chọn và `targets` gồm tối đa 500 cặp `documentId` với `debt` đã xem trước. Trả số tiền đã ghi cùng chi tiết phân bổ; trả lại kết quả trước nếu gửi lại cùng mã. Dư nợ thay đổi hoặc vượt tổng nợ sẽ chặn cả lần trả. `GET /api/v1/suppliers/{id}` trả thêm `payments` với lịch sử đã gom theo lần trả.
+
+`PUT /api/v1/suppliers/{id}/payments/{paymentId}/participants` nhận `paidBy` và `receivedBy` để bổ sung tên cho lần trả chung còn thiếu. Chỉ cập nhật diễn giải, giữ nguyên ngày, số tiền, phương thức và các phiếu được phân bổ.
+
+Khi ghi trả nợ Phân phối, `amount` là tiền thực trả và `discountAmount` là tiền nhà cung cấp giảm tùy chọn, tính bằng đồng. Tổng hai khoản không vượt dư nợ các phiếu đã chọn. Lịch sử trả về `discountAmount` cho lần trả và từng phân bổ.
+
+`PUT /api/v1/suppliers/{id}/payments/{paymentId}/date` dùng `paymentId` từ lịch sử trả nợ Phân phối, nhận `previousDate` và `date` dạng `YYYY-MM-DD`. Cập nhật ngày của mọi dòng chi thuộc lần trả trong cùng giao dịch, giữ nguyên số tiền và phân bổ. Trả lỗi nếu ngày đã được sửa sang ngày khác kể từ khi mở form, chưa mở tháng, đã chốt sổ tháng hoặc đã chốt kỳ. Ngày mới từ ngày nhập muộn nhất đến hôm nay.
+
+`GET /api/v1/stock-documents` nhận `completeRange=true` để trả đủ phiếu bán bên Phân phối trong `workingYear` và phạm vi `from` đến `to` nếu được truyền. Bộ lọc thùng rác và các danh sách mặc định vẫn giới hạn 500 kết quả.
 
 Danh sách chứng từ kho trả thêm `quantityKg` cho tổng khối lượng thực của mỗi phiếu.
 
@@ -219,3 +230,7 @@ GET và POST /api/v1/customers/{id}/service-charges xem và ghi phí dịch vụ
 Xưởng dùng GET /api/v1/stock-balances/buyback để đọc lô và POST /api/v1/stock-balances/buyback/{id}/opening với {kg} để ghi số thực còn một lần cho lô lịch sử. Dòng nhập có buyback. Dòng bán có buybackLotId, buybackKg và materialKg tùy chọn.
 
 GET /api/v1/stock-documents với type=PURCHASE hỗ trợ purchaseSource=customer hoặc purchaseSource=standard. Kết quả danh sách có cờ buyback. Chi tiết có offsetAmount là số tiền bù trừ còn hiệu lực.
+
+GET /api/v1/customers/{id}/debt-statement nhận from và to. API chỉ đọc phiếu xác nhận của khách Xưởng, trả số dư, chi tiết sản phẩm và các khoản điều chỉnh cho bản in trong cùng giao dịch đọc.
+
+Khách Xưởng trong GET /api/v1/reports/annual-book có receivedNow và currentDebt lấy từ sổ khách, cùng receipts và closingDebt tại ngày chốt kỳ.

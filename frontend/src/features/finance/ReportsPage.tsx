@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { getDocument, listDocuments } from "../stock/stock-api";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
-import { costPerKgToTon, kgToTon } from "../products/product-stock-unit";
+import { kgToTon } from "../products/product-stock-unit";
 import { useSession } from "../auth/auth-store";
 import { getYearReport, type YearReport } from "../factory/factory-api";
 import { getDistributionYearReport, getYearPeriod, type DistributionYearReport, type YearPeriod } from "../dashboard/dashboard-api";
@@ -22,7 +22,7 @@ import {
   getMonthlyMargins,
   type MonthlyMargin,
   getPayrollReport,
-  getPriceVarianceReport,
+
   getProfitReport,
   getSalesByProductReport,
   type DailyRevenueRow,
@@ -31,7 +31,7 @@ import {
   type PayrollReportRow,
   type ProductSalesRow,
   type ProfitReport,
-  type PurchasePriceVarianceRow,
+
 } from "./finance-api";
 
 const qtyFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
@@ -55,7 +55,9 @@ function DistributionProfitSummary({ year, reportTo }: { year: number; reportTo:
     ["Còn phải thu từ phiếu bán trong kỳ", money(report.customerDebt)],
     ["Tiền hàng đã nhập trong kỳ", money(report.purchaseValue)],
     [report.endingKg != null ? `Giá trị tồn cuối kỳ (${qtyFormat.format(Number(report.endingKg))} kg)` : "Giá trị tồn kho cuối kỳ (sau kiểm kê)", money(report.endingValue)],
-    ["Giá vốn hàng bán & hao hụt", money(report.materialCost)],
+    ["Giá vốn hàng bán", money(report.materialCost == null || report.shrinkageValue == null
+      ? null : report.materialCost - report.shrinkageValue)],
+    ["Hao hụt (giá trị)", money(report.shrinkageValue)],
     [atSeparateCutoff ? "Chi phí hoạt động đến mốc quyết toán" : "Chi phí hoạt động (cả kỳ)", money(report.operatingExpenses)],
     [report.status === "CLOSED" ? "Lãi kỳ đã chốt" : atSeparateCutoff ? "Lãi đến mốc quyết toán" : "Lãi cả kỳ (sau kiểm kê)", money(report.profit)],
   ] : [];
@@ -74,7 +76,7 @@ function DistributionProfitSummary({ year, reportTo }: { year: number; reportTo:
         message={`Còn ${report.uncountedItems} dòng sản phẩm/loại nhôm chưa kiểm kê hoặc có biến động sau kiểm kê`}
         description="Số lãi bên dưới đang tạm tính theo tồn sổ hiện tại. Vào Tồn kho → Kiểm kê / Hao hụt để cân đủ thực tế, hoặc vào Chốt năm để chốt kỳ." />
     )}
-    <div className="report-stat-grid">
+    <div className="report-stat-grid distribution-profit-grid">
       {metrics.map(([label, value]) => (
         <Card key={label} size="small"><Statistic title={label} value={value} /></Card>
       ))}
@@ -142,9 +144,8 @@ export function ReportsPage() {
   const asTon = shop === "DISTRIBUTION" && book === "shop";
   const unitLabel = asTon ? "tấn" : "kg";
   const showQty = (kg: number) => qtyFormat.format(asTon ? kgToTon(kg) : kg);
-  const showCost = (perKg: number) => formatMoney(asTon ? costPerKgToTon(perKg) : perKg);
   const scope = book === "all" ? "all" as const : undefined;
-  const [activeTab, setActiveTab] = useState<"profit" | "invoice-margins" | "price-variance" | "sales-by-product" | "inventory" | "shrinkage" | "payroll" | "carryover-debt">(
+  const [activeTab, setActiveTab] = useState<"profit" | "invoice-margins" | "sales-by-product" | "inventory" | "shrinkage" | "payroll" | "carryover-debt">(
     "profit",
   );
   const [categoryId, setCategoryId] = useState<number | undefined>();
@@ -179,7 +180,7 @@ export function ReportsPage() {
   const [productSales, setProductSales] = useState<ProductSalesRow[]>([]);
   const [inventoryRows, setInventoryRows] = useState<InventoryReportRow[]>([]);
   const [payrollRows, setPayrollRows] = useState<PayrollReportRow[]>([]);
-  const [varianceRows, setVarianceRows] = useState<PurchasePriceVarianceRow[]>([]);
+
   const [loading, setLoading] = useState(false);
   const [shrinkageRows, setShrinkageRows] = useState<{ key: string; date: string; code: string; product: string; category: string; shortageKg: number; surplusKg: number }[]>([]);
 
@@ -240,7 +241,7 @@ export function ReportsPage() {
       setMonthlyMargins([]);
       setProductSales([]);
       setInventoryRows([]);
-      setVarianceRows([]);
+
       setPayrollRows([]);
       setShrinkageRows([]);
       return;
@@ -251,11 +252,11 @@ export function ReportsPage() {
       try {
         const from = range[0].format("YYYY-MM-DD");
         const to = range[1].format("YYYY-MM-DD");
-        const [pr, sp, inv, pv, pay, invoices, months] = await Promise.all([
+        const [pr, sp, inv, pay, invoices, months] = await Promise.all([
           getProfitReport(from, to, scope),
           getSalesByProductReport({ from, to, productId, categoryId, scope }),
           getInventoryReport({ from, to, categoryId, scope }),
-          getPriceVarianceReport({ from, to, categoryId, scope }),
+
           canViewPayroll ? getPayrollReport(year, scope, from, to) : Promise.resolve([] as PayrollReportRow[]),
           book === "shop" ? getInvoiceMargins(from, to) : Promise.resolve([] as InvoiceGrossMargin[]),
           book === "shop" ? getMonthlyMargins(from, to) : Promise.resolve([]),
@@ -266,7 +267,7 @@ export function ReportsPage() {
         setMonthlyMargins(months);
         setProductSales(sp);
         setInventoryRows(inv);
-        setVarianceRows(pv);
+
         setPayrollRows(pay);
       } catch (error) {
         if (active) message.error(toApiError(error).message);
@@ -370,7 +371,7 @@ export function ReportsPage() {
                 message="Lãi hóa đơn và lãi tháng là số tạm tính"
                 description="Giá vốn dùng giá đã nhập trên dòng hàng hoặc giá nhập tham chiếu nếu để trống. Lãi tháng sau chi phí trừ các khoản đã ghi nhận. Phiếu nội bộ không cộng vào doanh thu/lãi tháng. Lãi quyết toán còn phụ thuộc kiểm kê cuối kỳ."
               />
-              <h3>Lãi gộp trước chi phí hoạt động và tiền công</h3>
+              <h3>{canViewPayroll ? "Lãi gộp trước chi phí hoạt động và tiền công" : "Lãi gộp trước chi phí hoạt động"}</h3>
               <Segmented aria-label="Nhóm lãi gộp hóa đơn" value={invoiceGrouping} onChange={setInvoiceGrouping}
                 options={[{ label: "Theo tháng", value: "month" }, { label: "Theo ngày", value: "day" }]} />
               <PagedTable rowKey="date" size="small" loading={loading} dataSource={invoiceGroups} columns={[
@@ -386,7 +387,7 @@ export function ReportsPage() {
                 { title: "Tháng", dataIndex: "month" },
                 { title: "Lãi gộp", dataIndex: "grossProfit", render: (v: number | null) => v == null ? "Thiếu giá vốn" : formatMoney(v) },
                 { title: "Chi hoạt động", dataIndex: "operatingCost", render: (v: number) => formatMoney(v) },
-                { title: "Chi phí công thợ", dataIndex: "payrollCost", render: (v: number) => formatMoney(v) },
+                { title: "Chi phí công thợ", dataIndex: "payrollCost", hidden: !canViewPayroll, render: (v: number) => formatMoney(v) },
                 { title: "Lãi sau chi phí", dataIndex: "profitAfterExpenses", render: (v: number | null) => v == null ? "Chưa đủ dữ liệu" : formatMoney(v) },
               ]} />
               <h3 style={{ marginTop: 20 }}>Chi tiết từng hóa đơn</h3>
@@ -425,8 +426,7 @@ export function ReportsPage() {
                   </> : <FactoryProfitSummary year={year} />
                 ) : (
                 <>
-                {!monthView && <DistributionProfitSummary year={year} reportTo={toStr} />}
-                <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+                {monthView ? <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
                   <Col xs={24} md={8}>
                     <Card size="small">
                       <Statistic title="Doanh thu bán hàng" value={formatMoney(profit?.revenue ?? 0)} />
@@ -460,7 +460,7 @@ export function ReportsPage() {
                   </Col>
 
 
-                </Row>
+                </Row> : <DistributionProfitSummary year={year} reportTo={toStr} />}
 
                 <Alert type="info" showIcon style={{ marginBottom: 12 }}
                   message="Số phiếu bán gồm cả phiếu chuyển nội bộ sang Xưởng. Doanh thu và đã thu chỉ tính phiếu bán cho khách; cột đã thu cộng cả lần khách trả sau ngày bán." />
@@ -484,95 +484,6 @@ export function ReportsPage() {
                 />
                 </>
                 )}
-              </>
-            ),
-          },
-          {
-            key: "price-variance",
-            label: "Chênh lệch giá nhập",
-            children: (
-              <>
-                <Alert type="info" showIcon style={{ marginBottom: 16 }} message="So sánh giá mua trên phiếu với giá nhập chuẩn tại thời điểm nhập. Chênh lệch dương nghĩa là mua cao hơn giá chuẩn." />
-                <Alert
-                  type="info"
-                  showIcon
-                  style={{ marginBottom: 16 }}
-                  message="So sánh giá nhập thực tế với giá nhập chuẩn đã đặt cho từng ngày"
-                  description="Mỗi dòng là một mốc giá chuẩn có phát sinh nhập hàng trong kỳ. Chênh lệch dương nghĩa là nhập đắt hơn giá chuẩn, lãi thực thấp hơn lãi chuẩn."
-                />
-                <Space style={{ marginBottom: 16 }} wrap>
-                  <Select
-                    allowClear
-                    placeholder="Lọc loại nhôm"
-                    style={{ width: 200 }}
-                    value={categoryId}
-                    onChange={setCategoryId}
-                    options={categories.map((c) => ({ value: c.id, label: c.name }))}
-                  />
-                  <span>
-                    Tổng chênh lệch:{" "}
-                    <b style={{ color: varianceRows.reduce((s, r) => s + r.varianceValue, 0) > 0 ? "var(--color-danger)" : "var(--color-success)" }}>
-                      {formatMoney(varianceRows.reduce((s, r) => s + r.varianceValue, 0))}
-                    </b>
-                  </span>
-                </Space>
-                <PagedTable<PurchasePriceVarianceRow>
-                  rowKey={(r) => `${r.productId}-${r.effectiveFrom}-${r.standardPricePerBase}`}
-                  loading={loading}
-                  dataSource={varianceRows}
-                  columns={[
-                    { title: "Mã sản phẩm", dataIndex: "productCode", align: "center" },
-                    { title: "Tên sản phẩm", dataIndex: "productName", align: "center" },
-                    { title: "Loại nhôm", dataIndex: "categoryName", align: "center" },
-                    {
-                      title: "Giá chuẩn từ ngày",
-                      dataIndex: "effectiveFrom",
-                      align: "center",
-                      render: (v: string | null) => (v ? dayjs(v).format("DD/MM/YYYY") : "—"),
-                    },
-                    {
-                      title: `Giá nhập chuẩn / ${unitLabel}`,
-                      dataIndex: "standardPricePerBase",
-                      align: "center",
-                      render: (v: number) => showCost(v),
-                    },
-                    {
-                      title: `Giá nhập thực tế BQ / ${unitLabel}`,
-                      dataIndex: "actualAverageCostPerBase",
-                      align: "center",
-                      render: (v: number) => showCost(v),
-                    },
-                    {
-                      title: `SL nhập (${unitLabel})`,
-                      dataIndex: "actualQuantityBase",
-                      align: "center",
-                      render: (v: number) => showQty(v),
-                    },
-                    {
-                      title: "Giá trị nhập thực tế",
-                      dataIndex: "actualPurchaseValue",
-                      align: "center",
-                      render: (v: number) => formatMoney(v),
-                    },
-                    {
-                      title: "Chênh lệch",
-                      dataIndex: "varianceValue",
-                      align: "center",
-                      render: (v: number) => (
-                        <b style={{ color: v > 0 ? "var(--color-danger)" : v < 0 ? "var(--color-success)" : undefined }}>
-                          {v > 0 ? "+" : ""}
-                          {formatMoney(v)}
-                        </b>
-                      ),
-                    },
-                    {
-                      title: "Chênh lệch %",
-                      dataIndex: "variancePercent",
-                      align: "center",
-                      render: (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`),
-                    },
-                  ]}
-                />
               </>
             ),
           },

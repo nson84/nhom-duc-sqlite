@@ -47,6 +47,7 @@ import { bankName } from "../../utils/vietqr";
 import { buildDebtListHtml, hasBankAccount, openDebtDocuments } from "./debt-print";
 import { printPage, printDate, printEscape, printMoney, PrintDocument } from "../../components/print-document";
 import { buildCustomerHistoryHtml } from "./customer-history-print";
+import { CustomerDebtStatementModal } from "./CustomerDebtStatementModal";
 import { buildCollectionReceipt, receivingAccountQr } from "./collection-receipt";
 import { CustomerFormModal } from "./CustomersPage";
 import { CustomerDebtRangeModal } from "./CustomerDebtRangeModal";
@@ -129,6 +130,7 @@ export function CustomerDetailPage() {
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [addingReminder, setAddingReminder] = useState(false);
   const [printingDebt, setPrintingDebt] = useState(false);
+  const [debtStatementOpen, setDebtStatementOpen] = useState(false);
   const [historyHtml, setHistoryHtml] = useState<string | null>(null);
   const [printingHistory, setPrintingHistory] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -283,6 +285,8 @@ export function CustomerDetailPage() {
           {canWrite && <AppActionButton tone="edit" icon={<EditOutlined />} onClick={() => setEditingCustomer(true)}>
             Sửa thông tin
           </AppActionButton>}
+          {workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} disabled={loading || !selectedRange}
+            onClick={() => setDebtStatementOpen(true)}>In bảng kê nợ</AppActionButton>}
           {!workshop && <><AppActionButton tone="secondary" icon={<DollarOutlined />} onClick={() => setDebtRangeOpen(true)}>Chốt công nợ theo khoảng ngày</AppActionButton>
           <AppActionButton tone="print" icon={<PrinterOutlined />} onClick={() => setPrintingDebt(true)}>
             In danh sách nợ
@@ -732,6 +736,8 @@ export function CustomerDetailPage() {
         />
       ) : null}
 
+      {debtStatementOpen && workshop && selectedRange && <CustomerDebtStatementModal customer={summary} scope={scope}
+        from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} onClose={() => setDebtStatementOpen(false)} />}
       {printingDebt ? (
         <DebtPrintModal customer={summary} scope={scope} onClose={() => setPrintingDebt(false)} />
       ) : null}

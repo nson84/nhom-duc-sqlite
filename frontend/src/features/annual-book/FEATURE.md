@@ -12,7 +12,7 @@ Bản in lấy toàn bộ kỳ làm việc, kể cả khi Tổng quan đang ch�
 Mỗi sổ có trang bìa, tổng hợp khách, một mục bắt đầu trang mới cho từng khách với đầy đủ phiếu bán, dòng hàng, kg, các lần thanh toán và tổng kg/tiền/đã trả/còn nợ. Trang bìa không in danh sách khách dạng dòng. Sổ thu, sổ chi theo nhóm, phiếu nhập và nợ nhà cung cấp, công thợ Xưởng và tồn kho cuối năm in sau đó. Giao dịch thu/chi lấy theo ngày giao dịch trong năm. Nợ tại ngày chốt giữ nguyên mốc chốt; tình trạng đã trả/còn nợ trên từng phiếu và danh sách nợ hiện tại tính cả lần trả sau kỳ, có ghi chú khi hai mốc khác nhau. Phiếu cũ có thu/trả trong năm cũng được in. Phiếu chưa gắn khách hiện riêng.
 
 Khách được tạo hồ sơ sau kỳ nhưng có phiếu bán được nhập lùi ngày vào kỳ vẫn hiện trong bảng khách và mục chi tiết hóa đơn của kỳ đó.
-Chi tiết từng hóa đơn bán in bảng năm cột hàng hóa. Bên dưới là tổng đã trả, danh sách các lần trả theo ngày với nhãn hình thức, rồi số còn nợ. Nếu số tại mốc chốt khác hiện tại thì ghi chú riêng.
+Chi tiết từng hóa đơn bán của Xưởng in sản phẩm, số lượng, đơn giá và thành tiền. Bản in Phân phối có thêm cột Loại nhôm. Bên dưới là tổng đã trả, danh sách các lần trả theo ngày với nhãn hình thức, rồi số còn nợ. Nếu số tại mốc chốt khác hiện tại thì ghi chú riêng.
 Tổng kết từng khách in tổng khối lượng và khối lượng từng loại nhôm theo tấn, tổng tiền các phiếu, tổng đã trả và tổng còn nợ đến lúc in.
 
 Sổ chi nhóm riêng năm lựa chọn khoản chi mới của phiếu thủ công theo tên lưu trong nội dung; phiếu cũ vẫn theo nhóm kế toán hiện có. Bảng thu/chi không in cột Đối tác và Chứng từ.
@@ -38,3 +38,7 @@ Phiếu bán trong mục chi tiết từng khách có bảng hàng, bảng tiề
 Bản in Thu chi trình bày khoản tổng hợp từ sổ giấy theo tháng/năm. Ngày giao dịch có ngày thực tế hiển thị ngày/tháng/năm.
 
 Bản in Thu chi định dạng số khối lượng và tiền hàng trong ghi chú cước vận chuyển bằng dấu phẩy phân cách hàng nghìn.
+
+Sổ Xưởng lấy tiền đã thu và số dư theo sổ từng khách ở trang tổng hợp, chi tiết khách và danh sách còn nợ. Tiền thu đến lúc in tính từ đầu kỳ. Số dư hiện tại tính cả phát sinh sau kỳ. Phiếu đã gắn khách không gắn nhãn thanh toán theo từng phiếu.
+
+Bảng Tổng hợp khách mua trong sổ in ẩn cột Điện thoại.

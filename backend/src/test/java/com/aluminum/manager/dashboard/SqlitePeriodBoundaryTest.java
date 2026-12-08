@@ -102,7 +102,7 @@ class SqlitePeriodBoundaryTest {
         var dashboard = new DashboardService(jdbc, Clock.systemUTC(), shops, periods);
         assertEquals(new BigDecimal("100.0000"), dashboard.summary(month.atDay(1), cut).revenue());
         assertEquals(new BigDecimal("200.0000"), dashboard.summary(next, month.atEndOfMonth()).revenue());
-        var debts = new AnnualBookService(jdbc, shops, periods).carryover(2025).invoices();
+        var debts = new AnnualBookService(jdbc, shops, periods, null).carryover(2025).invoices();
         assertEquals(1, debts.size());
         assertEquals(91L, debts.get(0).id());
         assertEquals(0, new BigDecimal("90").compareTo(debts.get(0).openingDebt()));

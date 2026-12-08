@@ -1870,6 +1870,12 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
   height: 100%;
 }
 
+@media (min-width: 1200px) {
+  .distribution-profit-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1199px) {
   .report-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1909,36 +1915,108 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
   inset-inline-end: 8px;
 }
 
-.distribution-monthly-blocks {
+.distribution-purchase-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 108px), 1fr));
-  align-items: start;
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.18fr) repeat(3, minmax(0, 1fr));
+  column-gap: 12px;
 }
 
-.distribution-monthly-block {
+.ant-modal .document-editor-form .distribution-purchase-fields > .ant-form-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
-  align-items: start;
-  column-gap: 6px;
-}
-
-.distribution-monthly-block > button {
-  margin-top: 33px;
-}
-
-.ant-modal .document-editor-form .distribution-monthly-blocks .ant-form-item {
+  grid-row: span 2;
+  grid-template-rows: subgrid;
   min-width: 0;
   margin-bottom: 0;
 }
 
-.distribution-monthly-block-actions {
-  grid-column: 1 / -1;
+.distribution-purchase-fields > .ant-form-item > .ant-form-item-row {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  align-items: start;
 }
 
-.ant-modal .document-editor-form .distribution-monthly-block-price {
-  width: min(100%, 240px);
-  margin: 12px 0;
+.distribution-purchase-fields .ant-form-item-label > label {
+  vertical-align: top;
+}
+
+.distribution-purchase-fields :is(.ant-picker, .ant-input-number, .ant-select) {
+  width: 100%;
+}
+
+.distribution-purchase-total :is(.ant-input-number-input, .ant-input-number-suffix) {
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.distribution-purchase-price:has(.distribution-purchase-approx):not(:focus-within) .ant-input-number-input {
+  color: transparent;
+}
+
+.distribution-purchase-price:has(.distribution-purchase-approx):not(:focus-within) .ant-input-number-suffix {
+  display: none;
+}
+
+.distribution-purchase-price:focus-within .ant-input-number-prefix:has(.distribution-purchase-approx) {
+  display: none;
+}
+
+.distribution-purchase-approx {
+  white-space: nowrap;
+  cursor: text;
+}
+
+.supplier-payment-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px;
+}
+
+.supplier-payment-footer {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.supplier-payment-total {
+  grid-column: 2;
+  text-align: center;
+}
+
+.supplier-payment-total strong {
+  color: var(--color-success);
+}
+
+.supplier-payment-actions {
+  display: flex;
+  gap: 8px;
+  justify-self: end;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .supplier-payment-footer {
+    grid-template-columns: 1fr;
+  }
+
+  .supplier-payment-total {
+    grid-column: 1;
+  }
+}
+
+.distribution-purchase-card > details {
+  margin-top: 8px;
+}
+
+@media (max-width: 1000px) {
+  .distribution-purchase-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  }
+
+  .distribution-purchase-fields .ant-form-item-control {
+    padding-bottom: 10px;
+  }
 }
 
 .ant-modal .document-editor-form .doc-form-meta-row:has(+ .workshop-purchase-source) {

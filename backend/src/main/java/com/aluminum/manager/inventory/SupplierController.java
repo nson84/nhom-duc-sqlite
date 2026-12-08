@@ -12,10 +12,12 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -28,7 +30,7 @@ public class SupplierController {
                    COALESCE((SELECT decimal_sum(item.quantity_base) FROM stock_document_items item
                      WHERE item.document_id = d.id), '0') AS quantity_kg,
                    COALESCE((SELECT decimal_sum(amount) FROM (
-                     SELECT f.amount FROM financial_transactions f
+                     SELECT decimal_add(f.amount, f.supplier_discount_amount) AS amount FROM financial_transactions f
                      WHERE f.shop_id=d.shop_id AND f.reference_type='STOCK_DOCUMENT'
                        AND f.reference_id=d.id AND f.category='PURCHASE_PAYMENT' AND f.status='CONFIRMED'
                      UNION ALL
@@ -42,18 +44,44 @@ public class SupplierController {
     private final JdbcTemplate jdbc;
     private final ShopAccess shops;
     private final AuditService audit;
+    private final StockDocumentService stock;
 
-    public SupplierController(JdbcTemplate jdbc, ShopAccess shops, AuditService audit) {
+    public SupplierController(JdbcTemplate jdbc, ShopAccess shops, AuditService audit, StockDocumentService stock) {
         this.jdbc = jdbc;
         this.shops = shops;
         this.audit = audit;
+        this.stock = stock;
     }
 
     public record Supplier(long id, String name, String phone, String note) {}
     public record Summary(long id, String name, String phone, BigDecimal total, BigDecimal paid, BigDecimal debt) {}
     public record Purchase(long id, String documentCode, LocalDateTime documentDate, String supplierOnDocument,
                            BigDecimal total, BigDecimal paid, BigDecimal debt, BigDecimal freight, BigDecimal quantityKg) {}
-    public record Detail(Supplier supplier, List<Purchase> purchases) {}
+    public record Detail(Supplier supplier, List<Purchase> purchases, List<StockDocumentService.SupplierPayment> payments) {}
+    public record PaymentTarget(@jakarta.validation.constraints.Positive long documentId,
+                                @jakarta.validation.constraints.Positive @jakarta.validation.constraints.NotNull BigDecimal debt) {}
+    public record SupplierPaymentRequest(
+            @jakarta.validation.constraints.NotNull UUID paymentId,
+            @jakarta.validation.constraints.NotNull LocalDate paymentDate,
+            @jakarta.validation.constraints.Positive @jakarta.validation.constraints.NotNull
+            @jakarta.validation.constraints.Digits(integer = 15, fraction = 4) BigDecimal amount,
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "TRANSFER|CASH") String paymentMethod,
+            @NotBlank @Size(max = 80) String paidBy,
+            @NotBlank @Size(max = 200) String receivedBy,
+            @Size(max = 500) String note,
+            @jakarta.validation.constraints.NotEmpty @Size(max = 500)
+            List<@Valid @jakarta.validation.constraints.NotNull PaymentTarget> targets,
+            @jakarta.validation.constraints.PositiveOrZero @jakarta.validation.constraints.Digits(integer = 15, fraction = 0)
+            BigDecimal discountAmount) {
+        public SupplierPaymentRequest(UUID paymentId, LocalDate paymentDate, BigDecimal amount, String paymentMethod,
+                                      String paidBy, String receivedBy, String note, List<PaymentTarget> targets) {
+            this(paymentId, paymentDate, amount, paymentMethod, paidBy, receivedBy, note, targets, null);
+        }
+    }
+    public record PaymentParticipants(@NotBlank @Size(max = 80) String paidBy,
+                                      @NotBlank @Size(max = 200) String receivedBy) {}
+    public record SupplierPaymentDate(@jakarta.validation.constraints.NotNull LocalDate previousDate,
+                                      @jakarta.validation.constraints.NotNull LocalDate date) {}
     public record SaveRequest(@NotBlank @Size(max = 200) String name, @Size(max = 40) String phone,
                               @Size(max = 400) String note, Long documentId) {}
     public record UpdateRequest(@NotBlank @Size(max = 200) String name, @Size(max = 40) String phone,
@@ -81,7 +109,27 @@ public class SupplierController {
     @GetMapping("/{id}")
     @Transactional(readOnly = true)
     public ApiResponse<Detail> detail(@PathVariable long id) {
-        return ApiResponse.ok(new Detail(requireSupplier(id), purchases(" AND d.supplier_id = ?", shops.currentId(), id)), null);
+        return ApiResponse.ok(new Detail(requireSupplier(id), purchases(" AND d.supplier_id = ?", shops.currentId(), id),
+                shops.isDistribution() ? stock.supplierPayments(id) : List.of()), null);
+    }
+
+    @PostMapping("/{id}/payments")
+    public ApiResponse<StockDocumentService.SupplierPayment> pay(@PathVariable long id,
+            @Valid @RequestBody SupplierPaymentRequest request) {
+        return ApiResponse.ok(stock.paySupplier(id, request), "Đã ghi trả nợ nhà cung cấp");
+    }
+
+    @PutMapping("/{id}/payments/{paymentId}/participants")
+    public ApiResponse<StockDocumentService.SupplierPayment> updatePaymentParticipants(@PathVariable long id,
+            @PathVariable UUID paymentId, @Valid @RequestBody PaymentParticipants request) {
+        return ApiResponse.ok(stock.updateSupplierPaymentParticipants(id, paymentId, request), "Đã cập nhật người trả và người thu");
+    }
+
+    @PutMapping("/{id}/payments/{paymentId}/date")
+    public ApiResponse<Void> updatePaymentDate(@PathVariable long id, @PathVariable String paymentId,
+            @Valid @RequestBody SupplierPaymentDate request) {
+        stock.editSupplierPaymentDate(id, paymentId, request);
+        return ApiResponse.ok(null, "Đã sửa ngày thực trả");
     }
 
     @GetMapping("/unlinked")

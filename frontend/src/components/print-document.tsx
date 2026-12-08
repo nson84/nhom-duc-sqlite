@@ -1,6 +1,6 @@
 import { PrinterOutlined } from "@ant-design/icons";
 import { Button, Modal, Space } from "antd";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 export const printEscape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -25,13 +25,33 @@ export function printPage(title: string, body: string, landscape = false) {
     .payment-method-transfer{color:#1e40af;background:#dbeafe;border-color:#91b9ed}
     .payment-method-other{color:#475569;background:#f1f5f9}
     .total{font-weight:bold;background:#e8eef5}.muted{color:#52657d}.warn{color:#9b1c1c;font-weight:bold}
+    @media print{.screen-only{display:none!important}}
     @media screen{body{max-width:${landscape ? "297mm" : "210mm"};margin:auto;padding:15mm;background:white}}
   </style></head><body>${body}</body></html>`;
 }
 
-export function PrintDocument({ title, html, onClose }: { title: string; html: string; onClose: () => void }) {
+export function PrintDocument({
+  title, html, onClose, printLabel = "In / Lưu PDF", additionalPrint,
+}: {
+  title: string;
+  html: string;
+  onClose: () => void;
+  printLabel?: string;
+  additionalPrint?: { label: string; html?: string };
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
-  return <Modal open width={980} title={title} onCancel={onClose} footer={<Space><Button onClick={onClose}>Đóng</Button><Button type="primary" icon={<PrinterOutlined />} onClick={() => frame.current?.contentWindow?.print()}>In / Lưu PDF</Button></Space>}>
+  const additionalFrame = useRef<HTMLIFrameElement>(null);
+  const [loadedAdditionalHtml, setLoadedAdditionalHtml] = useState<string>();
+  const additionalHtml = additionalPrint?.html;
+  return <Modal open width={980} title={title} onCancel={onClose} footer={<Space wrap>
+    <Button onClick={onClose}>Đóng</Button>
+    {additionalPrint && <Button icon={<PrinterOutlined />} disabled={!additionalHtml || loadedAdditionalHtml !== additionalHtml}
+      onClick={() => additionalFrame.current?.contentWindow?.print()}>{additionalPrint.label}</Button>}
+    <Button type="primary" icon={<PrinterOutlined />} onClick={() => frame.current?.contentWindow?.print()}>{printLabel}</Button>
+  </Space>}>
     <iframe ref={frame} title={title} srcDoc={html} style={{ width: "100%", height: "65vh", border: "1px solid var(--color-border)", borderRadius: 8, background: "white" }} />
+    {additionalHtml && <iframe ref={additionalFrame} title={additionalPrint?.label} aria-hidden tabIndex={-1}
+      srcDoc={additionalHtml} onLoad={() => setLoadedAdditionalHtml(additionalHtml)}
+      style={{ position: "fixed", left: -10000, top: 0, width: "210mm", height: 1, border: 0 }} />}
   </Modal>;
 }

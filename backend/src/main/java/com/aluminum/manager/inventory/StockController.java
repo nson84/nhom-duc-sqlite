@@ -102,9 +102,10 @@ public class StockController {
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
 			@RequestParam(required = false) String q,
-			@RequestParam(required = false) String purchaseSource) {
+			@RequestParam(required = false) String purchaseSource,
+			@RequestParam(defaultValue = "false") boolean completeRange) {
 		String bucket = filter != null && !filter.isBlank() ? filter : status;
-		return ApiResponse.ok(service.list(type, bucket, from, to, q, purchaseSource), null);
+		return ApiResponse.ok(service.list(type, bucket, from, to, q, purchaseSource, completeRange), null);
 	}
 
 	@PostMapping("/stock-documents/{id}/trash")
@@ -158,13 +159,18 @@ public class StockController {
 		return ApiResponse.ok(service.cancelDraft(id), "Đã hủy phiếu nháp");
 	}
 
-	public record ConfirmSalesRequest(
+	public record ConfirmDraftsRequest(
 			@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 500)
 			List<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Positive Long> ids) {}
 
 	@PostMapping("/stock-documents/sales/confirm-batch")
-	public ApiResponse<Integer> confirmSales(@Valid @RequestBody ConfirmSalesRequest request) {
+	public ApiResponse<Integer> confirmSales(@Valid @RequestBody ConfirmDraftsRequest request) {
 		return ApiResponse.ok(service.confirmSales(request.ids()), "Đã xác nhận các phiếu bán");
+	}
+
+	@PostMapping("/stock-documents/purchases/confirm-batch")
+	public ApiResponse<Integer> confirmPurchases(@Valid @RequestBody ConfirmDraftsRequest request) {
+		return ApiResponse.ok(service.confirmPurchases(request.ids()), "Đã xác nhận các phiếu nhập");
 	}
 
 	@PostMapping("/stock-documents/{id}/confirm")

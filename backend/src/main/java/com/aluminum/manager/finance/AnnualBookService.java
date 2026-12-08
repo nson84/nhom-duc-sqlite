@@ -1,6 +1,7 @@
 package com.aluminum.manager.finance;
 
 import com.aluminum.manager.auth.UserRole;
+import com.aluminum.manager.customer.CustomerService;
 import com.aluminum.manager.common.BusinessException;
 import com.aluminum.manager.common.ErrorCode;
 import com.aluminum.manager.common.SqlDialect;
@@ -25,14 +26,18 @@ public class AnnualBookService {
     private final ShopAccess shops;
     private final YearEndBalanceService yearPeriods;
 
-    public AnnualBookService(JdbcTemplate jdbc, ShopAccess shops, YearEndBalanceService yearPeriods) {
+    private final CustomerService customerLedger;
+
+    public AnnualBookService(JdbcTemplate jdbc, ShopAccess shops, YearEndBalanceService yearPeriods, CustomerService customerLedger) {
         this.jdbc = jdbc;
         this.shops = shops;
         this.yearPeriods = yearPeriods;
+        this.customerLedger = customerLedger;
     }
 
     public record Customer(long id, String name, String phone, String note, BigDecimal openingDebt,
-                           BigDecimal sales, BigDecimal receipts, BigDecimal closingDebt) {}
+                           BigDecimal sales, BigDecimal receipts, BigDecimal closingDebt,
+                           BigDecimal receivedNow, BigDecimal currentDebt) {}
     public record Sale(long id, Long customerId, String customerName, String code, LocalDateTime date,
                        String seller, String receiver, BigDecimal total, BigDecimal paidAsOf,
                        BigDecimal paidNow, BigDecimal openingPaid, String notes) {}
@@ -72,7 +77,7 @@ public class AnnualBookService {
                     FROM sales_payments p JOIN old_docs d ON d.id = p.document_id
                     WHERE d.document_type = 'SALE'
                     UNION ALL
-                    SELECT f.reference_id, f.transaction_date, f.amount
+                    SELECT f.reference_id, f.transaction_date, decimal_add(f.amount, f.supplier_discount_amount)
                     FROM financial_transactions f JOIN old_docs d ON d.id = f.reference_id
                     WHERE d.document_type = 'PURCHASE' AND f.reference_type = 'STOCK_DOCUMENT'
                       AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
@@ -138,7 +143,8 @@ public class AnnualBookService {
         String start = SqlDialect.bindDateTime(period[0].atStartOfDay());
         String end = SqlDialect.bindDateTime(period[1].plusDays(1).atStartOfDay());
 
-        List<Customer> customers = jdbc.query("""
+        boolean workshop = ShopContext.MANUFACTURING.equals(code);
+        List<Customer> customers = workshop ? workshopCustomers(shopId, period[0], period[1]) : jdbc.query("""
                 SELECT c.id, c.name, c.phone, c.note,
                   decimal_subtract(COALESCE((SELECT decimal_sum(d.total_amount) FROM stock_documents d
                     WHERE d.customer_id = c.id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
@@ -162,7 +168,7 @@ public class AnnualBookService {
             BigDecimal sales = rs.getBigDecimal("sales");
             BigDecimal receipts = rs.getBigDecimal("receipts");
             return new Customer(rs.getLong("id"), rs.getString("name"), rs.getString("phone"), rs.getString("note"),
-                    opening, sales, receipts, opening.add(sales).subtract(receipts));
+                    opening, sales, receipts, opening.add(sales).subtract(receipts), null, null);
         }, start, start, start, start, end, end, start, end, shopId, end);
 
         List<Sale> sales = jdbc.query("""
@@ -177,6 +183,8 @@ public class AnnualBookService {
                 FROM stock_documents d LEFT JOIN customers c ON c.id = d.customer_id
                 WHERE d.shop_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
                   AND d.is_internal = 0 AND d.document_date < ?
+                  AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
                   AND (d.document_date >= ? OR decimal_compare(d.total_amount, COALESCE((SELECT decimal_sum(p.amount)
                     FROM sales_payments p WHERE p.document_id = d.id AND p.payment_date < ?), '0')) > 0
                     OR EXISTS (SELECT 1 FROM sales_payments p WHERE p.document_id = d.id
@@ -208,14 +216,14 @@ public class AnnualBookService {
 
         List<Purchase> purchases = jdbc.query("""
                 SELECT d.id, d.counterparty_name, d.document_code, d.document_date, d.total_amount, d.notes, d.is_internal,
-                  COALESCE((SELECT decimal_sum(f.amount) FROM financial_transactions f
+                  COALESCE((SELECT decimal_sum(decimal_add(f.amount, f.supplier_discount_amount)) FROM financial_transactions f
                     WHERE f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = d.id
                       AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
                       AND f.transaction_date < ?), '0') AS paid_as_of
                 FROM stock_documents d
                 WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
                   AND d.document_date < ?
-                  AND (d.is_internal = 1 OR d.document_date >= ? OR (d.is_internal = 0 AND decimal_compare(d.total_amount, COALESCE((SELECT decimal_sum(f.amount)
+                  AND (d.is_internal = 1 OR d.document_date >= ? OR (d.is_internal = 0 AND decimal_compare(d.total_amount, COALESCE((SELECT decimal_sum(decimal_add(f.amount, f.supplier_discount_amount))
                     FROM financial_transactions f WHERE f.reference_type = 'STOCK_DOCUMENT'
                       AND f.reference_id = d.id AND f.category = 'PURCHASE_PAYMENT'
                       AND f.status = 'CONFIRMED' AND f.transaction_date < ?), '0')) > 0)
@@ -267,6 +275,31 @@ public class AnnualBookService {
         return new Book(year, selectedPeriod.periodName(), period[0], period[1], code, shops.shopName(code), customers, sales, items, payments, purchases, purchaseItems, transfersOut, transferItems,
                 receipts, expenses, stock, wages, wageEvents, closing == null ? null : closing[0],
                 closing == null ? null : closing[1], closing != null);
+    }
+
+    private List<Customer> workshopCustomers(long shopId, LocalDate from, LocalDate to) {
+        String end = SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
+        LocalDate today = LocalDate.now();
+        return jdbc.query("""
+                SELECT c.id, c.name, c.phone, c.note FROM customers c
+                WHERE c.shop_id=? AND (
+                    EXISTS (SELECT 1 FROM stock_documents d WHERE d.customer_id=c.id AND d.shop_id=c.shop_id
+                        AND d.document_type='SALE' AND d.status='CONFIRMED' AND d.is_internal=0
+                        AND d.document_date<? AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id))
+                    OR EXISTS (SELECT 1 FROM financial_transactions f WHERE f.reference_type='CUSTOMER_RECEIPT'
+                        AND f.reference_id=c.id AND f.shop_id=c.shop_id AND f.status='CONFIRMED' AND f.transaction_date<?)
+                    OR EXISTS (SELECT 1 FROM customer_service_charges s WHERE s.customer_id=c.id AND s.service_date<=?)
+                    OR EXISTS (SELECT 1 FROM customer_paper_ledger p WHERE p.customer_id=c.id
+                        AND p.action IN ('OPEN','EDIT') AND p.effective_date<=?)
+                ) ORDER BY c.name
+                """, (rs, index) -> {
+            long id = rs.getLong("id");
+            var totals = customerLedger.workshopBookTotals(id, from, to, today);
+            return new Customer(id, rs.getString("name"), rs.getString("phone"), rs.getString("note"),
+                    totals.openingDebt(), totals.sales(), totals.receipts(), totals.closingDebt(),
+                    totals.receivedNow(), totals.currentDebt());
+        }, shopId, end, end, SqlDialect.bindDate(to), SqlDialect.bindDate(to));
     }
 
     private List<Transaction> transactions(long shopId, String start, String end, String type) {

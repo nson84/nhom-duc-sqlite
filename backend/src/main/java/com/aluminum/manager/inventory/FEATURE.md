@@ -14,7 +14,7 @@ Khi xác nhận thanh toán nợ cũ trong tháng đã khóa mà yêu cầu khô
 
 `GET /stock-balances` cộng cả phiếu nhập Xưởng nội bộ và ngoài vào tồn sổ hiện tại; ngày đầu kỳ không lọc tồn hiện tại. `GET /stock-movements` trả `internal` từ phiếu gốc để màn Tồn kho gắn nhãn trên dòng biến động.
 
-Phiếu nhập/bán đã xác nhận (không phải chuyển nội bộ) được sửa khi tháng và kỳ của phiếu còn mở. Dịch vụ hoàn tác biến động kho cũ, cập nhật dòng hàng rồi xác nhận lại trong một transaction, giữ nguyên mã phiếu, thời điểm xác nhận gốc và các khoản thanh toán. Tổng mới phải không nhỏ hơn tiền đã thanh toán; kỳ đã chốt bị khóa. Phiếu chuyển nội bộ phải đảo cả cặp trước khi lập lại.
+Phiếu nhập/bán đã xác nhận (không phải chuyển nội bộ) được sửa khi tháng và kỳ của phiếu còn mở. Dịch vụ hoàn tác biến động kho cũ, cập nhật dòng hàng rồi xác nhận lại trong một transaction, giữ nguyên mã phiếu, thời điểm xác nhận gốc và các khoản thanh toán. Tổng mới phải không nhỏ hơn tiền đã thanh toán; kỳ đã chốt bị khóa. Khi đảo phiếu nội bộ cũ, dịch vụ xử lý cả cặp.
 
 Phiếu Xưởng bị khóa khi ngày phiếu thuộc khoảng ngày của kỳ kiểm kê đã chốt, kể cả khi kỳ chốt đi qua 31/12. Giao dịch sau ngày chốt vẫn ghi được trong cùng năm dương lịch.
 
@@ -52,6 +52,14 @@ Pair ID được đọc hiện hành bằng FOR UPDATE và so với tập phiế
 
 V45 lưu nguồn Ghi từ sổ trên phiếu và giá vốn nhập tay theo kg ở dòng bán ngoài. Endpoint PUT /api/v1/stock-documents/{id}/payments/{paymentId}/date sửa ngày theo phạm vi sổ, cập nhật thanh toán và thu chi trong một giao dịch, ghi nhật ký ngày cũ/mới và tác giả. Không thay số tiền. Chỉ sửa khoản còn hiệu lực trong kỳ năm chưa chốt.
 
+Phân phối sửa ngày thực trả qua `PUT /api/v1/suppliers/{id}/payments/{paymentId}/date`. Cập nhật ngày trên toàn bộ dòng chi của cùng lần trả trong một giao dịch và ghi nhật ký ngày cũ, ngày mới. Kiểm tra ngày phiếu nhập, ngày hiện tại, tháng đã mở, bản chốt tháng và bản chốt kỳ ở hai ngày. Giữ nguyên số tiền và phân bổ.
+
+Danh sách phiếu bán bên Phân phối có thể lấy đủ kết quả trong kỳ đã chọn để phân trang ở giao diện. API vẫn giới hạn danh sách mặc định và thùng rác ở 500 phiếu.
+
+V67 lưu khoản nhà cung cấp giảm khi trả nợ bên Phân phối trên từng dòng phân bổ. Tổng đã tất toán gồm tiền thực trả và khoản giảm. Sổ thu chi dùng số tiền thực trả.
+
+Chi tiết phiếu nhập trả `supplierPaymentTotal` là tổng tiền thực trả của nhóm phân bổ cùng lần trả, cùng sổ.
+
 Chốt sổ tháng Phân phối gọi lại luồng kiểm kê hao hụt để điều chỉnh từng cặp sản phẩm và loại nhôm trước khi lưu bản chốt tháng. Thao tác từ chối khi kho có biến động sau ngày chốt tháng.
 
 
@@ -69,7 +77,7 @@ Profile `sqlite`: `StockDocumentService`, `DocumentSequenceService` và `StockCo
 - `StockDocumentService.preCountQuantity`: bổ sung điều kiện `d.reversal_of_document_id IS NULL` khi trừ các điều chỉnh kiểm kê trước đó, tránh việc phiếu đảo bán (`ADJUSTMENT_IN`) làm giảm sai tồn cơ sở khi kiểm kê Phân phối.
 - `GlobalExceptionHandler`: ánh xạ `ConcurrencyFailureException` (`CannotAcquireLockException` từ `SQLITE_BUSY`/`SQLITE_LOCKED`) sang HTTP `503 DATABASE_BUSY` với thông báo tiếng Việt rõ ràng thay vì HTTP 500. Có ca kiểm thử `SqliteConcurrencyAndIdempotencyTest`.
 
-Xưởng có thể khởi tạo chuyển nội bộ bằng phiếu nhập. Khi xác nhận, hệ thống ghi phiếu xuất đối ứng Phân phối trong cùng giao dịch, dùng đúng kg và tổng tiền của phiếu nhập. Thiếu tồn, thiếu dòng hàng tương ứng hoặc tháng chưa mở thì hoàn tác cả hai sổ.
+Đã gỡ luồng tạo phiếu đối ứng và chặn lập, sửa nháp hoặc xác nhận giao dịch nội bộ ở cả hai sổ. Các phiếu nội bộ đã xác nhận vẫn dùng được cho lịch sử, báo cáo và đảo cặp nếu có sai sót.
 
 Cước phiếu nhập nhà cung cấp tạo một khoản chi cùng giao dịch xác nhận, cập nhật khi sửa phiếu và hủy khi đảo phiếu. Khoản này tách khỏi công nợ tiền hàng.
 
@@ -77,11 +85,17 @@ Danh mục nhà cung cấp theo shop cho phép gắn nhà cung cấp đã lưu t
 
 Hồ sơ nhà cung cấp cho sửa tên, điện thoại, ghi chú trong cùng cửa hàng và giữ liên kết theo ID. Chi tiết phiếu của nhà cung cấp trả khối lượng cơ sở theo kg.
 
+Trả nợ nhiều phiếu bên Phân phối phân bổ lần lượt cho phiếu đã chọn từ ngày nhập cũ đến mới. Mỗi phần trả ghi một khoản chi liên kết phiếu. Lịch sử gom các phần theo mã lần trả, kiểm tra lại dư nợ trong giao dịch và chống ghi trùng khi gửi lại cùng mã. Ngày trả dùng quy tắc tháng mở hiện có. Các khoản thuộc một lần trả chung giữ cùng ngày, nên chỉnh ngày riêng từ một phiếu bị chặn.
+
+Mỗi khoản phân bổ lưu người trả và người thu trong diễn giải của khoản chi. Thao tác bổ sung tên cho lần trả chung thiếu thông tin cập nhật diễn giải của tất cả các khoản phân bổ trong cùng giao dịch và ghi nhật ký thay đổi.
+
 Dòng phiếu nhập có pricingBasis LINE lấy số tiền hàng từ giá trị yêu cầu, lưu thành tiền chính xác và tính đơn giá theo kg riêng. Cước không tham gia phép tính.
 
 API nhập bán theo tháng lưu tất cả dòng trong một giao dịch. Các phiếu cùng khách, cùng tháng và dùng ngày giao riêng. Phân phối xác nhận cả đợt, Xưởng lưu ở trạng thái nháp.
 
 API nhập kho theo tháng lưu cả đợt trong một giao dịch. Phiếu nhập ngoài lưu nháp ở cả hai cửa hàng và giữ ngày nhập, từng dòng khối lượng và cước của từng phiếu. Xưởng có thể gửi cả đợt nhập nội bộ. Mỗi phiếu nhập nội bộ xác nhận cùng phiếu xuất đối ứng ở Phân phối.
+
+Xác nhận hàng loạt phiếu nhập nháp dành cho Phân phối. Thao tác dùng cùng nghiệp vụ xác nhận từng phiếu để cập nhật tồn kho và ghi cước theo phiếu. Cả đợt nằm trong một giao dịch và được hoàn tác nếu bất kỳ phiếu nào lỗi.
 
 Phiếu bán ngoài Xưởng dùng đơn vị giá KG có thể nhập đơn giá riêng từng dòng. Thành tiền tính theo kg của dòng nhân đơn giá đã nhập.
 

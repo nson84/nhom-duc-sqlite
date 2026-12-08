@@ -146,6 +146,9 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
   const shownMonth = workingMonthForPeriod(period, workingYear.month);
   const summaryLabel = summaryMode === "period" ? "từ đầu kỳ"
     : shownMonth ? `tháng ${formatMonthSliceLabel(period, shownMonth)}` : "theo tháng";
+  const purchaseLabel = summaryMode === "period" && summaryFrom && summaryTo
+    ? `từ ngày ${dayjs(summaryFrom).format("DD/MM/YYYY")} – ${dayjs(summaryTo).format("DD/MM/YYYY")}`
+    : summaryMode === "month" && shownMonth ? `tháng ${dayjs(`${shownMonth}-01`).format("M")}` : summaryLabel;
 
   useEffect(() => {
     if (annualOnly || !summaryFrom || !summaryTo) return;
@@ -472,10 +475,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
       <div className="dashboard-stat-grid">
         {shop === "DISTRIBUTION" ? (
           <Card>
-            <Statistic title="Tiền nhập sau chuyển nội bộ" value={summary ? formatMoney(summary.purchaseAfterInternalTransfer ?? 0) : "—"} />
-            {summary && <Typography.Text type="secondary">
-              Mua từ NCC {formatMoney(summary.externalPurchaseAmount)} · Chuyển Xưởng {formatMoney(summary.internalTransferAmount)}
-            </Typography.Text>}
+            <Statistic title={`Tiền nhập hàng ${purchaseLabel}`} value={summary ? formatMoney(summary.purchaseAfterInternalTransfer ?? 0) : "—"} />
           </Card>
         ) : (
           <Card>
@@ -483,7 +483,11 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
             {summary && <Typography.Text type="secondary" style={{ fontSize: 13 }}>Nhận nội bộ {formatMoney(summary.internalTransferAmount)}</Typography.Text>}
           </Card>
         )}
-        <Card><Statistic title={`Tổng nhôm nhập ${summaryLabel} (gồm nội bộ)`} value={summary ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(Number(summary.purchaseKg ?? 0) / 1000)} tấn` : "—"} /></Card>
+        {shop === "DISTRIBUTION" ? (
+          <Card><Statistic title={`Tổng tiền hàng ${summaryLabel}`} value={summary ? formatMoney(summary.externalPurchaseAmount) : "—"} /></Card>
+        ) : (
+          <Card><Statistic title={`Tổng nhôm nhập ${summaryLabel} (gồm nội bộ)`} value={summary ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(Number(summary.purchaseKg ?? 0) / 1000)} tấn` : "—"} /></Card>
+        )}
         <Card><Statistic title={`Tổng tiền thu dự kiến ${summaryLabel}`} value={formatMoney(summary?.revenue ?? 0)} /></Card>
         <Card><Statistic title={`Đã thu đến hiện tại từ phiếu bán lập ${summaryLabel}`} value={formatMoney(summary?.cashCollected ?? 0)} /></Card>
         <Card><Statistic title={`Còn phải thu từ phiếu bán lập ${summaryLabel}`} value={formatMoney(summary?.customerDebt ?? 0)} /></Card>

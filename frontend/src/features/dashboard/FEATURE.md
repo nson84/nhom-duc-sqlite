@@ -2,7 +2,9 @@
 
 Trạng thái mở hoặc khóa tháng cập nhật khi chọn kỳ khác trong cùng tháng.
 
-Phân phối hiển thị **Tiền nhập sau chuyển nội bộ**, kèm **Mua từ NCC** và **Chuyển Xưởng**. Xưởng hiển thị **Mua từ NCC** là chỉ số chính, kèm dòng phụ **Nhận nội bộ**. Khi quay lại trang, Tổng quan gọi lại API theo sổ và khoảng ngày đang chọn.
+Thẻ **Tổng tiền hàng** bên Phân phối hiển thị tiền mua từ nhà cung cấp theo tháng hoặc từ đầu kỳ.
+
+Phân phối hiển thị **Tiền nhập hàng** kèm tháng đang xem hoặc khoảng ngày khi chọn **Từ đầu kỳ**. Xưởng hiển thị **Mua từ NCC** là chỉ số chính, kèm dòng phụ **Nhận nội bộ**. Khi quay lại trang, Tổng quan gọi lại API theo sổ và khoảng ngày đang chọn.
 
 Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cập nhật cùng thay đổi. Xem [mục lục](../../../../docs/feature.md) và [quy tắc chung](../../../../docs/requirements.md).
 

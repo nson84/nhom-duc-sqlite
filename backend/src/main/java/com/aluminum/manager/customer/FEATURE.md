@@ -25,3 +25,5 @@ Danh sách khách hiển thị nhãn Chờ đối chiếu cạnh tên theo trạ
 Phiếu thu Xưởng có thể kèm giảm nợ. Thu và giảm cùng thuộc một phiếu, dùng chung trạng thái hủy và khóa chống ghi trùng. Khoản giảm bị giới hạn theo đợt giao và số dư khách.
 Chi tiết khách trả thêm invoiceDiscount từ chênh lệch tiền hàng và tổng phải thu trên phiếu bán ngoài đã xác nhận còn hiệu lực trong khoảng chọn.
 Phí dịch vụ cộng vào nợ khách Xưởng theo ngày ghi phí. Khoản phí không tạo biến động kho hoặc khoản thực thu.
+
+Bản in bảng kê Xưởng tải toàn bộ dữ liệu bằng một API đọc, gồm dòng sản phẩm của phiếu đã xác nhận, số dư và lịch sử khoản thu trong cùng giao dịch.

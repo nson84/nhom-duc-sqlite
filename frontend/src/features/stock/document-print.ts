@@ -49,8 +49,11 @@ function paymentMethodLabel(raw: string | null | undefined): string {
   return value;
 }
 
-export function formatStockItemPrice(item: DocumentItem, doc: StockDocument): string {
-  if (item.pricingBasis === "LINE" && (doc.documentType === "PURCHASE" || doc.internal)) {
+export function formatStockItemPrice(
+  item: Pick<DocumentItem, "pricingBasis" | "quantityBase" | "lineTotal" | "unitPrice" | "billingUnit" | "unitName">,
+  doc: Pick<StockDocument, "documentType" | "internal">,
+): string {
+  if (item.pricingBasis === "LINE" && (doc.documentType === "PURCHASE" || doc.internal || shopStore.get() === "DISTRIBUTION")) {
     const pricePerKg = item.quantityBase > 0 ? item.lineTotal / item.quantityBase : item.unitPrice;
     return `≈ ${formatMoney(pricePerKg)}/kg`;
   }
@@ -106,6 +109,8 @@ function buildHtml(params: {
   const form = FORM[kind];
   const when = dayjs(doc.documentDate);
   const remaining = Math.max(0, doc.totalAmount - doc.paidAmount);
+  const supplierDiscount = kind === "PURCHASE" ? (doc.payments ?? [])
+    .reduce((sum, payment) => sum + Number(payment.supplierDiscountAmount ?? 0), 0) : 0;
   const rows = buildItemRows(doc);
   const whoLabel = kind === "SALE" ? "Người thu" : "Người chi";
   const receiptLines = (doc.payments ?? [])
@@ -370,9 +375,10 @@ function buildHtml(params: {
       </tr>
       <tr>
         <td class="lbl">Đã ${kind === "SALE" ? "thu" : "chi"}</td>
-        <td class="num">${formatMoney(doc.paidAmount - (doc.offsetAmount ?? 0))}</td>
+        <td class="num">${formatMoney(doc.paidAmount - (doc.offsetAmount ?? 0) - supplierDiscount)}</td>
       </tr>
       ${doc.offsetAmount ? `<tr><td class="lbl">Đã bù trừ</td><td class="num">${formatMoney(doc.offsetAmount)}</td></tr>` : ""}
+      ${supplierDiscount ? `<tr><td class="lbl">Nhà cung cấp giảm</td><td class="num">${formatMoney(supplierDiscount)}</td></tr>` : ""}
       <tr>
         <td class="lbl">Còn lại</td>
         <td class="num">${formatMoney(remaining)}</td>

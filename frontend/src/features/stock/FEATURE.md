@@ -21,6 +21,8 @@ Các thẻ thống kê tồn kho có cùng kích cỡ. Phân phối hiển thị
 
 ### `/nhap-kho` — Nhập kho
 
+Trong chi tiết phiếu nhập Phân phối, dòng thanh toán được phân bổ từ lần trả chung hiện ngày thực trả và tổng tiền thực trả của lần đó dưới số tiền phân bổ.
+
 | | |
 |--|--|
 | File | `features/stock/DocumentsPage.tsx` (`kind=PURCHASE`) |
@@ -30,7 +32,7 @@ Các thẻ thống kê tồn kho có cùng kích cỡ. Phân phối hiển thị
 **Chức năng**
 - Danh sách: nhãn **Nội bộ** / **Nhà cung cấp** trên số phiếu; lọc mặc định **Chưa thanh toán**; thêm Thanh toán một phần / Đã thanh toán / Nháp / Đảo·Hủy / Thùng rác
 - Mỗi dòng phiếu nhập chọn nguyên liệu từ danh mục sản phẩm đang hoạt động, có NCC, ngày, người giao, người nhập, khối lượng và giá nhập tay. Khối lượng nhập theo kg, có dấu phẩy phân cách hàng nghìn. Đơn giá nhập theo đ/kg. Khi mở phiếu cũ để sửa, form quy đổi khối lượng và giá về kg. Nhãn cột căn theo mép trái của ô tương ứng, các ô cách đều nhau.
-- Cửa sổ tạo, sửa và xem chi tiết phiếu nhập có nhãn **Nhà cung cấp** hoặc **Nội bộ** trên tiêu đề. Phiếu nhập nội bộ được tạo tự động từ phiếu xuất nội bộ của Phân phối. Xưởng cũng có thể tích Nhập nội bộ từ Phân phối khi lập phiếu nhập. Lưu phiếu nội bộ xác nhận cặp nhập và xuất trong cùng giao dịch khi đủ tồn và tháng hai bên đang mở.
+- Đã ngừng lập và xác nhận giao dịch nội bộ ở cả hai sổ. Phiếu nội bộ đã xác nhận vẫn hiển thị nhãn **Nội bộ** và có thể đối chiếu trong lịch sử.
 - Ô **Người nhập** cho chọn Hải hoặc Thuấn. Khi trả tiền phiếu nhập, ô **Người trả tiền** gợi ý hai tên này và cho nhập tên khác, còn ô **Người nhận tiền** tự điền tên nhà cung cấp và cho sửa.
 - Phiếu bán tự điền **Người nhận** theo tên khách mua khi ô này còn trống hoặc vẫn là giá trị tự điền; người dùng sửa Người nhận riêng thì thay tên khách không ghi đè phần đã sửa.
 - Phiếu bán mới mặc định ngày hôm nay nếu nằm trong tháng đang mở. Khi nhập kỳ cũ, app ưu tiên ngày của phiếu bán vừa tạo trong cùng kỳ trên màn hình, rồi đến ngày bán gần nhất của phiếu đã xác nhận trong danh sách đang xem. Nếu chưa có ngày phù hợp, app dùng ngày đầu khoảng làm việc. Có thể sửa ngày trên phiếu trước khi lưu.
@@ -160,7 +162,7 @@ Khi chốt sổ tháng Phân phối qua màn Chốt sổ tháng, cùng số cân
 
 Nhập kho có bộ lọc theo tháng hoặc cả kỳ, mặc định theo tháng ở Tổng quan. Khoảng xem áp dụng cho danh sách phiếu, lịch sử nhập nội bộ và công nợ từ phiếu nhập. Xưởng hiển thị khối lượng đã nhập từ khách trong khoảng này, tính từ các lô đã xác nhận còn hiệu lực. Ngày lập phiếu vẫn theo tháng làm việc. Màn chi tiết mở từ lịch sử nội bộ chỉ xem.
 
-Danh sách phiếu Nhập kho và Bán hàng hiển thị chứng từ trong phần giao giữa tháng và kỳ đã chọn.
+Danh sách phiếu Bán hàng bên Phân phối mặc định xem tháng làm việc ở Tổng quan. Có thể chọn **Cả kỳ** hoặc tháng khác trong kỳ và tìm kiếm trong khoảng đang xem. Bảng phân trang toàn bộ kết quả trong khoảng này, với phiếu đã chuyển vào thùng rác xem ở bộ lọc riêng. Chọn tháng xem không đổi tháng làm việc. Khi xác nhận hàng loạt, chỉ chọn được phiếu nháp của tháng làm việc đang mở. Bán hàng bên Xưởng tiếp tục hiển thị chứng từ trong phần giao giữa tháng và kỳ đã chọn.
 
 Phiếu nhập nhà cung cấp có ô cước vận chuyển. Khi xác nhận, hệ thống tự lập khoản chi cùng ngày, liên kết phiếu nhập. Tổng tiền hàng, công nợ và thanh toán nhà cung cấp tính riêng.
 
@@ -210,6 +212,8 @@ Khi bấm Tạo phiếu bán, app kiểm tra thông tin, báo số dòng và cu�
 
 Danh sách Nháp của Bán hàng cho chọn từng phiếu hoặc chọn tất cả kết quả bộ lọc rồi xác nhận một lần, tối đa 500 phiếu. Hộp xác nhận hiện số phiếu và tổng tiền.
 
+Danh sách Nháp ở Nhập kho Phân phối cho tích chọn từng phiếu hoặc chọn tất cả phiếu nháp trong tháng làm việc đang mở. Hộp xác nhận hiện số phiếu và tổng tiền hàng, tối đa 500 phiếu trong một lần.
+
 Các nút xác nhận phiếu nháp và số phiếu đã chọn nằm trên một hàng riêng dưới bộ lọc.
 
 Gợi ý sản phẩm trong phiếu bán hiển thị tối đa bốn dòng cùng lúc và cuộn để xem thêm. Tìm theo phần tên, bỏ qua hoa thường và dấu tiếng Việt.
@@ -236,8 +240,12 @@ Phiếu bán chỉ cho chọn lô mua lại có ngày nhập từ ngày giao tr�
 
 Dropdown trên phiếu bán hiện lô đúng loại và đã đến ngày nhập đang chờ đối chiếu với nhãn Chờ đối chiếu tồn kho. Cần ghi số kg thực còn ở Tồn kho để chọn lô.
 
-Mỗi nhóm ngày trong Nhập kho và Bán hàng Phân phối có một đơn giá đ/kg và nhiều ô kg cho các cục nhôm. Nhóm được lưu thành một phiếu với từng cục là một dòng. Phiếu nhập dùng nguyên liệu và cước theo nhóm, lưu nháp để xác nhận sau. Phiếu bán xác nhận khi lưu. Các bản nháp chỉ có một cục vẫn dùng ô khối lượng sẵn có.
+Phiếu nhập mới ở Phân phối nhập một dòng cho mỗi phiếu theo ngày, mặc định nguyên liệu Nhôm chung. Các ô cùng hàng giữ thẳng hàng khi nhãn xuống dòng hoặc khi thêm ngày nhập. Tổng cân gồm nhôm và dây. Khối lượng thực nhận bằng tổng cân trừ tổng kg dây của dòng và phải lớn hơn 0. Nhập giá nhôm để tính tổng tiền hoặc nhập tổng tiền để tính ngược giá theo kg thực nhận. Phiếu lưu theo giá hoặc tổng tiền nhập sau cùng. Cước vận chuyển vẫn ghi riêng. Phiếu nhập lưu nháp để xác nhận sau. Khi mở bản nháp nhập theo từng cục, form cộng các khối lượng cũ vào tổng cân của dòng.
 
-Các ô kg theo cục trên phiếu tháng Phân phối xếp thành hàng và tự xuống hàng theo chiều rộng. Đơn giá chung nằm trên dòng riêng.
+Phiếu bán mới bên Phân phối dùng một dòng mỗi ngày giao, gồm sản phẩm Nhôm, tổng cân, khối lượng dây, khối lượng thực giao, giá bán/kg và tổng tiền. Tiền hàng tính theo kg thực giao hoặc giữ đúng tổng tiền nhập tay. Ghi chú giao nhận và giảm giá vẫn mở theo từng ngày. Bản nháp cũ theo từng cục được cộng dồn vào tổng cân.
 
-Form phiếu nhập mới ở Xưởng hiển thị tháng làm việc đã chọn ở Tổng quan. Mỗi dòng nằm trong một khung riêng, có nút xóa ở góc trên bên phải khi có nhiều dòng. Nút dưới ngày nhập sao chép ngày, nguyên liệu và đơn giá. Khối lượng, thành tiền nhập tay và cước để trống trên dòng sao chép. Các dòng cùng ngày được lưu chung một phiếu và cước trên các dòng được cộng vào phiếu ngày đó. Phiếu nhập ngoài lưu nháp, phiếu nội bộ xác nhận cùng phiếu xuất đối ứng. Form sửa tiếp tục dùng ngày của phiếu đã lập.
+Phiếu bán theo tháng của Phân phối giữ các ô kg theo từng cục và đơn giá chung theo nhóm ngày. Phiếu bán xác nhận khi lưu.
+
+Form nhập Phân phối hiển thị khối lượng với dấu phẩy tách hàng nghìn. Đơn giá lẻ hiển thị xấp xỉ khi ô không được chọn, ví dụ **≈ 72,000**, và hiện đủ phần thập phân khi chọn ô. Giá hiển thị xấp xỉ chỉ dùng cho giao diện; phiếu dùng giá nhập với tối đa bốn chữ số thập phân hoặc tổng tiền nhập tay để tính và lưu.
+
+Form phiếu nhập mới ở Xưởng hiển thị tháng làm việc đã chọn ở Tổng quan. Mỗi dòng nằm trong một khung riêng, có nút xóa ở góc trên bên phải khi có nhiều dòng. Nút dưới ngày nhập sao chép ngày, nguyên liệu và đơn giá. Khối lượng, thành tiền nhập tay và cước để trống trên dòng sao chép. Các dòng cùng ngày được lưu chung một phiếu và cước trên các dòng được cộng vào phiếu ngày đó. Phiếu nhập lưu nháp. Form sửa tiếp tục dùng ngày của phiếu đã lập.

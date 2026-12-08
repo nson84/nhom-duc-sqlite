@@ -125,7 +125,6 @@ class SqliteDecimalAccuracyTest {
 
 		var prodA = catalog.createProduct(new ProductRequest("NH-0001", "Nhôm Thanh Nhỏ", catDist.id(), null, null, true));
 		var prodB = catalog.createProduct(new ProductRequest("NH-0002", "Nhôm Thanh Lớn", catDist.id(), null, null, true));
-		catalog.syncCatalogToOtherShop();
 
 		long tonA = prodA.units().stream().filter(u -> "tấn".equals(u.unitName())).findFirst().orElseThrow().id();
 		long tonB = prodB.units().stream().filter(u -> "tấn".equals(u.unitName())).findFirst().orElseThrow().id();
@@ -210,15 +209,6 @@ class SqliteDecimalAccuracyTest {
 		assertBd("900000.0000", sAPaid.paidAmount());
 		assertBd("0.0000", sAPaid.totalAmount().subtract(sAPaid.paidAmount()));
 
-		// 5. Internal transfer Distribution -> Manufacturing + Reversal + Cancel Draft
-		var internalSale = stockDocs.confirm(stockDocs.createDraft(new DocumentRequest(
-				"SALE", m1.atDay(12).atTime(10, 0), "Xưởng sản xuất", null,
-				"PP", "Xưởng", null, BigDecimal.ZERO, "CASH", "Chuyển nội bộ",
-				"dec-int-1", List.of(new ItemRequest(prodA.id(), catDist.id(), tonA,
-						new BigDecimal("0.05"), new BigDecimal("60000000"), BigDecimal.ZERO, null, null, null, null, null)),
-				true)).id());
-		assertNotNull(internalSale.internalPairDocumentId());
-
 		var toReverse = stockDocs.confirm(stockDocs.createDraft(new DocumentRequest(
 				"SALE", m1.atDay(13).atTime(10, 0), custDist.name(), custDist.id(),
 				"PP", "Khách", null, BigDecimal.ZERO, "CASH", "Phiếu đảo",
@@ -277,10 +267,9 @@ class SqliteDecimalAccuracyTest {
 
 		// 9. Manufacturing: kg / tạ / tấn unit conversions + 0.001 kg + Payroll decimals (OT, advance, allowances)
 		actAs("xuong", UserRole.MANUFACTURING, ShopContext.MANUFACTURING);
-		var mfgCat = catalog.categories().stream()
-				.filter(c -> "Nhôm Chính Xác".equals(c.name())).findFirst().orElseThrow();
-		var mfgProd = catalog.products(null, null, true, null).stream()
-				.filter(p -> "NH-0001".equals(p.productCode())).findFirst().orElseThrow();
+		var mfgCat = catalog.createCategory(new CategoryRequest("Nhôm Chính Xác", null, true,
+				new BigDecimal("60000"), new BigDecimal("95000"), new BigDecimal("9500000"), new BigDecimal("95000000"), null));
+		var mfgProd = catalog.createProduct(new ProductRequest("NH-0001", "Nhôm Thanh Nhỏ", mfgCat.id(), null, null, true));
 		long kgMfg = mfgProd.units().stream().filter(u -> "kg".equals(u.unitName())).findFirst().orElseThrow().id();
 		long taMfg = mfgProd.units().stream().filter(u -> "tạ".equals(u.unitName())).findFirst().orElseThrow().id();
 		long tonMfg = mfgProd.units().stream().filter(u -> "tấn".equals(u.unitName())).findFirst().orElseThrow().id();
@@ -295,8 +284,8 @@ class SqliteDecimalAccuracyTest {
 		assertBd("69000060", mfgPurchase.totalAmount());
 		var mfgBal = stockDocs.balances(null, true).stream()
 				.filter(b -> b.productId().equals(mfgProd.id())).findFirst().orElseThrow();
-		// 150.001 + 1000 + 50 (internal transfer) = 1200.001 kg
-		assertBd("1200.001", mfgBal.quantityBase());
+		// 150.001 + 1000 = 1150.001 kg
+		assertBd("1150.001", mfgBal.quantityBase());
 
 		// Manufacturing sale in kg with 0.001 kg precision
 		var mfgCust = customers.create(new CustomerRequest("Khách Xưởng Lẻ", "0908111222", null, true));

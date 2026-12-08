@@ -111,13 +111,4 @@ public final class CatalogDtos {
 	}
 
 	/** Kết quả đẩy danh mục (SP + loại) sang shop kia — không đụng tồn kho. */
-	public record CatalogSyncResult(
-			String targetShopCode,
-			String targetShopName,
-			int categoriesCreated,
-			int categoriesUpdated,
-			int productsCreated,
-			int productsUpdated
-	) {
-	}
 }

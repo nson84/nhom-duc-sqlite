@@ -60,6 +60,7 @@ export type DistributionYearReport = {
   endingKg: number | null;
   endingValue: number | null;
   materialCost: number | null;
+  shrinkageValue: number | null;
   operatingExpenses: number;
   profit: number | null;
 };

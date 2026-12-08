@@ -134,6 +134,12 @@ public class CustomerController {
 		return ApiResponse.ok(customers.documents(id, paymentStatus, from, to), null);
 	}
 
+	@GetMapping("/customers/{id}/debt-statement")
+	public ApiResponse<CustomerService.DebtStatementData> debtStatement(
+			@PathVariable long id, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+		return ApiResponse.ok(customers.debtStatement(id, from, to), null);
+	}
+
 	@GetMapping("/customers/{id}/reminders")
 	public ApiResponse<List<ReminderDto>> reminders(@PathVariable long id) {
 		return ApiResponse.ok(customers.reminders(id), null);

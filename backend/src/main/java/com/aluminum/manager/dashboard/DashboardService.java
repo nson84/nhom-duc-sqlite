@@ -154,7 +154,7 @@ public class DashboardService {
 		return jdbc.queryForObject("""
 				SELECT COALESCE(decimal_sum(decimal_max(decimal_subtract(d.total_amount, COALESCE((
 				    SELECT decimal_sum(amount) FROM (
-				        SELECT f.amount FROM financial_transactions f
+				        SELECT decimal_add(f.amount, f.supplier_discount_amount) AS amount FROM financial_transactions f
 				        WHERE f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = d.id
 				          AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
 				        UNION ALL
@@ -289,23 +289,70 @@ public class DashboardService {
 					ORDER BY d.document_date DESC, d.id DESC, i.id DESC
 					""", (rs, i) -> new BigDecimal[]{rs.getBigDecimal(1), rs.getBigDecimal(2)},
 					shops.currentId(), productId, categoryId, end, end);
-			BigDecimal remaining = qty;
-			for (var layer : layers) {
-				BigDecimal allocated = remaining.min(layer[0]);
-				value = value.add(allocated.multiply(layer[1]).divide(layer[0], 12, ROUNDING));
-				remaining = remaining.subtract(allocated);
-				if (remaining.signum() == 0) break;
-			}
-			if (remaining.signum() > 0) {
+			BigDecimal layerValue = valueOfLayers(qty, layers);
+			if (layerValue == null) {
 				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 						"Tồn kho không khớp lịch sử phiếu nhập tại " + cutoff.minusDays(1) + ". Hãy đối chiếu trước khi chốt", null);
 			}
+			value = value.add(layerValue);
 			quantity = quantity.add(qty);
 		}
 		return new Valuation(quantity.setScale(6, ROUNDING), scale(value));
 	}
 
 	private record Valuation(BigDecimal quantity, BigDecimal value) {}
+
+	private static BigDecimal valueOfLayers(BigDecimal quantity, List<BigDecimal[]> layers) {
+		if (quantity.signum() < 0) return null;
+		BigDecimal remaining = quantity;
+		BigDecimal value = BigDecimal.ZERO;
+		for (var layer : layers) {
+			BigDecimal allocated = remaining.min(layer[0]);
+			value = value.add(allocated.multiply(layer[1]).divide(layer[0], 12, ROUNDING));
+			remaining = remaining.subtract(allocated);
+			if (remaining.signum() == 0) break;
+		}
+		return remaining.signum() == 0 ? value : null;
+	}
+
+	private record CountMovement(long productId, long categoryId, long documentId, String date,
+	                             BigDecimal before, BigDecimal change) {}
+
+	private BigDecimal inventoryShrinkageValue(DateRange range) {
+		long shopId = shops.currentId();
+		var movements = jdbc.query("""
+				SELECT m.product_id, m.category_id, d.id, m.movement_at, m.quantity_delta_base,
+				       COALESCE((SELECT decimal_sum(prior.quantity_delta_base) FROM stock_movements prior
+				           WHERE prior.product_id = m.product_id AND prior.category_id = m.category_id
+				             AND (prior.movement_at, prior.id) < (m.movement_at, m.id)), '0') AS quantity_before
+				FROM stock_movements m JOIN stock_documents d ON d.id = m.document_id
+				LEFT JOIN stock_documents original ON original.id = d.reversal_of_document_id
+				WHERE d.shop_id = ? AND m.movement_at >= ? AND m.movement_at < ?
+				  AND d.document_type IN ('ADJUSTMENT_OUT', 'ADJUSTMENT_IN')
+				  AND COALESCE(original.reason, d.reason) = 'Kiểm kê tồn kho Phân phối'
+				""", (rs, i) -> new CountMovement(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4),
+				rs.getBigDecimal(6), rs.getBigDecimal(5)), shopId, SqlDialect.bindDateTime(range.from().atStartOfDay()),
+				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()));
+		BigDecimal value = BigDecimal.ZERO;
+		for (var movement : movements) {
+			var layers = jdbc.query("""
+					SELECT i.quantity_base, i.line_total
+					FROM stock_document_items i JOIN stock_documents d ON d.id = i.document_id
+					WHERE d.shop_id = ? AND i.product_id = ? AND i.category_id = ?
+					  AND d.document_type = 'PURCHASE' AND (d.document_date, d.id) < (?, ?)
+					  AND d.confirmed_at IS NOT NULL AND decimal_compare(i.quantity_base, '0') > 0
+					  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id
+					      AND (r.document_date, r.id) < (?, ?))
+					ORDER BY d.document_date DESC, d.id DESC, i.id DESC
+					""", (rs, i) -> new BigDecimal[]{rs.getBigDecimal(1), rs.getBigDecimal(2)},
+					shopId, movement.productId(), movement.categoryId(), movement.date(), movement.documentId(), movement.date(), movement.documentId());
+			BigDecimal before = valueOfLayers(movement.before(), layers);
+			BigDecimal after = valueOfLayers(movement.before().add(movement.change()), layers);
+			if (before == null || after == null) return null;
+			value = value.add(before.subtract(after));
+		}
+		return scale(value);
+	}
 
 	public record DistributionYearReport(
 			int year,
@@ -323,6 +370,7 @@ public class DashboardService {
 			BigDecimal endingKg,
 			BigDecimal endingValue,
 			BigDecimal materialCost,
+			BigDecimal shrinkageValue,
 			BigDecimal operatingExpenses,
 			BigDecimal profit) {}
 
@@ -332,7 +380,7 @@ public class DashboardService {
 		if (!period.started()) {
 			return new DistributionYearReport(year, "NOT_STARTED", period.periodFrom(), period.periodTo(), 0,
 					BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-					BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null, BigDecimal.ZERO, null);
+					BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null, null, BigDecimal.ZERO, null);
 		}
 		LocalDate from = period.periodFrom();
 		LocalDate today = LocalDate.now(clock);
@@ -349,6 +397,7 @@ public class DashboardService {
 		BigDecimal internalOut = internalTransferAmount(range, shops.currentId());
 		Valuation opening = safeValuation(range.from());
 		BigDecimal openingVal = opening != null ? opening.value() : BigDecimal.ZERO;
+		BigDecimal shrinkageValue = inventoryShrinkageValue(range);
 		if (period.closed()) {
 			YearEndBalanceService.Balance bal = yearEndBalances.get(year);
 			BigDecimal endingKg = bal != null ? bal.inventoryKg() : BigDecimal.ZERO;
@@ -360,7 +409,7 @@ public class DashboardService {
 					bal != null ? bal.customerDebt() : sum.customerDebt(),
 					bal != null ? bal.supplierDebt() : sum.supplierDebt(),
 					openingVal, purchases, internalOut, endingKg, endingValue,
-					materialCost, sum.operatingExpenses(), profit);
+					materialCost, shrinkageValue, sum.operatingExpenses(), profit);
 		}
 		String cutoff = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 		Integer uncounted = jdbc.queryForObject("""
@@ -382,7 +431,7 @@ public class DashboardService {
 		if (opening == null || ending == null) {
 			return new DistributionYearReport(year, "MISSING_COUNT", from, to, remainingUncounted,
 					sum.revenue(), sum.cashCollected(), sum.customerDebt(), sum.supplierDebt(),
-					openingVal, purchases, internalOut, null, null, null, sum.operatingExpenses(), null);
+					openingVal, purchases, internalOut, null, null, null, shrinkageValue, sum.operatingExpenses(), null);
 		}
 		BigDecimal materialCost = opening.value().add(purchases).subtract(internalOut).subtract(ending.value());
 		BigDecimal profit = sum.revenue().subtract(materialCost).subtract(sum.operatingExpenses());
@@ -390,7 +439,7 @@ public class DashboardService {
 		return new DistributionYearReport(year, status, from, to, remainingUncounted,
 				sum.revenue(), sum.cashCollected(), sum.customerDebt(), sum.supplierDebt(),
 				opening.value(), purchases, internalOut, ending.quantity(), ending.value(),
-				materialCost, sum.operatingExpenses(), profit);
+				materialCost, shrinkageValue, sum.operatingExpenses(), profit);
 	}
 
 	private Valuation safeValuation(LocalDate cutoff) {
