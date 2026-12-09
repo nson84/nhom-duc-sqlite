@@ -16,12 +16,15 @@ Hộp thoại lịch sử hiển thị tối đa 3 mốc gần nhất theo thứ
 
 **Chức năng**
 - Danh sách SP theo shop: tìm mã/tên, lọc đang/ngừng KD
+- Phân phối mở danh mục từ liên kết **Sản phẩm** trong Nhập kho. Khi xem danh mục, sidebar đánh dấu Nhập kho.
+- Phân trang danh sách sản phẩm Phân phối nằm ở đáy thẻ với khoảng đệm 12 px. Khi bảng dài, phân trang nằm sau các dòng sản phẩm.
 - Thêm/sửa SP (Admin không ghi): **mã, tên, ảnh, trạng thái** (không gắn giá / loại cố định)
 - Danh sách sản phẩm ở cả hai sổ ẩn cột ảnh. Ảnh lưu khi bấm lưu sản phẩm trong form.
 - Đơn vị quy đổi kg/tạ/tấn tự tạo nội bộ
 - **Loại nhôm** có giá nhập theo tấn và các ô giá bán kg, tạ, tấn nhập riêng. Khi tạo loại hoặc đổi một trong bốn giá qua form sửa, hệ thống lưu cả bộ giá theo ngày hiệu lực. Lịch sử hiển thị bốn giá và cho áp dụng lại bộ cũ từ hôm nay. Dòng cũ thiếu giá bán chỉ xem được.
 - Phiếu mới sử dụng Nhôm chung. Danh mục sản phẩm dùng để chọn thành phẩm Xưởng. Loại nhôm cũ vẫn tra cứu được để đối chiếu phiếu đã lưu.
 - Tồn theo cặp **SP + loại nhôm** (kg) — **tồn riêng từng shop**, không chia sẻ
+- Danh mục sản phẩm Phân phối hiển thị tồn theo kg với độ chính xác của dữ liệu kho.
 - Trang Sản phẩm bên Phân phối đã bỏ nút **Đồng bộ sang Xưởng**.
 - Ô giá loại: validate khi **blur** / **Lưu**; phải bội 500 đ (…,000 hoặc …,500)
 - Khi chọn cập nhật giá nhập từ phiếu, hệ thống lưu mốc mới theo ngày phiếu và giữ mốc cũ, kể cả khi hai lần đổi giá cùng ngày. Bảng lịch sử hiện ngày bắt đầu và ngày kết thúc hoặc nhãn “Đã thay trong ngày”. Chuông trên header nhắc kiểm tra giá bán / kg, / tạ, / tấn. Thông báo chưa xem có chấm xanh ở mép phải; mở menu không tự đánh dấu đã xem, bấm vào thông báo mới đánh dấu đã xem và mở đúng loại để sửa. Có thể chọn “Đã cập nhật giá bán” để gỡ nhắc. Trạng thái xem và nhắc lưu trong trình duyệt theo từng shop; hiện chưa đồng bộ giữa các thiết bị.

@@ -14,18 +14,30 @@ export async function receivingAccountQr(bank: BankAccount | undefined) {
   </section>`;
 }
 
-export async function buildCollectionReceipt(customer: string, store: string, receipt: {
+type CollectionReceipt = {
   date: string; method: string; collector: string; items: BatchCollectionItem[];
-}, bank?: BankAccount) {
-  const amount = receipt.items.reduce((sum, item) => sum + Number(item.amount), 0);
+  advanceAmount?: number;
+};
+
+function receiptSection(receipt: CollectionReceipt) {
+  const advance = receipt.advanceAmount ?? 0;
+  const amount = receipt.items.reduce((sum, item) => sum + Number(item.amount), advance);
+  const discount = receipt.items.reduce((sum, item) => sum + Number(item.discountAmount ?? 0), 0);
+  return `<section class="invoice">
+    <p>Ngày thu: ${printDate(receipt.date.slice(0, 10))} · ${e(receipt.method)} · Người thu: ${e(receipt.collector)}</p>
+    <table><thead><tr><th>Số phiếu</th><th>Ngày lập phiếu</th><th>Số tiền đã thu</th>${discount ? "<th>Giảm nợ</th>" : ""}</tr></thead><tbody>
+      ${receipt.items.map(item => `<tr><td>${e(item.documentCode)}</td><td>${printDate(item.documentDate.slice(0, 10))}</td><td>${printMoney(item.amount)}</td>${discount ? `<td>${printMoney(item.discountAmount ?? 0)}</td>` : ""}</tr>`).join("")}
+      ${advance > 0 ? `<tr><td colspan="2">Khách trả trước</td><td>${printMoney(advance)}</td>${discount ? "<td></td>" : ""}</tr>` : ""}
+      <tr class="total"><td colspan="2">Tổng đã thu</td><td>${printMoney(amount)}</td>${discount ? `<td>${printMoney(discount)}</td>` : ""}</tr>
+    </tbody></table></section>`;
+}
+
+export async function buildCollectionReceipt(customer: string, store: string, receipt: CollectionReceipt,
+  bank?: BankAccount, additional: CollectionReceipt[] = []) {
   const qr = await receivingAccountQr(bank);
   return printPage("Biên nhận thu nợ", `<h1>Biên nhận thu nợ · Đã thu</h1>
     <p>${e(store)}</p><p>Khách hàng: <strong>${e(customer)}</strong></p>
-    <p>Ngày thu: ${printDate(receipt.date.slice(0, 10))} · ${e(receipt.method)} · Người thu: ${e(receipt.collector)}</p>
-    <table><thead><tr><th>Số phiếu</th><th>Ngày lập phiếu</th><th>Số tiền đã thu</th></tr></thead><tbody>
-      ${receipt.items.map(item => `<tr><td>${e(item.documentCode)}</td><td>${printDate(item.documentDate.slice(0, 10))}</td><td>${printMoney(item.amount)}</td></tr>`).join("")}
-      <tr class="total"><td colspan="2">Tổng đã thu</td><td>${printMoney(amount)}</td></tr>
-    </tbody></table>
+    ${[receipt, ...additional].map(receiptSection).join("")}
     ${qr ? "<p>QR chỉ cung cấp thông tin tài khoản. Khoản tiền trên đã được ghi nhận.</p>" : ""}
     ${qr}`);
 }

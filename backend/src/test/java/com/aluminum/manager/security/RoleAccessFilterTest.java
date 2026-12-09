@@ -17,20 +17,19 @@ class RoleAccessFilterTest {
 		SecurityContextHolder.clearContext();
 	}
 
-	private int status(UserRole role, String method, String path, String query) throws Exception {
+	private int status(UserRole role, String method, String path) throws Exception {
 		var principal = new AuthenticatedAdmin(1L, role.name(), false,
 				role, role == UserRole.ADMIN ? null : role.name());
 		SecurityContextHolder.getContext().setAuthentication(
 				new UsernamePasswordAuthenticationToken(principal, null));
 		var request = new MockHttpServletRequest(method, path);
-		if (query != null) request.setParameter("type", query);
 		var response = new MockHttpServletResponse();
 		new RoleAccessFilter().doFilter(request, response, new MockFilterChain());
 		return response.getStatus();
 	}
 
-	private int status(String method, String path, String query) throws Exception {
-		return status(UserRole.DISTRIBUTION, method, path, query);
+	private int status(String method, String path) throws Exception {
+		return status(UserRole.DISTRIBUTION, method, path);
 	}
 
 	@Test
@@ -39,38 +38,37 @@ class RoleAccessFilterTest {
 			for (String path : new String[]{"/api/v1/backups", "/api/v1/backups/status", "/api/v1/backups/1/restore",
 					"/api/v1/backups/cloud/sync", "/api/v1/backups/cloud/prepare",
 					"/api/v1/backups/recovery-key", "/api/v1/backups/recovery-key/import"}) {
-				assertEquals(200, status(UserRole.ADMIN, method, path, null), method + " " + path);
-				assertEquals(403, status(UserRole.DISTRIBUTION, method, path, null), method + " " + path);
-				assertEquals(403, status(UserRole.MANUFACTURING, method, path, null), method + " " + path);
+				assertEquals(200, status(UserRole.ADMIN, method, path), method + " " + path);
+				assertEquals(403, status(UserRole.DISTRIBUTION, method, path), method + " " + path);
+				assertEquals(403, status(UserRole.MANUFACTURING, method, path), method + " " + path);
 			}
 		}
-		assertEquals(200, status(UserRole.DISTRIBUTION, "GET", "/api/v1/backups-extra", null));
+		assertEquals(200, status(UserRole.DISTRIBUTION, "GET", "/api/v1/backups-extra"));
 	}
 
 	@Test
 	void distributionCannotOpenEmployeeOrPayrollRoutes() throws Exception {
-		assertEquals(403, status("GET", "/api/v1/employees", null));
-		assertEquals(403, status("GET", "/api/v1/reports/payroll", null));
-		assertEquals(403, status("GET", "/api/v1/reports/export", "payroll"));
+		assertEquals(403, status("GET", "/api/v1/employees"));
+		assertEquals(403, status("GET", "/api/v1/reports/payroll"));
 	}
 
 	@Test
 	void distributionCanStillEnterOperatingExpenses() throws Exception {
-		assertEquals(200, status("POST", "/api/v1/finance/transactions", null));
+		assertEquals(200, status("POST", "/api/v1/finance/transactions"));
 	}
 
 	@Test
 	void adminUsesBackupSettingsQrAndAuth() throws Exception {
 		for (String path : new String[]{"/api/v1/admin/combined/years/2025", "/api/v1/annual-book/2025",
 				"/api/v1/reports/profit", "/api/v1/finance/transactions", "/api/v1/bank-accounts-extra"}) {
-			assertEquals(403, status(UserRole.ADMIN, "GET", path, null), path);
+			assertEquals(403, status(UserRole.ADMIN, "GET", path), path);
 		}
 		for (String method : new String[]{"GET", "POST", "PUT", "DELETE"}) {
-			assertEquals(200, status(UserRole.ADMIN, method, "/api/v1/bank-accounts", null));
-			assertEquals(200, status(UserRole.ADMIN, method, "/api/v1/bank-accounts/1", null));
+			assertEquals(200, status(UserRole.ADMIN, method, "/api/v1/bank-accounts"));
+			assertEquals(200, status(UserRole.ADMIN, method, "/api/v1/bank-accounts/1"));
 		}
-		assertEquals(200, status(UserRole.ADMIN, "GET", "/api/v1/settings", null));
-		assertEquals(200, status(UserRole.ADMIN, "PUT", "/api/v1/settings", null));
-		assertEquals(200, status(UserRole.ADMIN, "POST", "/api/v1/auth/change-password", null));
+		assertEquals(200, status(UserRole.ADMIN, "GET", "/api/v1/settings"));
+		assertEquals(200, status(UserRole.ADMIN, "PUT", "/api/v1/settings"));
+		assertEquals(200, status(UserRole.ADMIN, "POST", "/api/v1/auth/change-password"));
 	}
 }

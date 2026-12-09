@@ -1,5 +1,5 @@
 import { listBuybackLots, reconcileBuyback, type BuybackLot } from "./stock-api";
-import { Alert, Card, DatePicker, InputNumber, Modal, Space, Statistic, Tag, Typography, message } from "antd";
+import { Alert, Card, InputNumber, Modal, Space, Statistic, Table, Tag, Typography, message } from "antd";
 import { PagedTable } from "../../components/PagedTable";
 import { LiveSearch } from "../../components/LiveSearch";
 import dayjs, { type Dayjs } from "dayjs";
@@ -8,21 +8,22 @@ import { AuditOutlined } from "@ant-design/icons";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
 import { parsePurchaseWeightInput } from "../../utils/vnd-input";
-import { costPerKgToTon, kgToTon } from "../products/product-stock-unit";
+import { kgQuantityFormat } from "../products/product-stock-unit";
 import { useShop } from "../shop/shop-store";
-import { listBalances, listMovements, saveInventoryCount, type Movement, type StockBalance } from "./stock-api";
+import { listBalances, listMovements, type Movement, type StockBalance } from "./stock-api";
 import { AppActionButton } from "../../components/AppButtons";
 import { useCanWrite } from "../auth/auth-store";
 import { getYearCount, getYearReport, type YearCount, type YearReport } from "../factory/factory-api";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useWorkingYear } from "../dashboard/working-year";
 import { OpeningInventory } from "./OpeningInventory";
-import { getSummary, getYearPeriod, type DashboardSummary, type YearPeriod } from "../dashboard/dashboard-api";
+import { closeDistribution, getSummary, getYearPeriod, type DashboardSummary, type YearPeriod } from "../dashboard/dashboard-api";
+import { MonthlyBookPage } from "../dashboard/MonthlyBook";
 import { YearEndBalanceCard } from "../dashboard/YearEndBalanceCard";
 import { visiblePeriod } from "../dashboard/working-period";
 import { DeliveredByCategory } from "./DeliveredByCategory";
 
-const qtyFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
+const workshopQtyFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
 const lotKgFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
 
 function formatCountKg(value: number | string | undefined): string {
@@ -33,18 +34,20 @@ function formatCountKg(value: number | string | undefined): string {
 }
 
 function roundKg(value: number): number {
-  return Math.max(0, Math.round(value * 1000) / 1000);
+  return Math.max(0, Math.round(value * 1000000) / 1000000);
 }
 
 export function StockPage() {
   const shop = useShop();
   const workingYear = useWorkingYear(shop);
+  const [searchParams, setSearchParams] = useSearchParams();
   const canWrite = useCanWrite();
-  const asTon = shop === "DISTRIBUTION";
+  const distribution = shop === "DISTRIBUTION";
+  const qtyFormat = distribution ? kgQuantityFormat : workshopQtyFormat;
   const [lots,setLots]=useState<BuybackLot[] | null>(null);
   const [opening,setOpening]=useState<Record<number,number|null>>({});
   const refreshLots=()=>listBuybackLots().then(setLots).catch(error=>message.error(toApiError(error).message));
-  useEffect(()=>{if (!asTon) void refreshLots();},[asTon]);
+  useEffect(()=>{if (!distribution) void refreshLots();},[distribution]);
   const [rows, setRows] = useState<StockBalance[]>([]);
   const [allBalances, setAllBalances] = useState<StockBalance[]>([]);
   const [stockPeriod, setStockPeriod] = useState<YearPeriod | null>(null);
@@ -59,6 +62,7 @@ export function StockPage() {
   const [movements, setMovements] = useState<Movement[]>([]);
   const [countOpen, setCountOpen] = useState(false);
   const [countSaving, setCountSaving] = useState(false);
+  const [countError, setCountError] = useState("");
   const [countPeriod, setCountPeriod] = useState<YearPeriod | null>(null);
   const [countDate, setCountDate] = useState<Dayjs | null>(null);
   const [countBalances, setCountBalances] = useState<StockBalance[]>([]);
@@ -78,13 +82,13 @@ export function StockPage() {
       const shown = visiblePeriod(period, workingYear.month);
       if (!shown?.started) return;
       setMonthRange([shown.periodFrom, shown.periodTo]);
-      if (asTon) {
+      if (distribution) {
         const flow = await getSummary(shown.periodFrom, shown.periodTo);
         if (active) setStockFlow(flow);
       }
     }).catch(error => { if (active) message.error(toApiError(error).message); });
     return () => { active = false; };
-  }, [shop, workingYear.year, workingYear.month, asTon]);
+  }, [shop, workingYear.year, workingYear.month, distribution]);
 
   useEffect(() => {
     setLoading(true);
@@ -101,13 +105,13 @@ export function StockPage() {
   useEffect(() => {
     setFactoryReport(null);
     setFactoryCount(null);
-    if (asTon) return;
+    if (distribution) return;
     let active = true;
     Promise.all([getYearReport(factoryYear), getYearCount(factoryYear)]).then(([report, count]) => {
       if (active) { setFactoryReport(report); setFactoryCount(count); }
     }).catch((error) => { if (active) message.error(toApiError(error).message); });
     return () => { active = false; };
-  }, [asTon, factoryYear]);
+  }, [distribution, factoryYear]);
 
   useEffect(() => {
     setMovements([]);
@@ -142,30 +146,34 @@ export function StockPage() {
       countedQuantityKg: row.actualKg,
       scrapKg: row.scrapKg,
     }]);
-    if (!items.length) {
-      message.warning("Nhập số kg cân thực tế cho ít nhất một dòng.");
+    if (items.length !== countRows.length) {
+      message.warning("Nhập số kg cân thực tế cho tất cả các dòng. Nếu đã cân và hết hàng, nhập 0.");
       return;
     }
-    if (!countDate) {
-      message.warning("Chọn ngày kiểm kê.");
-      return;
-    }
+    if (!countDate || !countPeriod || countPeriod.closed) return;
     setCountSaving(true);
+    setCountError("");
     try {
-      const now = dayjs();
-      const countTimestamp = countDate.isSame(now, "day") ? now : countDate.endOf("day");
-      await saveInventoryCount(items, countTimestamp.format("YYYY-MM-DDTHH:mm:ss"));
-      message.success("Đã lưu số cân kiểm kê.");
-      setCountOpen(false);
-      setCountedKg({});
-      setScrapKg({});
-      const next = await listBalances({ q: query || undefined });
-      setRows(next);
-      setAllBalances(await listBalances({ onlyInStock: false }));
+      await closeDistribution(countPeriod.periodFrom, countDate.format("YYYY-MM-DD"), workingYear.year, items);
     } catch (error) {
-      message.error(toApiError(error).message);
+      setCountError(toApiError(error).message);
+      return;
     } finally {
       setCountSaving(false);
+    }
+    setCountOpen(false);
+    message.success("Đã kiểm kê và chốt kỳ.");
+    setStockPeriod(current => current && { ...current, closed: true });
+    void refreshBalances();
+  }
+
+  async function refreshBalances() {
+    try {
+      const [next, all] = await Promise.all([listBalances({ q: query || undefined }), listBalances({ onlyInStock: false })]);
+      setRows(next);
+      setAllBalances(all);
+    } catch (error) {
+      message.error(toApiError(error).message);
     }
   }
 
@@ -175,30 +183,33 @@ export function StockPage() {
     loss: acc.loss + Number(row.latestCountLossKg || 0),
   }), { quantity: 0, scrap: 0, loss: 0 });
   const showLiveStock = stockPeriod?.started && !stockPeriod.closed;
+  const monthCloseOpen = distribution && canWrite && showLiveStock && searchParams.get("chot") === "thang";
+  function setMonthCloseOpen(open: boolean) {
+    const next = new URLSearchParams(searchParams);
+    if (open) next.set("chot", "thang");
+    else next.delete("chot");
+    setSearchParams(next, { replace: true });
+  }
 
   return (
     <Card className="stock-page-card" title="Tồn kho" extra={<Space>
-      {asTon && canWrite && showLiveStock && <AppActionButton tone="secondary" icon={<AuditOutlined />} onClick={() => {
-        void Promise.all([
-          listBalances({ onlyInStock: false }),
-          getYearPeriod(workingYear.year).catch(() => null),
-        ]).then(([allRows, period]) => {
-          const today = dayjs();
-          const defaultDate = period?.plannedEnd && !dayjs(period.plannedEnd).isAfter(today, "day")
-            ? dayjs(period.plannedEnd)
-            : monthRange
-              ? (today.isAfter(dayjs(monthRange[1]), "day") ? dayjs(monthRange[1]) : today)
-              : (period?.started && today.isAfter(dayjs(period.periodTo), "day") ? dayjs(period.periodTo) : today);
+      {distribution && canWrite && showLiveStock && <AppActionButton tone="secondary" icon={<AuditOutlined />} disabled={!workingYear.month}
+        onClick={() => setMonthCloseOpen(true)}>Chốt tháng</AppActionButton>}
+      {distribution && canWrite && showLiveStock && <AppActionButton tone="secondary" icon={<AuditOutlined />} onClick={() => {
+        void getYearPeriod(workingYear.year).then(async period => {
+          if (period.closed) { setStockPeriod(period); return; }
+          const allRows = await listBalances({ onlyInStock: false });
           setCountPeriod(period);
-          setCountDate(defaultDate);
+          setCountDate(period.endSaved && period.plannedEnd ? dayjs(period.plannedEnd) : null);
           setCountBalances(allRows.sort((a, b) => a.categoryName.localeCompare(b.categoryName, "vi")));
           setCountedKg({});
           setScrapKg({});
+          setCountError("");
           setCountOpen(true);
         }).catch((error) => message.error(toApiError(error).message));
-      }}>Kiểm kê / Hao hụt</AppActionButton>}
+      }}>Chốt kỳ</AppActionButton>}
     </Space>}>
-      {!asTon && <Card size="small" title="Nhôm mua lại từ khách">
+      {!distribution && <Card size="small" title="Nhôm mua lại từ khách">
         <Statistic title="Tổng khối lượng đã nhập từ khách (tất cả các kỳ)" value={lots ? lotKgFormat.format(lots.reduce((sum, lot) => sum + Number(lot.kg), 0)) : "—"} suffix="kg" />
         <PagedTable rowKey="id" dataSource={lots ?? []} columns={[
           {title:"Phiếu nhập",dataIndex:"code"},{title:"Ngày nhập",render:(_,lot)=>dayjs(lot.day).format("DD/MM/YYYY")},
@@ -221,8 +232,8 @@ export function StockPage() {
             }})}>Đối chiếu</AppActionButton></Space>:"Chờ đối chiếu")}
         ]}/>
       </Card>}
-      <OpeningInventory year={asTon ? workingYear.year : factoryYear} month={asTon || factoryYear === workingYear.year ? workingYear.month : undefined} />
-      {asTon ? <div className="stock-stat-grid">
+      <OpeningInventory year={distribution ? workingYear.year : factoryYear} month={distribution || factoryYear === workingYear.year ? workingYear.month : undefined} />
+      {distribution ? <div className="stock-stat-grid">
         <Card size="small"><Statistic title="Tiền hàng nhập trong khoảng xem" value={stockFlow ? formatMoney(stockFlow.purchaseAmount) : "—"} /></Card>
         <Card size="small"><Statistic title="Đã nhập trong khoảng xem (kg)" value={stockFlow ? qtyFormat.format(Number(stockFlow.purchaseKg)) : "—"} /></Card>
         <Card size="small"><Statistic title="Đã giao trong khoảng xem (kg)" value={stockFlow ? qtyFormat.format(Number(stockFlow.deliveredKg)) : "—"} />
@@ -255,12 +266,13 @@ export function StockPage() {
         </div>
       </>}
       {stockPeriod?.closed && <YearEndBalanceCard key={factoryYear} year={factoryYear} />}
+      {distribution && canWrite && stockPeriod?.closed && <Link to="/chot-nam">Quản lý kỳ đã chốt</Link>}
       {showLiveStock && <>
-      {asTon && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Tồn sổ và kiểm kê gần nhất phản ánh kho hiện tại. Muốn chốt kỳ phải cân đủ các loại đã phát sinh." />}
+      {distribution && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Tồn sổ và kiểm kê gần nhất phản ánh kho hiện tại. Muốn chốt kỳ phải cân đủ các loại đã phát sinh." />}
       <Space style={{ marginBottom: 16 }} wrap>
         <LiveSearch value={query} onChange={setQuery} placeholder="Tìm mã hoặc tên" style={{ width: 360 }} suggestions={rows.flatMap((r) => [r.productCode, r.productName, r.categoryName])} />
       </Space>
-      {!asTon && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Tồn sổ hiện tại theo từng loại nhôm; hàng giao khách ở Xưởng không tự trừ tồn. Số tồn thực tế được xác định khi kiểm kê cuối kỳ." />}
+      {!distribution && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Tồn sổ hiện tại theo từng loại nhôm; hàng giao khách ở Xưởng không tự trừ tồn. Số tồn thực tế được xác định khi kiểm kê cuối kỳ." />}
       <PagedTable<StockBalance>
         rowKey={(r) => `${r.productId}-${r.categoryId}`}
         loading={loading}
@@ -279,60 +291,57 @@ export function StockPage() {
             render: (_, r) => {
               const area = r.baseUnitName === "m²" || r.baseUnitName?.toLowerCase() === "m2";
               if (area) return `${qtyFormat.format(r.quantityBase)} m²`;
-              if (asTon) return `${qtyFormat.format(kgToTon(r.quantityBase))} tấn`;
               return `${qtyFormat.format(r.quantityBase)} kg`;
             },
           },
         ]}
       />
       </>}
+      <Modal open={!!monthCloseOpen} title="Chốt tháng" width={1100} footer={null}
+        destroyOnHidden onCancel={() => setMonthCloseOpen(false)}>
+        <MonthlyBookPage onClosed={() => { setMonthCloseOpen(false); void refreshBalances(); }} />
+      </Modal>
       <Modal
         open={countOpen}
-        title="Kiểm kê tồn kho và tính hao hụt"
+        title="Kiểm kê và chốt kỳ"
         width={1000}
-        okText="Lưu kiểm kê"
+        okText="Chốt kỳ"
         cancelText="Hủy"
         confirmLoading={countSaving}
-        onCancel={() => setCountOpen(false)}
+        closable={!countSaving}
+        cancelButtonProps={{ disabled: countSaving }}
+        okButtonProps={{ disabled: !countDate || countDate.isAfter(dayjs(), "day") }}
+        onCancel={() => { if (!countSaving) setCountOpen(false); }}
         onOk={() => void saveCount()}
       >
+        <OpeningInventory year={workingYear.year} />
+        {countError && <Alert type="error" showIcon message={countError} style={{ marginBottom: 12 }} />}
         <Alert
           showIcon
           type="info"
           style={{ marginBottom: 16 }}
           message="Chênh lệch = tồn sổ − nguyên liệu thực cân; hao hụt thuần = chênh lệch thiếu − vụn nhôm"
-          description="Còn trong kho không được lớn hơn (tồn sổ − vụn nhôm) và vụn không được lớn hơn phần thiếu. Để trống khối lượng nguyên liệu nếu loại chưa kiểm kê; nhập 0 nếu đã cân và không còn hàng. Thống kê giữ lần kiểm kê mới nhất theo từng loại."
+          description="Nhập số cân thực tế cho từng dòng. Nếu đã cân và hết hàng, nhập 0. Có thể để vụn nhôm bằng 0. Cần khóa các tháng thuộc kỳ trước khi chốt."
         />
         <Space style={{ marginBottom: 12 }} wrap>
           <Typography.Text strong>Ngày kiểm kê:</Typography.Text>
-          <DatePicker
-            aria-label="Ngày kiểm kê"
-            allowClear={false}
-            format="DD/MM/YYYY"
-            value={countDate}
-            maxDate={dayjs()}
-            disabledDate={(date) => date.isAfter(dayjs(), "day")
-              || (!!countPeriod?.started && (date.isBefore(dayjs(countPeriod.periodFrom), "day") || date.isAfter(dayjs(countPeriod.periodTo), "day")))}
-            onChange={(value) => value && setCountDate(value)}
-          />
-          <Typography.Text type="secondary">
-            {countPeriod?.plannedEnd
-              ? `Mặc định lấy theo ngày kết thúc dự kiến (${dayjs(countPeriod.plannedEnd).format("DD/MM/YYYY")}). Kho không được có phát sinh sau ngày kiểm kê.`
-              : "Chọn đúng ngày chốt kiểm kê; kho không được có phát sinh sau ngày này."}
-          </Typography.Text>
+          {countDate ? countDate.format("DD/MM/YYYY") : "Chưa lưu ngày kết thúc kỳ"}
+          <Link to="/">Đổi ngày kết thúc ở Tổng quan</Link>
         </Space>
-        <PagedTable
+        <Table
           rowKey="key"
           size="small"
           dataSource={countRows}
           pagination={false}
-          scroll={{ y: 420 }}
+          tableLayout="fixed"
+          className="stock-closing-count-table"
           columns={[
             { title: "Loại nhôm", dataIndex: "categoryName", align: "center" },
             { title: "Sản phẩm", dataIndex: "productName", align: "center" },
             { title: "Đã nhập (kg)", align: "center", render: (_, row) => qtyFormat.format(row.purchasedKg) },
             { title: "Đã giao (kg)", align: "center", render: (_, row) => qtyFormat.format(row.deliveredKg) },
-            { title: "Còn trong kho (kg)", align: "center", render: (_, row) => {
+            { title: "Tồn sổ (kg)", align: "center", render: (_, row) => qtyFormat.format(row.preCountKg) },
+            { title: "Còn trong kho (kg)", width: "17%", align: "center", render: (_, row) => {
               const maxActual = roundKg(row.preCountKg - row.scrapKg);
               return (
                 <InputNumber
@@ -341,7 +350,8 @@ export function StockPage() {
                   max={maxActual}
                   step={1}
                   value={row.actualKg}
-                  style={{ width: 150 }}
+                  controls={false}
+                  style={{ width: "100%" }}
                   placeholder={`≤ ${formatCountKg(maxActual)}`}
                   formatter={formatCountKg}
                   parser={(v) => {
@@ -365,7 +375,7 @@ export function StockPage() {
                   }} />
               );
             } },
-            { title: "Vụn nhôm trong chênh lệch (kg)", align: "center", render: (_, row) => {
+            { title: "Vụn nhôm (kg)", width: "17%", align: "center", render: (_, row) => {
               const maxScrap = row.actualKg == null ? roundKg(row.preCountKg) : roundKg(row.preCountKg - row.actualKg);
               return (
                 <InputNumber
@@ -374,7 +384,8 @@ export function StockPage() {
                   max={maxScrap}
                   step={1}
                   value={row.scrapKg}
-                  style={{ width: 145 }}
+                  controls={false}
+                  style={{ width: "100%" }}
                   formatter={formatCountKg}
                   parser={(v) => {
                     const raw = (v ?? "").replace(/,/g, "");
@@ -399,7 +410,7 @@ export function StockPage() {
             } },
             { title: "Hao hụt thuần (kg)", align: "center", render: (_, row) => {
               if (row.actualKg == null) return "—";
-              const rounded = Math.round((row.preCountKg - row.actualKg - row.scrapKg) * 1000) / 1000;
+              const rounded = Math.round((row.preCountKg - row.actualKg - row.scrapKg) * 1000000) / 1000000;
               return <span style={{ color: rounded !== 0 ? "var(--color-danger)" : undefined }}>
                 {qtyFormat.format(rounded)}
               </span>;
@@ -431,19 +442,19 @@ export function StockPage() {
               render: (v: string) => (v === "IN" ? <Tag color="green">Nhập</Tag> : <Tag color="volcano">Xuất</Tag>),
             },
             {
-              title: asTon ? "Số lượng (tấn)" : "Số lượng (kg)",
+              title: "Số lượng (kg)",
               dataIndex: "quantityDeltaBase",
               align: "center",
               render: (v: number) => {
-                const qty = asTon ? kgToTon(v) : v;
+                const qty = Number(v);
                 return `${qty > 0 ? "+" : ""}${qtyFormat.format(qty)}`;
               },
             },
             {
-              title: asTon ? "Giá vốn / tấn" : "Giá vốn / kg",
+              title: "Giá vốn / kg",
               dataIndex: "unitCost",
               align: "center",
-              render: (v: number) => formatMoney(asTon ? costPerKgToTon(v) : v),
+              render: (v: number) => formatMoney(v),
             },
           ]}
         />

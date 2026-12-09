@@ -1,3 +1,4 @@
+import { ReloadOutlined } from "@ant-design/icons";
 import { Button, DatePicker, Modal, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useState } from "react";
@@ -12,8 +13,7 @@ export function PaymentDateEditor({ document, payment, onSaved }: {
   const [date, setDate] = useState<Dayjs | null>(null);
   const [saving, setSaving] = useState(false);
   return <>
-    <Button size="small" color="orange" variant="solid" aria-label="Sửa ngày thanh toán" style={{ marginInlineStart: 8 }}
-      onClick={() => setDate(dayjs(payment.paymentDate))}>Sửa</Button>
+    <PaymentDateEditButton onClick={() => setDate(dayjs(payment.paymentDate))} />
     <Modal open={date !== null} title="Sửa ngày thanh toán" okText="Lưu" cancelText="Hủy"
       confirmLoading={saving} onCancel={() => { if (!saving) setDate(null); }}
       onOk={async () => {
@@ -32,4 +32,12 @@ export function PaymentDateEditor({ document, payment, onSaved }: {
         format="DD/MM/YYYY" disabledDate={(day) => day.isBefore(document.documentDate, "day") || day.isAfter(dayjs(), "day")} />
     </Modal>
   </>;
+}
+
+export function PaymentDateEditButton({ onClick, label = "Sửa ngày thanh toán" }: {
+  onClick: () => void;
+  label?: string;
+}) {
+  return <Button size="small" color="gold" variant="text" icon={<ReloadOutlined />}
+    title={label} aria-label={label} style={{ marginInlineStart: 8 }} onClick={onClick} />;
 }

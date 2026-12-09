@@ -6,11 +6,13 @@
 
 ## Chức năng hiện có
 
-`FinanceService` ghi thu/chi, báo cáo và xuất CSV; thanh toán bán/nhập gắn chứng từ gốc. Phân phối không được tạo chi lương, vẫn ghi chi phí hoạt động.
+`FinanceService` ghi thu/chi và báo cáo; thanh toán bán/nhập gắn chứng từ gốc. Phân phối không được tạo chi lương, vẫn ghi chi phí hoạt động.
 
 PUT /api/v1/finance/transactions/{id} sửa phiếu chi tự lập đã xác nhận của sổ hiện tại, gồm Tiền công thợ và Thưởng lễ ghi thủ công của Xưởng. Công thợ tổng tháng từ sổ giấy và giao dịch liên kết vẫn xử lý ở luồng gốc. Kiểm tra ngày cũ và ngày mới, chỉ sửa khi tháng mở và chưa có bản chốt sổ. Giữ mã phiếu và ghi nhật ký thay đổi.
 
 Sổ Thu chi lọc theo ngày thực thu/chi trong financial_transactions.transaction_date, kể cả thu/trả nợ của phiếu kỳ cũ. Tổng quan/Báo cáo theo phiếu có chỉ tiêu đã thu từ các hóa đơn lập trong kỳ, có thể gồm lần trả sau kỳ; không đồng nghĩa tiền nhận trong kỳ. Bản chụp công nợ khi chốt năm vẫn theo mốc chốt.
+
+Phiếu khách trả trước bên Phân phối dùng số phiếu thu cùng dãy `PP-PT-YYYYMM-NNNN`. SQLite V68 cấp số phiếu cho các khoản cũ đang dùng khóa thu nội bộ ở cột số phiếu và giữ khóa gốc để đối chiếu lịch sử.
 
 Khi giao diện chọn tháng, khoảng ngày lọc Thu chi/Báo cáo là phần giao của tháng và kỳ năm. Phiếu chi thủ công và việc hủy giao dịch kiểm tra ngày gốc không thuộc tháng đã chốt; thanh toán nợ cũ có thể ghi vào tháng mới đang mở.
 
@@ -51,7 +53,7 @@ Báo cáo ngày trả đủ cột missing_standard; giá tham khảo NULL hoặc
 
 Khoản chi tổng hợp tháng dùng mốc phân kỳ nội bộ, hiển thị tháng thay vì ngày thực chi và không đưa vào bảng chi theo ngày. Báo cáo /reports/monthly-margins lấy doanh thu bán ngoài, giá vốn nhập tay hoặc tham chiếu, chi hoạt động và công thợ. Công thợ lấy công theo kỳ và thưởng lễ theo ngày, cộng phiếu chi lương thủ công. Ứng và trả lương qua kỳ công không được cộng lần nữa vào chi phí.
 
-Báo cáo nhập – xuất – tồn Phân phối tính giá trị cuối khoảng xem từ lớp phiếu nhập mới nhất theo cặp sản phẩm–loại. Thiếu lớp trả null và CSV để trống giá trị.
+Báo cáo nhập – xuất – tồn Phân phối tính giá trị cuối khoảng xem từ lớp phiếu nhập mới nhất theo cặp sản phẩm–loại. Thiếu lớp giá thì trả null.
 
 Profile `sqlite`: `FinanceService` và `AnnualBookService` hỗ trợ SQLite bằng các hàm thập phân `decimal_*`, tính giá trị tồn Phân phối LIFO chính xác bằng `BigDecimal`, chuẩn hóa ngày/giờ và biểu thức cuối tháng qua `SqlDialect`.
 

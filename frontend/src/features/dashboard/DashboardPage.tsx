@@ -22,7 +22,7 @@ import { useCanWrite } from "../auth/auth-store";
 import { AppActionButton } from "../../components/AppButtons";
 import { CheckOutlined, DeleteOutlined, UnlockOutlined, PlayCircleOutlined, SaveOutlined } from "@ant-design/icons";
 import { useWorkingYear, workingYearStore } from "./working-year";
-import { closeDistribution, closeMonth, deleteYearPeriod, getMonthStatus, openMonth, reopenMonth, reopenYear, getCharts, getSummary, getYearPeriod, listYearPeriods, saveYearPeriod, saveYearStart, type DashboardSummary, type MonthStatus, type YearPeriod } from "./dashboard-api";
+import { closeMonth, deleteYearPeriod, getMonthStatus, openMonth, reopenMonth, reopenYear, getCharts, getSummary, getYearPeriod, listYearPeriods, saveYearPeriod, saveYearStart, type DashboardSummary, type MonthStatus, type YearPeriod } from "./dashboard-api";
 import { formatMonthSliceLabel, formatPeriodLabel, visiblePeriod, workingMonthForPeriod } from "./working-period";
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 
@@ -312,7 +312,10 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
     <div className="dashboard-page" ref={dashboardRef}>
       <div className="page-toolbar">
         <h2>{annualOnly ? "Chốt kỳ" : "Tổng quan"}</h2>
-        {annualOnly ? <Link to="/">Đổi kỳ ở Tổng quan</Link> : <><Typography.Text>Chọn kỳ làm việc</Typography.Text>
+        {annualOnly ? <Space wrap>
+          {shop === "DISTRIBUTION" && <Link to="/ton-kho">Về Tồn kho</Link>}
+          <Link to="/">Đổi kỳ ở Tổng quan</Link>
+        </Space> : <><Typography.Text>Chọn kỳ làm việc</Typography.Text>
         <Select aria-label="Chọn kỳ làm việc" style={{ width: 380, maxWidth: "100%" }}
           value={viewYear} options={[
             ...periods.map((item, index) => ({ value: item.year, label: formatPeriodLabel(item, index) })),
@@ -417,33 +420,9 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
                 onChange={value => { if (value) setEndDate(value); }} />
               <AppActionButton tone="edit" icon={<SaveOutlined />} disabled={!period.started || startChanged || !endChanged} loading={savingPeriod}
                 onClick={() => confirmDateChange("end")}>Lưu ngày dự kiến</AppActionButton></>}</>}
-            {!annualOnly ? <Link to={periodicFactory ? "/quyet-toan-xuong/chot-ky" : "/chot-nam"}>Mở Chốt kỳ</Link> : periodicFactory ? <Link to="/quyet-toan-xuong/chot-ky">
+            {!annualOnly ? <Link to={periodicFactory ? "/quyet-toan-xuong/chot-ky" : "/ton-kho"}>Mở Chốt kỳ</Link> : periodicFactory ? <Link to="/quyet-toan-xuong/chot-ky">
               <AppActionButton tone="confirm" icon={<CheckOutlined />}>Mở kiểm kê Xưởng</AppActionButton>
-            </Link> : <AppActionButton tone="confirm" icon={<CheckOutlined />} disabled={period.closed || !period.endSaved || startChanged || endChanged || dayjs(period.plannedEnd).isAfter(dayjs(), "day")} onClick={() => { const dialog = Modal.confirm({
-          title: "Bạn đã kiểm kê tồn kho chưa?",
-          content: `${savedPeriodName}: ${dayjs(period.periodFrom).format("DD/MM/YYYY")} – ${dayjs(period.plannedEnd).format("DD/MM/YYYY")}. Hãy kiểm tra số cân thực tế trước khi chốt kỳ.`,
-          okText: "Đã kiểm kê, chốt năm",
-          autoFocusButton: "cancel",
-          cancelText: "Quay lại",
-          onOk: async () => {
-            try {
-              const closing = await closeDistribution(period.periodFrom, period.plannedEnd!, viewYear);
-              setSummary((current) => current ? { ...current, closing } : current);
-              setYearEndRefresh((value) => value + 1);
-              setError(null);
-            } catch (error) {
-              const detail = toApiError(error).message;
-              setError(detail);
-              dialog.update({
-                content: <Alert type="error" showIcon message="Chưa thể chốt năm"
-                  description={<Space direction="vertical"><span>{detail}</span>
-                    <Link to="/ton-kho" onClick={() => dialog.destroy()}>Mở Tồn kho để kiểm kê</Link>
-                  </Space>} />,
-              });
-              throw error;
-            }
-          },
-        }); }}>Chốt năm</AppActionButton>}
+            </Link> : null}
           </Space>}
         </div>
       </Card>}
@@ -453,7 +432,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
         message="Kiểm kê theo ngày kết thúc kỳ"
         description={periodicFactory
           ? "Lưu ngày kết thúc, rồi mở Quyết toán Xưởng để kiểm kê và chốt. Chốt sổ tháng là tùy chọn."
-          : <>Lưu ngày kết thúc, nhập số cân tại <Link to="/ton-kho">Tồn kho → Kiểm kê / Hao hụt</Link>, rồi quay lại bấm Chốt năm. App sẽ kiểm tra số cân và biến động kho trước khi xác nhận. Chốt sổ tháng là tùy chọn.</>} />}
+          : <>Lưu ngày kết thúc rồi mở <Link to="/ton-kho">Tồn kho → Chốt kỳ</Link> để nhập số cân và chốt. Chốt sổ tháng là tùy chọn.</>} />}
       {!annualOnly && <>
       {backupWarning ? (
         <Alert
@@ -479,8 +458,7 @@ export function DashboardPage({ annualOnly = false }: { annualOnly?: boolean } =
           </Card>
         ) : (
           <Card>
-            <Statistic title="Mua từ NCC" value={summary ? formatMoney(summary.externalPurchaseAmount) : "—"} />
-            {summary && <Typography.Text type="secondary" style={{ fontSize: 13 }}>Nhận nội bộ {formatMoney(summary.internalTransferAmount)}</Typography.Text>}
+            <Statistic title={`Tổng tiền hàng nhập ${purchaseLabel}`} value={summary ? formatMoney(summary.externalPurchaseAmount) : "—"} />
           </Card>
         )}
         {shop === "DISTRIBUTION" ? (

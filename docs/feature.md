@@ -47,7 +47,6 @@ Router nằm tại `frontend/src/app/router.tsx`, menu và bộ chọn sổ tạ
 - [shop](../frontend/src/features/shop/FEATURE.md)
 - [system](../frontend/src/features/system/FEATURE.md)
 - [theme](../frontend/src/features/theme/FEATURE.md)
-- [modules](../frontend/src/features/modules/FEATURE.md)
 
 ## Theo module backend
 
@@ -74,4 +73,4 @@ Mục Chốt sổ tháng (/chot-so-thang) thuộc dashboard cho Xưởng và Ph�
 Tồn đầu kỳ theo từng loại: OpeningInventory dùng chung ở Nhập kho, Tồn kho, Chốt sổ tháng và Quyết toán Xưởng; API InventoryCarryoverController/Service thuộc dashboard. Tự xem nguồn chốt liền trước, không có thao tác nhập lại hàng.
 
 
-Nhóm Kiểm kê & chốt sổ có Chốt sổ tháng (`/chot-so-thang`) và Chốt kỳ (`/chot-nam`) cho Xưởng và Phân phối. Chọn kỳ, chọn tháng và khóa tháng tại Tổng quan. Bản in Sổ cuối kỳ ở `/so-cuoi-nam`.
+Phân phối kiểm kê và chốt tháng hoặc kỳ tại Tồn kho (`/ton-kho`). Kết quả quyết toán lợi nhuận ở Báo cáo. Chọn kỳ, chọn tháng và khóa tháng tại Tổng quan. Bản in Sổ cuối kỳ ở `/so-cuoi-nam`.

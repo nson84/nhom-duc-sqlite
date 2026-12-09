@@ -45,9 +45,6 @@ export type ProductUnit = {
   active: boolean;
 };
 
-/** Gợi ý đơn vị tính tiền trên phiếu bán: WEIGHT=kg, AREA=m². Tồn luôn kg. */
-export type SellMode = "WEIGHT" | "AREA";
-
 /** Sản phẩm chỉ có mã, tên, ảnh, trạng thái; giá nằm ở loại nhôm. */
 export type Product = {
   id: number;
@@ -113,21 +110,10 @@ export async function listProducts(params: {
   return (await api.get<Envelope<Product[]>>("/api/v1/products", { params })).data.data;
 }
 
-export async function getNextProductCode(): Promise<String> {
-  return (await api.get<Envelope<string>>("/api/v1/products/next-code")).data.data;
-}
-
 export async function saveProduct(id: number | undefined, input: ProductInput): Promise<Product> {
   const response = id
     ? await api.put<Envelope<Product>>(`/api/v1/products/${id}`, input)
     : await api.post<Envelope<Product>>("/api/v1/products", input);
-  return response.data.data;
-}
-
-export async function saveUnit(productId: number, unitId: number | undefined, input: UnitInput): Promise<Product> {
-  const response = unitId
-    ? await api.put<Envelope<Product>>(`/api/v1/products/${productId}/units/${unitId}`, input)
-    : await api.post<Envelope<Product>>(`/api/v1/products/${productId}/units`, input);
   return response.data.data;
 }
 
@@ -137,12 +123,4 @@ export async function listPurchasePrices(categoryId: number): Promise<PurchasePr
 
 export async function applyCategoryPriceSet(categoryId: number, priceId: number): Promise<PurchasePrice[]> {
   return (await api.post<Envelope<PurchasePrice[]>>(`/api/v1/categories/${categoryId}/purchase-prices/${priceId}/apply`)).data.data;
-}
-
-/** Ghi một mốc giá nhập mới (đ/kg). Bỏ trống ngày hiệu lực thì hiệu lực từ hôm nay. */
-export async function savePurchasePrice(
-  categoryId: number,
-  input: { pricePerBase: number; effectiveFrom?: string; note?: string },
-): Promise<PurchasePrice[]> {
-  return (await api.post<Envelope<PurchasePrice[]>>(`/api/v1/categories/${categoryId}/purchase-prices`, input)).data.data;
 }

@@ -218,12 +218,6 @@ export async function saveAttendanceDay(
   return (await api.put<Envelope<AttendanceDay>>(`/api/v1/attendance/${employeeId}/${date}`, input)).data.data;
 }
 
-export async function bulkSaveAttendance(
-  items: { employeeId: number; workDate: string; status: AttendanceDay["status"]; clockIn?: string | null; clockOut?: string | null; notes?: string }[],
-): Promise<AttendanceDay[]> {
-  return (await api.post<Envelope<AttendanceDay[]>>("/api/v1/attendance/bulk", { items })).data.data;
-}
-
 export async function saveOvertime(
   attendanceId: number,
   overtimeId: number | undefined,

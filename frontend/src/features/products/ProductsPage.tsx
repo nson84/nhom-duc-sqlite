@@ -65,7 +65,7 @@ import {
 } from "./products-api";
 import { useCanWrite } from "../auth/auth-store";
 import { useShop } from "../shop/shop-store";
-import { KG_PER_TA, KG_PER_TON, formatTonFromKg } from "./product-stock-unit";
+import { KG_PER_TA, KG_PER_TON, formatTonFromKg, kgQuantityFormat } from "./product-stock-unit";
 
 
 type ProductFormValues = ProductInput;
@@ -174,9 +174,9 @@ export function ProductsPage() {
           { title: "Mã sản phẩm", dataIndex: "productCode", width: 120, align: "center" },
           { title: "Tên sản phẩm", dataIndex: "name", align: "center" },
           ...(!sellByKg ? [{
-            title: "Tồn (tấn)",
+            title: shop === "DISTRIBUTION" ? "Tồn (kg)" : "Tồn (tấn)",
             align: "center" as const,
-            render: (_: unknown, p: Product) => formatTonFromKg(p.quantityBase),
+            render: (_: unknown, p: Product) => shop === "DISTRIBUTION" ? kgQuantityFormat.format(p.quantityBase) : formatTonFromKg(p.quantityBase),
           }] : []),
           {
             title: "Trạng thái",

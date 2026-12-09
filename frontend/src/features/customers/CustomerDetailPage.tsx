@@ -3,7 +3,7 @@ import { ServiceCharges } from "./ServiceCharges";
 import {PaperLedger, type PaperEntry} from "./PaperLedger";
 import { voidFinanceTransaction } from "../finance/finance-api";
 import { api } from "../../services/api-client";
-import { PaymentDateEditor } from "../stock/PaymentDateEditor";
+import { PaymentDateEditButton, PaymentDateEditor } from "../stock/PaymentDateEditor";
 import { ArrowLeftOutlined, BellOutlined, CheckOutlined, CloseOutlined, DollarOutlined, EditOutlined, PlusOutlined, PrinterOutlined } from "@ant-design/icons";
 import {
   Alert,
@@ -41,7 +41,7 @@ import { SHOP_LABELS, useShop } from "../shop/shop-store";
 import { useWorkingYear } from "../dashboard/working-year";
 import { getYearPeriod } from "../dashboard/dashboard-api";
 import { visiblePeriod } from "../dashboard/working-period";
-import { addPayment, collectCustomerDebt, getDocument, type StockDocument } from "../stock/stock-api";
+import { addPayment, collectCustomerPayments, editCustomerPaymentDate, getDocument, voidCustomerPayment, type StockDocument } from "../stock/stock-api";
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 import { bankName } from "../../utils/vietqr";
 import { buildDebtListHtml, hasBankAccount, openDebtDocuments } from "./debt-print";
@@ -110,15 +110,18 @@ export function CustomerDetailPage() {
   const [account, setAccount] = useState<CustomerSummary>();
   const [receipts, setReceipts] = useState<{code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string; discount?:number; settlementFrom?:string; settlementTo?:string; transactionId?:number | null}[]>([]);
   const [detailReceipt, setDetailReceipt] = useState<(typeof receipts)[number]>();
+  const [editingReceiptDate, setEditingReceiptDate] = useState<{ code: string; date: string }>();
   const [editingCode, setEditingCode] = useState<string>();
   const [receiptKey, setReceiptKey] = useState<string>();
   const [savingReceipt, setSavingReceipt] = useState(false);
   const [receiptForm] = Form.useForm<{date: Dayjs; amount: number; method: string; payer: string; receiver: string; note?: string; reduce?:boolean; discount?:number; settlementFrom?:Dayjs; settlementTo?:Dayjs}>();
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [invoiceMonth, setInvoiceMonth] = useState("");
-  const [showWholePeriod, setShowWholePeriod] = useState(true);
+  const [distributionMonth, setDistributionMonth] = useState<string>();
+  const [distributionMonths, setDistributionMonths] = useState<string[]>([]);
   const [offsetsInPeriod,setOffsetsInPeriod] = useState(0);
   const [accountEnd, setAccountEnd] = useState<string>();
+  const [accountStart, setAccountStart] = useState<string>();
   const [selectedRange, setSelectedRange] = useState<[string, string] | null>(null);
   const [periodReady, setPeriodReady] = useState(false);
   const [docs, setDocs] = useState<CustomerDocument[]>([]);
@@ -134,7 +137,7 @@ export function CustomerDetailPage() {
   const [historyHtml, setHistoryHtml] = useState<string | null>(null);
   const [printingHistory, setPrintingHistory] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [batch, setBatch] = useState<CustomerDocument[]>();
+  const [batch, setBatch] = useState<CustomerDocument[] | "all">();
   const [debtRangeOpen, setDebtRangeOpen] = useState(false);
   const [receiptHtml, setReceiptHtml] = useState<string>();
   const selectable = docs.filter(canCollectInvoice);
@@ -153,9 +156,9 @@ export function CustomerDetailPage() {
     }
   };
 
-  async function showReceipt(receipt: Receipt) {
+  async function showReceipt(receipt: Receipt, additional: Receipt[] = []) {
     if (!summary) return;
-    setReceiptHtml(await buildCollectionReceipt(summary.name, summary.shopName, receipt, await defaultReceivingAccount()));
+    setReceiptHtml(await buildCollectionReceipt(summary.name, summary.shopName, receipt, await defaultReceivingAccount(), additional));
   }
 
   useEffect(() => {
@@ -167,13 +170,24 @@ export function CustomerDetailPage() {
       const period = shop === "MANUFACTURING" && !value.closed && value.plannedEnd
         ? { ...value, periodTo: value.plannedEnd }
         : value;
-      const shown = visiblePeriod(period, shop === "MANUFACTURING" || showWholePeriod ? undefined : workingYear.month);
+      const months: string[] = [];
+      if (shop === "DISTRIBUTION" && period.started) {
+        for (let month = dayjs(period.periodFrom).startOf("month"); !month.isAfter(dayjs(period.periodTo), "month"); month = month.add(1, "month")) {
+          const key = month.format("YYYY-MM");
+          if (visiblePeriod(period, key)) months.push(key);
+        }
+      }
+      setDistributionMonths(months);
+      const requestedMonth = distributionMonth ?? workingYear.month;
+      const shown = visiblePeriod(period, shop === "DISTRIBUTION" && requestedMonth && months.includes(requestedMonth)
+        ? requestedMonth : undefined);
+      setAccountStart(value.started ? value.periodFrom : undefined);
       setAccountEnd(value.closed ? value.periodTo : [value.periodTo, value.plannedEnd ?? value.periodTo].sort()[0]);
       setSelectedRange(shown?.started ? [shown.periodFrom, shown.periodTo] : null);
       setPeriodReady(true);
     }).catch(() => { if (active) setPeriodReady(true); });
     return () => { active = false; };
-  }, [shop, workingYear.year, workingYear.month, showWholePeriod]);
+  }, [shop, workingYear.year, workingYear.month, distributionMonth]);
 
   const load = useCallback(async () => {
     if (!customerId || !periodReady || !selectedRange) return;
@@ -192,6 +206,13 @@ export function CustomerDetailPage() {
         ]);
         setPaper(ledger.data.data); setAccount(all);
         setReceipts(history.data.data);
+      } else if (shop === "DISTRIBUTION" && accountStart && accountEnd) {
+        const [all, history] = await Promise.all([
+          getCustomer(customerId, scope, accountStart, accountEnd),
+          api.get<{ data: typeof receipts }>(`/api/v1/customers/${customerId}/receipts`, { params: { scope } }),
+        ]);
+        setAccount(all);
+        setReceipts(history.data.data);
       } else {
         setAccount(undefined);
         setReceipts([]);
@@ -205,7 +226,7 @@ export function CustomerDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [customerId, paymentFilter, scope, navigate, selectedRange, periodReady, accountEnd]);
+  }, [customerId, paymentFilter, scope, navigate, selectedRange, periodReady, accountStart, accountEnd, shop]);
 
   useEffect(() => {
     void load();
@@ -236,6 +257,9 @@ export function CustomerDetailPage() {
   }
 
   const workshop = summary.shopCode === "MANUFACTURING";
+  const distributionLayout = shop === "DISTRIBUTION" && summary.shopCode === "DISTRIBUTION";
+  const simpleSales = workshop || distributionLayout;
+  const selectedDistributionMonth = distributionMonths.find(value => value === (distributionMonth ?? workingYear.month)) ?? "";
   const months: string[] = [];
   if (selectedRange) {
     for (let m = dayjs(selectedRange[0]).startOf("month"); !m.isAfter(dayjs(selectedRange[1]), "month"); m = m.add(1, "month")) {
@@ -256,9 +280,19 @@ export function CustomerDetailPage() {
       const documents: StockDocument[] = [];
       const rows = [...confirmed].reverse();
       for (let i = 0; i < rows.length; i += 8) {
-        documents.push(...await Promise.all(rows.slice(i,i+8).map(row => getDocument(row.id))));
+        const batch = rows.slice(i, i + 8);
+        const loadBatch = () => Promise.all(batch.map(row => getDocument(row.id)));
+        try {
+          documents.push(...await loadBatch());
+        } catch (error) {
+          if (!distributionLayout || toApiError(error).status !== 401) throw error;
+          // Retry read-only print requests once if the current session is still valid.
+          await api.get("/api/v1/auth/me");
+          documents.push(...await loadBatch());
+        }
       }
-      const title = "Phiếu bán hàng" + (month ? " tháng " + dayjs(month+"-01").format("MM/YYYY") : "");
+      const printMonth = month || selectedDistributionMonth;
+      const title = "Phiếu bán hàng" + (printMonth ? " tháng " + dayjs(printMonth + "-01").format("MM/YYYY") : "");
       const body = documents.map(doc => `<section><h2>${printEscape(doc.documentCode)} · ${printDate(doc.documentDate.slice(0,10))}</h2>
         <table><thead><tr><th>Sản phẩm</th><th>Khối lượng (kg)</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>
         ${doc.items.map(item => `<tr><td>${printEscape(item.productName)}</td><td>${deliveredWeightFormat.format(item.quantityBase)}</td><td>${printMoney(item.unitPrice)}</td><td>${printMoney(item.lineTotal)}</td></tr>`).join("")}
@@ -266,7 +300,12 @@ export function CustomerDetailPage() {
       setHistoryHtml(printPage(title, `<h1>${title}</h1><p>${printEscape(summary.shopName)} · Khách hàng: ${printEscape(summary.name)}</p>
         <p>${printDate(rangeFrom)} – ${printDate(rangeTo)}</p>${body}
         <p><strong>Tổng đã giao: ${deliveredWeightFormat.format(totalKg)} kg · Tổng tiền hàng: ${printMoney(totalMoney)}</strong></p>`));
-    } catch (error) { message.error(toApiError(error).message); }
+    } catch (error) {
+      const failure = toApiError(error);
+      message.error(distributionLayout && failure.status === 401
+        ? "Phiên đăng nhập không dùng được để tải phiếu bán. Hãy đăng nhập lại rồi bấm In phiếu bán."
+        : failure.message);
+    }
     finally { setPrintingHistory(false); }
   }
   return (
@@ -287,7 +326,9 @@ export function CustomerDetailPage() {
           </AppActionButton>}
           {workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} disabled={loading || !selectedRange}
             onClick={() => setDebtStatementOpen(true)}>In bảng kê nợ</AppActionButton>}
-          {!workshop && <><AppActionButton tone="secondary" icon={<DollarOutlined />} onClick={() => setDebtRangeOpen(true)}>Chốt công nợ theo khoảng ngày</AppActionButton>
+          {!workshop && <>{shop === "DISTRIBUTION" ? canWrite && <AppActionButton tone="pay" icon={<DollarOutlined />}
+            onClick={() => setBatch("all")}>Thu nợ</AppActionButton> : <AppActionButton tone="secondary" icon={<DollarOutlined />}
+            onClick={() => setDebtRangeOpen(true)}>Chốt công nợ theo khoảng ngày</AppActionButton>}
           <AppActionButton tone="print" icon={<PrinterOutlined />} onClick={() => setPrintingDebt(true)}>
             In danh sách nợ
           </AppActionButton></>}
@@ -301,10 +342,10 @@ export function CustomerDetailPage() {
           ) : null}
           <Descriptions.Item label="SĐT">{summary.phone || "—"}</Descriptions.Item>
           <Descriptions.Item label="Khối lượng đã giao"><div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
-            <span>{deliveredWeightFormat.format(account?.deliveredKg ?? summary.deliveredKg)} kg</span>
+            <span>{deliveredWeightFormat.format((workshop ? account?.deliveredKg : undefined) ?? summary.deliveredKg)} kg</span>
             <DeliveredByCategory inline hideCommonOnly customerIds={[customerId]} from={selectedRange?.[0]} to={selectedRange?.[1]} scope={scope} shopKey={summary.shopCode} />
           </div></Descriptions.Item>
-          {!workshop && <><Descriptions.Item label="Tiền hàng phải thu">{formatMoney(summary.totalSales)}</Descriptions.Item>
+          {!workshop && !distributionLayout && <><Descriptions.Item label="Tiền hàng phải thu">{formatMoney(summary.totalSales)}</Descriptions.Item>
           <Descriptions.Item label={<span title="Tổng tiền đã thu đến nay của các hóa đơn đang lọc theo ngày bán">Đã thu đến nay</span>}>{formatMoney(summary.receivedAmount)}</Descriptions.Item>
           <Descriptions.Item label="Còn nợ">
             {summary.outstandingDebt > 0 ? (
@@ -317,17 +358,23 @@ export function CustomerDetailPage() {
           <Descriptions.Item label="Số phiếu bán">{summary.saleCount}</Descriptions.Item>
         </Descriptions>
       </Card>
-      {selectedRange && account?.id === customerId && <><PaperLedger key={customerId} id={customerId} entries={paper} periodNet={account.totalSales+(account.serviceCharges ?? 0)-account.receivedAmount-discountsInPeriod-offsetsInPeriod} balance={account.outstandingDebt} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} writable={canWrite && shop==="MANUFACTURING" && summary.shopCode===shop} reload={load}/><Card title="Tổng công nợ cả kỳ">
+      {selectedRange && account?.id === customerId && <>{workshop && <PaperLedger key={customerId} id={customerId} entries={paper} periodNet={account.totalSales+(account.serviceCharges ?? 0)-account.receivedAmount-discountsInPeriod-offsetsInPeriod} balance={account.outstandingDebt} from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} writable={canWrite && shop==="MANUFACTURING" && summary.shopCode===shop} reload={load}/>}<Card title="Tổng công nợ cả kỳ">
         <Descriptions size="small" bordered column={{xs:1, sm:2}} styles={{label:{width:"25%"},content:{width:"25%"}}}>
           <Descriptions.Item label="Tiền hàng trước giảm">{formatMoney(account.totalSales + (account.invoiceDiscount ?? 0))}</Descriptions.Item>
           <Descriptions.Item label="Đã thu trong kỳ">{formatMoney(account.receivedAmount)}</Descriptions.Item>
           {!!account.serviceCharges && <Descriptions.Item label="Phí dịch vụ trong kỳ" span="filled">{formatMoney(account.serviceCharges)}</Descriptions.Item>}
           <Descriptions.Item label="Đã giảm nợ">
-            {formatMoney(discountsInPeriod + (account.invoiceDiscount ?? 0))}
+            {formatMoney((distributionLayout ? receipts.filter(row => row.status === "CONFIRMED" &&
+              row.date.slice(0, 10) >= (accountStart ?? selectedRange[0]) &&
+              row.date.slice(0, 10) <= (accountEnd ?? selectedRange[1]))
+              .reduce((sum, row) => sum + Number(row.discount ?? 0), 0) : discountsInPeriod) + (account.invoiceDiscount ?? 0))}
           </Descriptions.Item>
           {offsetsInPeriod>0 && <Descriptions.Item label="Đã bù trừ" span="filled">{formatMoney(offsetsInPeriod)}</Descriptions.Item>}
-          <Descriptions.Item label={account.totalSales + (account.serviceCharges ?? 0) < account.receivedAmount + discountsInPeriod + offsetsInPeriod ? "Dư trong kỳ" : "Nợ trong kỳ"}>
-            {formatMoney(Math.abs(account.totalSales+(account.serviceCharges ?? 0)-account.receivedAmount-discountsInPeriod-offsetsInPeriod))}
+          <Descriptions.Item label={distributionLayout
+            ? account.outstandingDebt < 0 ? "Khách trả trước" : "Còn phải thu"
+            : account.totalSales + (account.serviceCharges ?? 0) < account.receivedAmount + discountsInPeriod + offsetsInPeriod ? "Dư trong kỳ" : "Nợ trong kỳ"}>
+            {formatMoney(Math.abs(distributionLayout ? account.outstandingDebt
+              : account.totalSales+(account.serviceCharges ?? 0)-account.receivedAmount-discountsInPeriod-offsetsInPeriod))}
           </Descriptions.Item>
         </Descriptions>
       </Card>
@@ -340,9 +387,17 @@ export function CustomerDetailPage() {
               receiptForm.setFieldValue("payer", summary.name);
               setReceiptKey(crypto.randomUUID());
             }}>Ghi nhận khách trả tiền</AppActionButton>}>
-        <Table size="small" rowKey="code" dataSource={receipts.filter(row => !selectedRange || (row.date.slice(0,10) >= selectedRange[0] && row.date.slice(0,10) <= (accountEnd ?? selectedRange[1])))} onRow={row => ({className:"app-row-clickable", tabIndex:0, onClick:()=>setDetailReceipt(row), onKeyDown:e=>{if(e.key==="Enter")setDetailReceipt(row)}})} pagination={{pageSize:5}}
+        <Table size="small" rowKey="code" dataSource={receipts.filter(row => row.date.slice(0,10) >=
+          (distributionLayout ? accountStart ?? selectedRange[0] : selectedRange[0]) && row.date.slice(0,10) <= (accountEnd ?? selectedRange[1]))}
+          onRow={row => ({className:"app-row-clickable", tabIndex:0, onClick:()=>setDetailReceipt(row), onKeyDown:e=>{if(e.key==="Enter")setDetailReceipt(row)}})} pagination={{pageSize:5}}
           locale={{emptyText:"Chưa có khoản thu của khách"}} columns={[
-            {title:"Ngày thực nhận", dataIndex:"date", render:(date:string)=>dayjs(date).format("DD/MM/YYYY")},
+            {title:"Ngày thực nhận", dataIndex:"date", render:(date:string, row) => <>
+              {dayjs(date).format("DD/MM/YYYY")}
+              {distributionLayout && canWrite && row.status === "CONFIRMED" && row.code.startsWith("HD-") &&
+                <span onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+                  <PaymentDateEditButton label="Sửa ngày thực nhận" onClick={() => setEditingReceiptDate({ code: row.code, date })} />
+                </span>}
+            </>},
             {title:"Tên khách hàng", render:()=>summary.name},
             {title:"Phương thức", render:(_,r)=>receiptMethodLabel(r)},
             {title:"Người trả", dataIndex:"payer", render:(name:string)=>name || "—"},
@@ -352,6 +407,8 @@ export function CustomerDetailPage() {
             {title:"Trạng thái", dataIndex:"status", render:(s:string)=>s==="VOID"?"Đã hủy":"Đã thu"}
           ]}/>
       </Card></>}
+      {editingReceiptDate && <CustomerPaymentDateModal customerId={customerId} receipt={editingReceiptDate}
+        onClose={() => setEditingReceiptDate(undefined)} onSaved={() => { setEditingReceiptDate(undefined); void load(); }} />}
       <Modal open={!!detailReceipt} title="Chi tiết phiếu thu" styles={{ footer: { borderTop: 0 } }} onCancel={()=>setDetailReceipt(undefined)}
         footer={<Space><AppActionButton tone="secondary" icon={<CloseOutlined />} onClick={()=>setDetailReceipt(undefined)}>Đóng</AppActionButton>
           {canWrite && shop===summary.shopCode && detailReceipt?.status==="CONFIRMED" && detailReceipt.code.startsWith("PT-KH-") &&
@@ -364,6 +421,26 @@ export function CustomerDetailPage() {
               payer:r.payer || summary.name,receiver:r.receiver || "",note:r.description.split(" · ").slice(2).join(" · ")});
             setDetailReceipt(undefined);
           }}>Sửa phiếu thu</AppActionButton>}
+          {distributionLayout && canWrite && detailReceipt?.status === "CONFIRMED" && detailReceipt.code.startsWith("HD-") &&
+            <AppActionButton tone="delete" icon={<CloseOutlined />} onClick={() => {
+              const receipt = detailReceipt;
+              Modal.confirm({
+                title: "Xóa lần thu này?",
+                content: `Khoản thực thu ${formatMoney(receipt.amount)} và khoản giảm ${formatMoney(receipt.discount ?? 0)} sẽ được hủy trên tất cả phiếu đã phân bổ. Công nợ sẽ được tính lại.`,
+                okText: "Xóa lần thu", cancelText: "Quay lại", okButtonProps: { danger: true }, autoFocusButton: "cancel",
+                onOk: async () => {
+                  try {
+                    await voidCustomerPayment(customerId, receipt.code.slice(3), dayjs(receipt.date).format("YYYY-MM-DD"));
+                  } catch (error) {
+                    message.error(toApiError(error).message);
+                    throw error;
+                  }
+                  setDetailReceipt(undefined);
+                  message.success("Đã hủy lần thu");
+                  await load();
+                },
+              });
+            }}>Xóa lần thu</AppActionButton>}
           {canWrite && shop === summary.shopCode && detailReceipt?.status === "CONFIRMED" && detailReceipt.transactionId != null &&
             <AppActionButton tone="delete" icon={<CloseOutlined />} onClick={() => {
               const receipt = detailReceipt;
@@ -503,7 +580,7 @@ export function CustomerDetailPage() {
         }} />}
 
       <Card
-        title={workshop ? "Phiếu bán" : "Hóa đơn"}
+        title={simpleSales ? "Phiếu bán" : "Hóa đơn"}
         extra={
           <Space wrap>
           {workshop ? <Select aria-label="Lọc phiếu bán theo tháng" value={month} style={{minWidth:140}} listHeight={192}
@@ -511,12 +588,16 @@ export function CustomerDetailPage() {
             builtinPlacements={{ bottomLeft: { points: ["tl", "bl"], offset: [0, 4], overflow: { adjustX: true, adjustY: false, shiftY: false } } }}
             getPopupContainer={trigger => trigger.parentElement ?? trigger}
             options={[{value:"",label:"Cả kỳ"}, ...months.map(value=>({value,label:dayjs(value+"-01").format("MM/YYYY")}))]}
-            onChange={setInvoiceMonth}/> : <Select aria-label="Khoảng xem hóa đơn" value={showWholePeriod ? "period" : "month"}
-            options={[{ value: "period", label: "Cả kỳ" }, { value: "month", label: "Tháng đang chọn", disabled: !workingYear.month }]}
-            onChange={value => setShowWholePeriod(value === "period")} />}
+            onChange={setInvoiceMonth}/> : <Select aria-label="Lọc hóa đơn theo tháng"
+            style={{ minWidth: 140 }} listHeight={240} placement="bottomLeft"
+            value={selectedDistributionMonth}
+            options={[{ value: "", label: "Cả kỳ" }, ...distributionMonths.map(value => ({
+              value, label: dayjs(value + "-01").format("MM/YYYY"),
+            }))]}
+            onChange={setDistributionMonth} />}
           {rangeFrom && rangeTo && <Typography.Text>{dayjs(rangeFrom).format("DD/MM/YYYY")} – {dayjs(rangeTo).format("DD/MM/YYYY")}</Typography.Text>}
-          {workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} loading={printingHistory} disabled={loading || !confirmed.length} onClick={()=>void printSales()}>{month ? "In phiếu bán tháng" : "In phiếu bán cả kỳ"}</AppActionButton>}
-          {!workshop && <Select
+          {simpleSales && <AppActionButton tone="print" icon={<PrinterOutlined />} loading={printingHistory} disabled={loading || !confirmed.length} onClick={()=>void printSales()}>{month || selectedDistributionMonth ? "In phiếu bán tháng" : "In phiếu bán cả kỳ"}</AppActionButton>}
+          {!simpleSales && <Select
             allowClear
             placeholder="Tất cả hóa đơn"
             style={{ width: 200 }}
@@ -529,10 +610,10 @@ export function CustomerDetailPage() {
               { value: "PAID", label: "Đã thanh toán" },
             ]}
           />}
-          {!workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} loading={printingHistory} onClick={() => void printHistory()}>
+          {!simpleSales && <AppActionButton tone="print" icon={<PrinterOutlined />} loading={printingHistory} onClick={() => void printHistory()}>
             In hóa đơn đã lọc
           </AppActionButton>}
-          {!workshop && canWrite && <>
+          {!simpleSales && canWrite && <>
             <Checkbox checked={selectable.length > 0 && selected.length === selectable.length}
               indeterminate={selected.length > 0 && selected.length < selectable.length} disabled={!selectable.length || loading}
               onChange={event => setSelectedIds(event.target.checked ? selectable.map(row => row.id) : [])}>
@@ -545,12 +626,12 @@ export function CustomerDetailPage() {
           </Space>
         }
       >
-        {workshop && <Descriptions bordered size="small" style={{marginBottom:16}} column={2}><Descriptions.Item label="Tổng kg đã giao">{deliveredWeightFormat.format(totalKg)} kg</Descriptions.Item><Descriptions.Item label="Tổng tiền hàng">{formatMoney(totalMoney)}</Descriptions.Item></Descriptions>}
+        {simpleSales && <Descriptions bordered size="small" style={{marginBottom:16}} column={2}><Descriptions.Item label="Tổng kg đã giao">{deliveredWeightFormat.format(totalKg)} kg</Descriptions.Item><Descriptions.Item label="Tổng tiền hàng">{formatMoney(totalMoney)}</Descriptions.Item></Descriptions>}
         <PagedTable<CustomerDocument>
           rowKey="id"
           loading={loading}
           dataSource={shownDocs}
-          rowSelection={!workshop && canWrite ? {
+          rowSelection={!simpleSales && canWrite ? {
             hideSelectAll: true,
             selectedRowKeys: selectedIds,
             preserveSelectedRowKeys: true,
@@ -562,7 +643,7 @@ export function CustomerDetailPage() {
             className: "app-row-clickable",
             onClick: () => setViewingId(row.id),
           })}
-          columns={workshop ? [
+          columns={simpleSales ? [
             { title:"Số phiếu", dataIndex:"documentCode" },
             { title:"Ngày giao", dataIndex:"documentDate", render:(v:string)=>dayjs(v).format("DD/MM/YYYY") },
             { title:"Khối lượng (kg)", dataIndex:"quantityKg", render:(v:number)=>v == null ? "—" : deliveredWeightFormat.format(v) },
@@ -714,13 +795,13 @@ export function CustomerDetailPage() {
         onClose={() => setDebtRangeOpen(false)}
         onCollect={canWrite ? invoices => { setDebtRangeOpen(false); setBatch(invoices); } : undefined}
       />}
-      {batch && <BatchDebtModal customerId={customerId} year={workingYear.year} invoices={batch}
+      {batch && <BatchDebtModal customerId={customerId} customerName={summary.name} year={workingYear.year} invoices={batch}
         onClose={() => setBatch(undefined)}
-        onPaid={receipt => {
+        onPaid={([receipt, ...additional]) => {
           setBatch(undefined);
           setSelectedIds([]);
           void load();
-          void showReceipt(receipt);
+          if (receipt) void showReceipt(receipt, additional);
         }} />}
       {receiptHtml && <PrintDocument title="Biên nhận thu nợ" html={receiptHtml} onClose={() => setReceiptHtml(undefined)} />}
 
@@ -746,19 +827,131 @@ export function CustomerDetailPage() {
   );
 }
 
-function BatchDebtModal({ customerId, year, invoices, onClose, onPaid }: {
+function CustomerPaymentDateModal({ customerId, receipt, onClose, onSaved }: {
   customerId: number;
-  year: number;
-  invoices: CustomerDocument[];
+  receipt: { code: string; date: string };
   onClose: () => void;
-  onPaid: (receipt: Receipt) => void;
+  onSaved: () => void;
 }) {
-  const [form] = Form.useForm<{ paymentDate: Dayjs; paymentMethod: string; collectedBy: string }>();
+  const original = dayjs(receipt.date);
+  const [date, setDate] = useState<Dayjs | null>(original);
+  const [saving, setSaving] = useState(false);
+  const changed = date != null && !date.isSame(original, "day");
+  return <Modal open title="Sửa ngày thực nhận" okText="Lưu" cancelText="Đóng" confirmLoading={saving}
+    okButtonProps={{ disabled: !changed }} onCancel={() => { if (!saving) onClose(); }}
+    onOk={async () => {
+      if (!date || !changed || saving) return;
+      setSaving(true);
+      try {
+        await editCustomerPaymentDate(customerId, receipt.code.slice(3), original.format("YYYY-MM-DD"), date.format("YYYY-MM-DD"));
+        message.success("Đã sửa ngày thực nhận");
+        onSaved();
+      } catch (error) {
+        message.error(toApiError(error).message);
+      } finally {
+        setSaving(false);
+      }
+    }}>
+    <Form layout="vertical">
+      <Form.Item label="Ngày thực nhận mới" htmlFor="customer-payment-new-date"
+        extra="Ngày áp dụng cho cả lần thu và các phiếu được phân bổ.">
+        <DatePicker id="customer-payment-new-date" format="DD/MM/YYYY" value={date} onChange={setDate} maxDate={dayjs()} />
+      </Form.Item>
+    </Form>
+  </Modal>;
+}
+
+type CollectionEntry = {
+  receiptId: string;
+  paymentDate?: Dayjs;
+  paymentMethod: string;
+  amount?: number;
+  discountAmount?: number;
+  note?: string;
+};
+
+function allocateCollections(selected: CustomerDocument[], entries: CollectionEntry[]) {
+  const preview = selected.map(row => ({ ...row, remaining: Number(row.remainingAmount), payment: 0, discountAmount: 0 }));
+  const ordered = entries.filter(entry => entry.paymentDate?.isValid() && (entry.amount ?? 0) > 0)
+    .sort((a, b) => a.paymentDate!.startOf("day").valueOf() - b.paymentDate!.startOf("day").valueOf());
+
+  const payments = ordered.map(entry => {
+    const day = entry.paymentDate!.format("YYYY-MM-DD");
+    let outstanding = (entry.amount ?? 0) + (entry.discountAmount ?? 0);
+    const lines = preview.flatMap(row => {
+      if (outstanding <= 0 || row.remaining <= 0 || row.documentDate.slice(0, 10) > day) return [];
+      const applied = Math.min(row.remaining, outstanding);
+      outstanding = Number((outstanding - applied).toFixed(4));
+      const expectedDebt = row.remaining;
+      row.remaining = Number((row.remaining - applied).toFixed(4));
+      return [{ row, expectedDebt, applied, amount: applied, discountAmount: 0 }];
+    });
+    let discountLeft = entry.discountAmount ?? 0;
+    for (const line of [...lines].reverse()) {
+      line.discountAmount = Math.min(discountLeft, Math.max(0, Math.ceil(line.applied) - 1));
+      line.amount = Number((line.applied - line.discountAmount).toFixed(4));
+      line.row.payment += line.amount;
+      line.row.discountAmount += line.discountAmount;
+      discountLeft -= line.discountAmount;
+    }
+    return {
+      entry, day, outstanding, discountLeft,
+      invoices: lines.map(({ row, amount, expectedDebt, discountAmount }) => ({ documentId: row.id, amount, expectedDebt, discountAmount })),
+    };
+  });
+  return { payments, preview };
+}
+
+function BatchDebtModal({ customerId, customerName, year, invoices, onClose, onPaid }: {
+  customerId: number;
+  customerName: string;
+  year: number;
+  invoices: CustomerDocument[] | "all";
+  onClose: () => void;
+  onPaid: (receipts: Receipt[]) => void;
+}) {
+  const [form] = Form.useForm<{ entries: CollectionEntry[]; collectedBy: string; paidBy: string }>();
   const [range, setRange] = useState<[string, string]>();
+  const [rows, setRows] = useState<CustomerDocument[]>(invoices === "all" ? [] : invoices);
+  const [loading, setLoading] = useState(invoices === "all");
+  const [selectedIds, setSelectedIds] = useState<number[]>();
+  const [customerBalance, setCustomerBalance] = useState<number>();
   const [saving, setSaving] = useState(false);
   const running = useRef(false);
-  const [receiptId] = useState(() => crypto.randomUUID());
-  const total = invoices.reduce((sum, invoice) => sum + Number(invoice.remainingAmount), 0);
+  const [firstEntry] = useState(() => ({ receiptId: crypto.randomUUID(), paymentMethod: "TRANSFER" }));
+  const entries = Form.useWatch("entries", form) ?? [];
+  const openInvoices = rows.filter(canCollectInvoice)
+    .sort((a, b) => a.documentDate.localeCompare(b.documentDate) || a.id - b.id);
+  const selected = openInvoices.filter(row => selectedIds == null || selectedIds.includes(row.id));
+  const total = Number(selected.reduce((sum, row) => sum + Number(row.remainingAmount), 0).toFixed(4));
+  const { payments, preview: selectedPreview } = allocateCollections(selected, entries);
+  const byId = new Map(selectedPreview.map(row => [row.id, row]));
+  const preview = openInvoices.map(row => byId.get(row.id) ?? { ...row, payment: 0, discountAmount: 0, remaining: row.remainingAmount });
+  const advanceAmount = payments.reduce((sum, payment) => sum + payment.outstanding, 0);
+  const cannotApplyDiscount = payments.some(payment => payment.discountLeft > 0);
+  const hasDiscount = entries.some(entry => (entry.discountAmount ?? 0) > 0);
+  const remaining = selectedPreview.reduce((sum, row) => sum + row.remaining, 0);
+  const balanceAfterCollection = customerBalance == null ? undefined : Math.round((
+    customerBalance - payments.reduce((sum, { entry, discountLeft }) =>
+      sum + (entry.amount ?? 0) + (entry.discountAmount ?? 0) - discountLeft, 0)
+  ) * 10000) / 10000;
+  useEffect(() => {
+    let active = true;
+    getCustomer(customerId).then(customer => {
+      if (active) setCustomerBalance(Number(customer.outstandingDebt));
+    }).catch(error => {
+      if (active) message.error(toApiError(error).message);
+    });
+    return () => { active = false; };
+  }, [customerId]);
+  useEffect(() => {
+    if (invoices !== "all") return;
+    let active = true;
+    listCustomerDocuments(customerId, "OPEN").then(result => { if (active) setRows(result); })
+      .catch(error => { if (active) message.error(toApiError(error).message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [customerId, invoices]);
   useEffect(() => {
     let active = true;
     getYearPeriod(year).then(period => {
@@ -766,31 +959,47 @@ function BatchDebtModal({ customerId, year, invoices, onClose, onPaid }: {
       const days: [string, string] = [period.periodFrom, period.periodTo];
       setRange(days);
       const today = dayjs();
-      if (!today.isBefore(days[0], "day") && !today.isAfter(days[1], "day") && !form.isFieldTouched("paymentDate")) {
-        form.setFieldValue("paymentDate", today);
+      if (!today.isBefore(days[0], "day") && !today.isAfter(days[1], "day") && !form.isFieldTouched(["entries", 0, "paymentDate"])) {
+        form.setFieldValue(["entries", 0, "paymentDate"], today);
       }
     }).catch(error => { if (active) message.error(toApiError(error).message); });
     return () => { active = false; };
   }, [form, year]);
 
-  return <Modal title={`Thu nợ ${invoices.length} hóa đơn`} open onCancel={saving ? undefined : onClose}
-    confirmLoading={saving} okText="Ghi thu và xem biên nhận" cancelText="Quay lại"
-    okButtonProps={{ disabled: !range || invoices.length > 500 }} cancelButtonProps={{ disabled: saving }}
+  return <Modal title={`Thu nợ · ${customerName}`} width={850} open onCancel={saving ? undefined : onClose}
+    confirmLoading={saving} okText="Ghi nhận" cancelText="Đóng"
+    okButtonProps={{ disabled: !range || loading || selected.length > 500 || !payments.length ||
+      payments.length !== entries.length || cannotApplyDiscount }}
+    cancelButtonProps={{ disabled: saving }}
+    footer={(_, { CancelBtn, OkBtn }) => <div className="supplier-payment-footer">
+      <div className="supplier-payment-total" aria-live="polite">
+        {payments.length > 0 ? "Còn phải trả trên các phiếu đã chọn" : "Tổng nợ đã chọn"} <strong>{formatMoney(payments.length > 0 ? remaining : total)}</strong>
+        {payments.length > 0 && balanceAfterCollection != null && <div>
+          {balanceAfterCollection < 0 ? "Khách trả trước còn dư" : "Tổng công nợ sau lần thu"}{" "}
+          <strong>{formatMoney(Math.abs(balanceAfterCollection))}</strong>
+        </div>}
+      </div>
+      <div className="supplier-payment-actions"><CancelBtn /><OkBtn /></div>
+    </div>}
     onOk={() => form.submit()}>
-    <p>Thu hết số còn nợ của các phiếu đã chọn: <strong>{formatMoney(total)}</strong>.</p>
-    {invoices.length > 500 && <Alert type="warning" message="Chọn tối đa 500 hóa đơn trong một đợt thu." />}
-    <Form form={form} layout="vertical" initialValues={{ paymentMethod: "CASH" }}
+    <Form form={form} layout="vertical" initialValues={{ entries: [firstEntry], collectedBy: "Hải", paidBy: customerName }}
       onFinish={async values => {
-        if (!range || running.current) return;
+        const plan = allocateCollections(selected, values.entries).payments;
+        if (!range || running.current || !plan.length || plan.length !== values.entries.length || selected.length > 500 ||
+          plan.some(payment => payment.discountLeft > 0)) return;
         running.current = true;
         setSaving(true);
-        const paymentDate = values.paymentDate.startOf("day").format("YYYY-MM-DD[T00:00:00]");
         try {
-          const items = await collectCustomerDebt({
-            customerId, paymentDate, paymentMethod: values.paymentMethod, collectedBy: values.collectedBy.trim(), receiptId,
-            invoices: invoices.map(invoice => ({ documentId: invoice.id, amount: Number(invoice.remainingAmount) })),
-          }, year);
-          onPaid({ date: paymentDate, method: paymentMethodLabel(values.paymentMethod), collector: values.collectedBy.trim(), items });
+          const collector = values.collectedBy.trim();
+          const requests = plan.map(({ entry, day, invoices, outstanding }) => ({
+            customerId, paymentDate: day + "T00:00:00", paymentMethod: entry.paymentMethod, collectedBy: collector,
+            receiptId: entry.receiptId, paidBy: values.paidBy.trim(), note: entry.note?.trim(), invoices, advanceAmount: outstanding,
+          }));
+          const results = await collectCustomerPayments(requests, year);
+          onPaid(results.map((items, index) => ({
+            date: requests[index].paymentDate, method: paymentMethodLabel(requests[index].paymentMethod), collector, items,
+            advanceAmount: requests[index].advanceAmount,
+          })));
         } catch (error) {
           message.error(toApiError(error).message);
         } finally {
@@ -798,17 +1007,68 @@ function BatchDebtModal({ customerId, year, invoices, onClose, onPaid }: {
           setSaving(false);
         }
       }}>
-      <Form.Item name="paymentDate" label="Ngày thực nhận tiền" rules={[{ required: true, message: "Chọn ngày nhận tiền" }]}>
-        <DatePicker format="DD/MM/YYYY" disabled={!range}
-          minDate={range ? dayjs(range[0]) : undefined} maxDate={range ? dayjs(range[1]) : undefined} />
-      </Form.Item>
-      <Form.Item name="paymentMethod" label="Hình thức thanh toán">
-        <Select options={[{ value: "CASH", label: "Tiền mặt" }, { value: "TRANSFER", label: "Chuyển khoản" }]} />
+      <div className="supplier-payment-fields">
+      <Form.Item name="paidBy" label="Người trả tiền" rules={requiredNameRules("Nhập người trả tiền", 80)}>
+        <Input maxLength={80} />
       </Form.Item>
       <Form.Item name="collectedBy" label="Người thu tiền" rules={requiredNameRules("Nhập người thu tiền", 80)}>
         <AutoComplete options={[{ value: "Hải" }, { value: "Thuấn" }]}><Input maxLength={80} /></AutoComplete>
       </Form.Item>
+      </div>
+      <Form.List name="entries">
+        {(fields, { add, remove }) => <>
+          {fields.map(field => <Card size="small" key={field.key} style={{ marginBottom: 16 }}
+            title={fields.length > 1 ? `Lần thu ${field.name + 1}` : undefined}
+            extra={fields.length > 1 && <AppActionButton tone="delete" icon={<CloseOutlined />}
+              aria-label={`Bỏ lần thu ${field.name + 1}`} onClick={() => remove(field.name)} />}>
+            <Form.Item name={[field.name, "receiptId"]} hidden><Input /></Form.Item>
+            <div className="supplier-payment-fields">
+              <Form.Item name={[field.name, "paymentDate"]} label="Ngày thực nhận tiền" rules={[{ required: true, message: "Chọn ngày nhận tiền" }]}>
+                <DatePicker format="DD/MM/YYYY" disabled={!range} minDate={range ? dayjs(range[0]) : undefined}
+                  maxDate={range ? dayjs(range[1]) : undefined} style={{ width: "100%" }} />
+              </Form.Item>
+              <Form.Item name={[field.name, "amount"]} label="Số tiền khách trả" validateTrigger={[]}
+                rules={[{ required: true, message: "Nhập số tiền khách trả" },
+                  { type: "number", min: 1, max: 999999999999999, message: "Số tiền thu không hợp lệ" }]}>
+                <InputNumber {...vndInputNumberProps} style={{ width: "100%" }} />
+              </Form.Item>
+              <Form.Item name={[field.name, "paymentMethod"]} label="Hình thức thanh toán">
+                <Select options={[{ value: "CASH", label: "Tiền mặt" }, { value: "TRANSFER", label: "Chuyển khoản" }]} />
+              </Form.Item>
+            </div>
+            <details className="sale-extra-fields">
+              <summary>Giảm nợ / Ghi chú</summary>
+              <div className="supplier-payment-fields">
+                <Form.Item name={[field.name, "discountAmount"]} label="Giảm nợ" validateTrigger={[]}
+                  rules={[{ type: "number", min: 0, max: 999999999999999, message: "Số tiền giảm không hợp lệ" }]}>
+                  <InputNumber {...vndInputNumberProps} placeholder="0" style={{ width: "100%" }} />
+                </Form.Item>
+                <Form.Item name={[field.name, "note"]} label="Ghi chú">
+                  <Input maxLength={500} placeholder="Mã giao dịch hoặc ghi chú" />
+                </Form.Item>
+              </div>
+            </details>
+          </Card>)}
+          <AppActionButton tone="secondary" icon={<PlusOutlined />} disabled={fields.length >= 30 || saving}
+            onClick={() => add({ receiptId: crypto.randomUUID(), paymentMethod: "TRANSFER" })}>Thêm lần thu</AppActionButton>
+        </>}
+      </Form.List>
     </Form>
+    <p>Mỗi lần thu được phân bổ từ phiếu cũ đến mới trong các phiếu đã chọn có ngày bán đến hết ngày nhận tiền.</p>
+    <Table rowKey="id" dataSource={preview} loading={loading} pagination={false} size="small" scroll={{ x: 560 }}
+      rowSelection={{ selectedRowKeys: selected.map(row => row.id), onChange: keys => setSelectedIds(keys.map(Number)) }}
+      locale={{ emptyText: "Không có phiếu còn nợ" }} columns={[
+        { title: "Phiếu bán", dataIndex: "documentCode" },
+        { title: "Ngày bán", dataIndex: "documentDate", render: value => dayjs(value).format("DD/MM/YYYY") },
+        { title: "Còn nợ", dataIndex: "remainingAmount", render: formatMoney },
+        { title: entries.length > 1 ? "Tổng thực thu" : "Thu lần này", dataIndex: "payment", render: formatMoney },
+        ...(hasDiscount ? [{ title: "Giảm nợ", dataIndex: "discountAmount", render: formatMoney }] : []),
+        { title: "Còn lại", dataIndex: "remaining", render: formatMoney },
+      ]} />
+    {advanceAmount > 0 && !cannotApplyDiscount && <Alert type="info" style={{ marginTop: 12 }}
+      message={`Khách trả trước ${formatMoney(advanceAmount)}. Khoản này được trừ vào số dư công nợ của khách.`} />}
+    {cannotApplyDiscount && <Alert type="warning" message="Mỗi phiếu được giảm trong đợt này cần có tiền thực thu." />}
+    {selected.length > 500 && <Alert type="warning" message="Chọn tối đa 500 hóa đơn trong một đợt thu." />}
   </Modal>;
 }
 
@@ -832,23 +1092,53 @@ function DebtPrintModal({
   const bankReady = hasBankAccount(selectedBank);
 
   useEffect(() => {
-    Promise.all([
-      getSettings().catch(() => null),
-      listBankAccounts().catch(() => [] as BankAccount[]),
-      listCustomerDocuments(customer.id, "OPEN", scope),
-    ])
-      .then(async ([settings, banks, docs]) => {
+    let active = true;
+    const distribution = customer.shopCode === "DISTRIBUTION";
+    async function loadPreview() {
+      try {
+        const [settings, banks, docs] = distribution
+          ? [
+              await getSettings().catch(() => null),
+              await listBankAccounts().catch(() => []),
+              await listCustomerDocuments(customer.id, "OPEN", scope),
+            ] as const
+          : await Promise.all([
+              getSettings().catch(() => null),
+              listBankAccounts().catch(() => []),
+              listCustomerDocuments(customer.id, "OPEN", scope),
+            ]);
+        if (!active) return;
         setShop(settings);
         setAccounts(banks);
         setBankId(banks.find((a) => a.isDefault)?.id ?? banks[0]?.id ?? null);
         const open = openDebtDocuments(docs);
-        setDebts(await Promise.all(open.map((row) => getDocument(row.id))));
-      })
-      .catch((error) => {
+        const documents: StockDocument[] = [];
+        if (distribution) {
+          for (const row of open) {
+            if (!active) return;
+            try {
+              documents.push(await getDocument(row.id));
+            } catch (error) {
+              const failure = toApiError(error);
+              if (failure.status === 401) await api.get("/api/v1/auth/me");
+              else if (failure.code !== "DATABASE_BUSY") throw error;
+              if (!active) return;
+              documents.push(await getDocument(row.id));
+            }
+          }
+        } else {
+          documents.push(...await Promise.all(open.map(row => getDocument(row.id))));
+        }
+        if (active) setDebts(documents);
+      } catch (error) {
+        if (!active) return;
         message.error(toApiError(error).message);
         onClose();
-      });
-  }, [customer.id, scope]);
+      }
+    }
+    void loadPreview();
+    return () => { active = false; };
+  }, [customer.id, customer.shopCode, scope]);
 
   useEffect(() => {
     if (!debts) return;
@@ -1010,7 +1300,7 @@ function InvoiceDetailModal({ documentId, workshop, onClose }: { documentId: num
                 Tiền hàng: <b>{formatMoney(doc.subtotal)}</b> · Giảm giá: <b>{formatMoney(doc.discountAmount)}</b> · {" "}
               </>}
               Tổng thanh toán: <b>{formatMoney(doc.totalAmount)}</b>
-              {!workshop && <>{" · "}Đã thu: <b>{formatMoney(doc.paidAmount)}</b>
+              {!workshop && <>{" · "}Đã thu: <b>{formatMoney((doc.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0))}</b>
               {" · "}Còn phải thu: <b>{formatMoney(Math.max(0, doc.totalAmount - doc.paidAmount))}</b></>}
             </>}
           </p>

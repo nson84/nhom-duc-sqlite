@@ -1,6 +1,6 @@
 # Chức năng finance
 
-Chỉ xuất CSV khi tháng hoặc kỳ đã chọn có khoảng ngày hợp lệ. Thu chi tải lại trạng thái tháng khi đổi kỳ trong cùng tháng.
+Thu chi tải lại trạng thái tháng khi đổi kỳ trong cùng tháng.
 
 Hai nhóm Công nợ hiển thị mỗi phiếu trong một thẻ tự xuống dòng theo chiều rộng khung. Lịch sử hiển thị một dòng tổng tiền cho mỗi ngày thu hoặc trả, bỏ phần giờ. Các giao dịch gốc vẫn được lưu riêng.
 
@@ -8,17 +8,30 @@ Mỗi nhóm có ba ô có viền riêng cho nợ đầu kỳ, số đã thu ho�
 
 Tab **Lãi gộp hóa đơn** ở cả hai sổ cho nhóm theo ngày lập phiếu hoặc theo tháng. Bảng nhóm cộng doanh thu và giá vật tư của hóa đơn bán ngoài, trước chi hoạt động và tiền công. Nhóm thiếu giá vốn hiện trạng thái thiếu dữ liệu.
 
+Phân phối dùng đơn giá thực tế từ phiếu nhập đã xác nhận gần nhất, cùng sản phẩm và loại nhôm, tính đến hết ngày giao. Nếu có nhiều phiếu trong ngày, ưu tiên phiếu có ID mới nhất. Đơn giá được tính từ tiền hàng chia số kg thực nhận. Phiếu bán cũ cũng được tính lại khi mở báo cáo.
+
 Nút **Thu nợ** và **Trả nhà cung cấp** mở phiếu gốc trực tiếp. Ngày thực thu hoặc thực trả quyết định tháng ghi sổ, độc lập với tháng đang xem ở Tổng quan. Form gợi ý hôm nay trong kỳ đang làm việc và số nợ còn lại. **Ghi nhận** lưu ngay nếu tháng đã mở. Tháng khóa cần xác nhận thêm; tháng chưa mở hoặc kỳ năm đã chốt từ chối ghi.
 
 Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cập nhật cùng thay đổi. Xem [mục lục](../../../../docs/feature.md) và [quy tắc chung](../../../../docs/requirements.md).
+
+Kết quả quyết toán lợi nhuận cả kỳ của Phân phối nằm trong Báo cáo. Kiểm kê và chốt thực hiện tại Tồn kho.
+Quyết toán cả kỳ của hai bên dùng cùng thứ tự và nhãn cho doanh thu, thực thu, phải thu, tiền nhập, tồn, hao hụt, chi phí và lãi. Thực thu lọc theo ngày nhận tiền. Phải thu Xưởng theo sổ khách, còn Phân phối theo phiếu bán của kỳ hoặc bản chốt. Khối lượng hao hụt và chi phí hao hụt hiện trên hai thẻ riêng. Xưởng ước tính tiền hao hụt theo giá bình quân nhôm có trong kỳ. Chi phí hao hụt đã nằm trong chi phí nhôm khi tính lãi.
+Khi kỳ Phân phối còn mở, Báo cáo ghi rõ **Lãi tạm tính (chưa chốt kỳ)** và ghi giá trị tồn theo sổ hoặc theo số đã kiểm kê. Kỳ đã chốt hiển thị **Lãi kỳ đã chốt**.
 
 Báo cáo, Thu chi và Công nợ dùng kỳ đang chọn ở Tổng quan. Bộ lọc tháng trong Báo cáo chỉ thu hẹp phạm vi trong kỳ. Công nợ chuyển kỳ dùng toàn kỳ.
 
 Khung Báo cáo giãn theo nội dung; bảng nhiều cột, gồm bảng tiền công, cuộn ngang trong bảng ở cửa sổ hẹp. Modal Thu chi dài cuộn thân và giữ footer nhìn thấy.
 
+Tab Tồn kho của Phân phối giữ tiêu đề cột trên một dòng và đặt phân trang ở đáy thẻ, cách mép dưới 12 px.
+
+Quyết toán cả kỳ Phân phối hiển thị riêng doanh thu phế liệu của sổ nếu có chứng từ xác nhận ghi riêng. Chi phí hoạt động dùng để chốt kỳ không gồm tiền công.
+
 Tab **Công nợ chuyển kỳ** ở Báo cáo hiển thị cả kỳ năm đã chọn của cửa hàng. Nợ khách và nợ nhà cung cấp ghi số phiếu, nợ đầu kỳ, số thu hoặc trả trong kỳ, nợ cũ cuối kỳ và tổng thanh toán theo ngày.
 
-Menu **Công nợ** mở trang riêng `/cong-no` cho Xưởng và Phân phối. Trang dùng kỳ năm đang chọn ở Tổng quan và hiển thị toàn bộ công nợ chuyển kỳ của cửa hàng.
+Phân phối ghi rõ hướng thu hoặc trả trên các thẻ nợ kỳ cũ của khách và nhà cung cấp. Danh sách khách nợ kỳ cũ theo phiếu mặc định lọc phiếu còn nợ hiện tại và có thể lọc phiếu đã thanh toán đủ. Mục **Xem lịch sử trả nợ** trên mỗi phiếu hiển thị ngày và số tiền từng lần, kể cả nhiều lần cùng ngày.
+
+Menu **Công nợ** của Xưởng mở trang riêng `/cong-no`. Phân phối xem công nợ chuyển kỳ trong tab tương ứng ở Báo cáo hoặc mở trực tiếp `/cong-no`. Trang dùng kỳ năm đang chọn ở Tổng quan và hiển thị toàn bộ công nợ chuyển kỳ của cửa hàng.
+Hai sổ dùng cùng nhãn thẻ tổng công nợ chuyển kỳ, ghi rõ nợ kỳ cũ của khách, khoản đã thu hoặc còn phải thu và nợ kỳ cũ phải trả nhà cung cấp, khoản đã trả hoặc còn phải trả.
 Trang và tab dùng chung ô tìm tên khách hoặc nhà cung cấp và số phiếu, hỗ trợ gõ không dấu. Mỗi nhóm lọc riêng theo số còn nợ hiện tại và phân trang tối đa 30 phiếu. Các thẻ tổng phản ánh cả kỳ khi tìm hoặc lọc danh sách.
 Form thanh toán công nợ cho chọn ngày thực tế từ ngày lập phiếu đến hôm nay, độc lập với kỳ đang xem. Chỉ lưu vào tháng đã mở thuộc kỳ chưa chốt, và hỏi xác nhận thêm nếu tháng đã khóa. Lịch sử hiển thị các khoản trước, trong và sau kỳ. Nút thanh toán chỉ hiện khi phiếu còn nợ hiện tại.
 
@@ -61,16 +74,16 @@ Phân phối hiển thị năm thẻ tổng hợp doanh thu và công nợ theo 
 |--|--|
 | File | `features/finance/ReportsPage.tsx` |
 | Ai dùng | Mọi role (tab lương ẩn Phân phối) |
-| API | reports profit / price-variance / sales-by-product / inventory / payroll |
+| API | reports profit / sales-by-product / inventory / payroll |
 
 **Tabs**
 1. **Doanh thu & lợi nhuận** — doanh thu, COGS, lãi gộp, LN thuần dự kiến, đã thu từ các hóa đơn lập trong kỳ (cộng cả lần trả sau ngày lập phiếu), chưa thu, nhập kỳ, lãi theo giá chuẩn; bảng theo ngày lập phiếu xếp ngày mới nhất trước. Cột số phiếu bán đếm cả phiếu chuyển nội bộ; doanh thu và đã thu loại chuyển nội bộ. Chi tiết phiếu nội bộ vẫn có trong tab lãi gộp hóa đơn với lãi bằng 0.
 3. **Bán theo sản phẩm** — mỗi cặp sản phẩm và loại nhôm trên phiếu là một dòng; bộ lọc sản phẩm chỉ hiển thị tên sản phẩm (không kèm mã sản phẩm).
 4. **Tồn / biến động kho** — mỗi cặp sản phẩm và loại nhôm trong kho là một dòng.
-5. **Hao hụt Phân phối** — tổng hao hụt và thừa kiểm kê hiển thị theo tấn trong hai thẻ cùng kích thước, kèm phiếu điều chỉnh trong khoảng ngày và liên kết đến Tồn kho để nhập số cân thực tế.
+5. **Hao hụt Phân phối** — tổng hao hụt và thừa kiểm kê hiển thị theo kg trong hai thẻ cùng kích thước, kèm phiếu điều chỉnh trong khoảng ngày và liên kết đến Tồn kho để nhập số cân thực tế.
 6. **Tiền công** — Admin + Xưởng; theo năm
 
-Xưởng và Phân phối xuất CSV theo tab được hỗ trợ. Tab doanh thu và lợi nhuận của Xưởng hiển thị số liệu quyết toán theo năm, gồm trạng thái kiểm kê, doanh thu, tiền thực thu, chi phí và lãi quản trị.
+Tab doanh thu và lợi nhuận của Xưởng hiển thị số liệu quyết toán theo năm, gồm trạng thái kiểm kê, doanh thu, tiền thực thu, chi phí và lãi quản trị.
 
 Ô **Năm xem báo cáo** lấy ngày đầu/cuối kỳ đã chốt hoặc kỳ dự kiến, đồng thời chọn cùng năm cho quyết toán Xưởng và tiền công.
 
@@ -80,7 +93,7 @@ Phân phối ghi nước, bánh cho đội giao nhôm, bảo trì trong chi phí
 
 Báo cáo Phân phối hiển thị doanh thu, thực thu và công nợ.
 Tab **Doanh thu & Lợi nhuận** hiển thị tổng kết kỳ ở chế độ **Cả kỳ** và nhóm thẻ tổng hợp tháng ở chế độ **Theo tháng**. Bảng chi tiết theo ngày có ở cả hai chế độ.
-Tổng kết kỳ Phân phối tách **Giá vốn hàng bán** và **Hao hụt (giá trị)**. Hao hụt tính theo chênh lệch giá trị tồn trước và sau các điều chỉnh kiểm kê bằng cùng phương pháp định giá tồn cuối kỳ. Lãi kỳ dùng tổng hai khoản.
+Tổng kết kỳ Phân phối hiển thị **Hao hụt (giá trị)**. Hao hụt tính theo chênh lệch giá trị tồn trước và sau các điều chỉnh kiểm kê bằng cùng phương pháp định giá tồn cuối kỳ. Lãi kỳ tính cả giá vốn hàng bán và hao hụt.
 
 Tab Doanh thu & Lợi nhuận ở cả Xưởng và Phân phối hiển thị quyết toán lợi nhuận cả năm (gồm trạng thái Đã chốt năm / Đã kiểm kê đủ / Tạm tính theo tồn sổ, doanh thu, đã thu, còn phải thu, tiền nhập, giá trị tồn cuối năm sau kiểm kê, giá vốn & hao hụt, chi phí hoạt động và lãi cả năm), mặc định xem phạm vi Cả năm (Từ đầu kỳ) và cho phép chuyển sang Theo tháng đang chọn. Sổ thu chi gom khoản thu bán hàng và chi trả hàng nhập theo **ngày phiếu kho gốc** trong kỳ (kể cả thanh toán được ghi sau kỳ), còn chi phí độc lập theo ngày chi. Cột ngày trên từng khoản giữ ngày thực thu/chi để đối chiếu; không thay đổi ngày giao dịch trong cơ sở dữ liệu.
 

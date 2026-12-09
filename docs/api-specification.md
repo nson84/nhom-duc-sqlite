@@ -23,11 +23,13 @@ Hai API tăng ca nhận thêm `payUnit: HOUR | SESSION` (thiếu thì mặc đ�
 | POST | `/bank-accounts/{id}/default` | Đặt mặc định |
 | DELETE | `/bank-accounts/{id}` | Xóa tài khoản QR |
 | GET | `/dashboard/summary?from&to` | Doanh thu, tiền thu, lãi gộp, chi phí, tồn, tiền công, kg nhập và kg giao. Trả thêm `externalPurchaseAmount`, `internalTransferAmount` và `purchaseAfterInternalTransfer` (riêng Phân phối) |
-| POST | `/dashboard/distribution-close?from&to&annual=true&year=2026` | Chốt năm Phân phối theo khoảng ngày tự chọn; `year` là tên kỳ. Kỳ liền sau phải bắt đầu ngày tiếp theo. |
+| GET | `/dashboard/distribution-year-report?year` | Quyết toán kỳ Phân phối. `actualCashCollected` là tiền thực thu bán hàng và phế liệu theo ngày giao dịch. `shrinkageKg` là khối lượng hao hụt thuần từ các điều chỉnh kiểm kê trong khoảng báo cáo. |
+| POST | `/dashboard/distribution-close?from&to&annual=true&year=2026` | Chốt năm Phân phối từ số kiểm kê đã lưu. `year` là tên kỳ. Kỳ liền sau bắt đầu ngày tiếp theo. |
+| POST | `/dashboard/distribution-close/reconcile?from&to&year=2026` | Nhận `{ items }` theo cấu trúc dòng kiểm kê của `/stock-balances/count` và lưu cùng giao dịch chốt kỳ Phân phối. |
 | GET | `/dashboard/year-end?year` | Bản số dư chốt năm theo sổ đang chọn; `data: null` nếu chưa chốt. Gồm `periodFrom`, `periodTo`, `inventoryKg`, `inventoryValue`, `customerDebt`, `supplierDebt`, `profit`, `closedAt` |
 | GET | `/dashboard/year-periods` | Danh sách kỳ đã lưu của sổ hiện tại theo thứ tự ngày bắt đầu. Trả cùng cấu trúc với `/dashboard/year-period`. `year` là mã tra cứu nội bộ. |
 | POST | `/dashboard/year-reopen?year` | Mở lại bản chốt năm của sổ đang đăng nhập để sửa kiểm kê. Từ chối nếu có bản chốt phụ thuộc hoặc kho Phân phối đã biến động sau ngày chốt. |
-| GET | `/reports/annual-book?year&shopCode` | Dữ liệu sổ cuối năm: khách, phiếu bán/nhập, thanh toán, thu chi, công thợ, tồn kho. `transfersOut`/`transferItems` chứa phiếu xuất nội bộ Phân phối trong kỳ; `purchases` của Xưởng gồm phiếu nhập nội bộ trước kỳ để đối chiếu. Xưởng/Phân phối chỉ xem sổ của mình; Admin bị từ chối. |
+| GET | `/reports/annual-book?year&shopCode` | Dữ liệu sổ cuối năm: khách, phiếu bán/nhập, thanh toán, thu chi, công thợ, tồn kho. `customers[].payments` của Xưởng liệt kê ngày và số tiền thực thu từng lần từ đầu kỳ đến lúc in. `transfersOut`/`transferItems` chứa phiếu xuất nội bộ Phân phối trong kỳ; `purchases` của Xưởng gồm phiếu nhập nội bộ trước kỳ để đối chiếu. Xưởng/Phân phối chỉ xem sổ của mình; Admin bị từ chối. |
 | GET | `/stock-movements?productId` | Nhận thêm cặp `from`, `to` theo ngày. Trả toàn bộ biến động trong khoảng đã chọn hoặc tối đa 500 dòng gần nhất nếu bỏ cả hai. |
 | GET | `/dashboard/charts?from&to` | Theo ngày, múi giờ Việt Nam, `to` tính đến hết ngày |
 
@@ -68,7 +70,10 @@ Giá nhập tham khảo được quản lý theo loại nhôm (`category_purchas
 | GET/POST | `/customers` | Sổ khách theo shop; Admin `?scope=all` xem gộp |
 | GET/PUT | `/customers/{id}` | Chi tiết / sửa khách; GET trả `totalSales`, `receivedAmount`, `outstandingDebt`, `deliveredKg` |
 | GET | `/customers/{id}/documents` | Hóa đơn bán của khách (`paymentStatus`, `OPEN` = còn nợ) |
-| POST | `/stock-documents/payments/batch` | Thu hết nợ các phiếu bán ngoài được chọn của một khách. Body gồm `customerId`, `paymentDate`, `paymentMethod`, `collectedBy`, `receiptId` (UUID) và `invoices[{documentId, amount}]` (tối đa 500). Dùng kỳ và tháng của ngày thu. Trả danh sách phiếu cùng khoản thu để in biên nhận. |
+| POST | `/stock-documents/payments/batch` | Ghi thu nợ các phiếu bán ngoài của một khách. Body gồm `customerId`, `paymentDate`, `paymentMethod`, `collectedBy`, `receiptId` (UUID), `invoices[{documentId, amount, expectedDebt?, discountAmount?}]` (tối đa 500), và tùy chọn `paidBy`, `note`. Phân phối gửi `expectedDebt` khi thu một phần hoặc có giảm nợ. `amount` là thực thu, `discountAmount` là khoản giảm nợ theo phiếu, tính bằng đồng nguyên. |
+| POST | `/stock-documents/payments/multiple` | Ghi nhận cùng lúc 1–30 lần thu của một khách Phân phối. Body gồm `payments`, mỗi phần tử có cấu trúc như yêu cầu `payments/batch` và UUID riêng. `advanceAmount` là phần tiền thực thu ghi vào số dư trả trước, có thể gửi với `invoices: []` nếu toàn bộ khoản thu là tiền trả trước. Kết quả phân bổ trả về theo ngày thực nhận, giữ thứ tự nhập với khoản cùng ngày. |
+| PUT | `/stock-documents/customer-payments/{customerId}/{paymentId}/date` | Phân phối đổi ngày thực nhận của dòng lịch sử thu. Body gồm `previousDate` và `date`. Các khoản phân bổ thuộc cùng lần thu ở ngày cũ và các dòng Thu chi được cập nhật trong một giao dịch. |
+| POST | `/stock-documents/customer-payments/{customerId}/{paymentId}/void?previousDate=YYYY-MM-DD` | Phân phối hủy cả lần thu, gỡ các khoản phân bổ và tính lại trạng thái công nợ trong một giao dịch. Sổ Thu chi giữ giao dịch ở trạng thái đã hủy. |
 | GET/POST | `/customers/{id}/reminders` | Lịch nhắc nợ |
 | GET | `/customers/due-reminders` | Nhắc đến hạn chưa xong |
 | PUT | `/stock-documents/{id}/customer` | Gắn / gỡ `customerId` trên phiếu bán |
@@ -80,7 +85,7 @@ Giá nhập tham khảo được quản lý theo loại nhôm (`category_purchas
 | GET | `/products` | SP: mã, tên, ảnh, trạng thái, tổng tồn gộp |
 | POST / PUT | `/products` / `/products/{id}` | Chỉ mã/tên/ảnh/trạng thái; đơn vị kg/tạ/tấn tự tạo |
 | POST/PUT | stock documents items | Bắt buộc `categoryId`; phiếu bán xưởng nhận kg/tạ/tấn, lưu `quantityBase` là kg nhôm thành phẩm |
-| GET | `/reports/price-variance?from&to&categoryId` | Chênh lệch giá nhập thực tế so với giá nhập chuẩn |
+| GET | `/reports/price-variance?from&to&categoryId` | Chênh lệch giá nhập thực tế so với giá nhập chuẩn. Giao diện báo cáo hiện tại không gọi API này. |
 
 Quy tắc bắt buộc:
 
@@ -93,7 +98,7 @@ Quy tắc bắt buộc:
 
 | Method | Đường dẫn | Ghi chú |
 | --- | --- | --- |
-| GET | `/factory/years/{year}/report` | Khối lượng, hao hụt, doanh thu, chi phí nhôm và lãi năm. Chỉ cộng phiếu nhập và bán thành phẩm có ngày thuộc kỳ, kể cả kỳ đầu tiên. Lãi và hao hụt `null` nếu chưa kiểm kê. Kỳ đã chốt trả lãi từ bản chốt nếu có. |
+| GET | `/factory/years/{year}/report` | Khối lượng, hao hụt, doanh thu, chi phí nhôm và lãi năm. Chỉ cộng phiếu nhập và bán thành phẩm có ngày thuộc kỳ, kể cả kỳ đầu tiên. `customerReceivable` cộng số dư phải thu từng khách đến mốc báo cáo theo sổ Xưởng. `estimatedLossValue` định giá kg hao hụt theo giá bình quân của tồn đầu kỳ và hàng nhập trong kỳ. Lãi và hao hụt `null` nếu chưa kiểm kê. Kỳ đã chốt trả lãi từ bản chốt nếu có. |
 | GET/PUT | `/factory/years/{year}/count` | Xem/lưu tổng kiểm kê cùng `periodFrom`, `periodTo`; đầu kỳ lấy số cuối kỳ trước khi có |
 | GET/PUT | `/factory/years/{year}/raw-counts` | Xem/lưu kg nguyên liệu theo loại và các lớp phiếu nhập gần nhất. Mỗi dòng có `openingKg` từ kiểm kê trước và `purchasedKg`, `deliveredKg` chỉ trong kỳ. Báo lỗi nếu lịch sử nhập không đủ để định giá. |
 | GET | `/factory/purchase-costs` | Các dòng nhập xưởng đã xác nhận và chưa đảo, dùng làm lựa chọn giá tham chiếu |
@@ -187,11 +192,11 @@ PUT /api/v1/finance/transactions/{id} dùng các trường của yêu cầu lậ
 
 POST /api/v1/holidays cho phép tạo lịch ngày lễ tương lai trong kỳ đang làm việc khi không ghi mức công, thưởng hay người đã nhận. PUT ghi thưởng giữ kiểm tra mở tháng và kỳ công.
 
-GET /api/v1/stock-documents lấy giao giữa from/to và kỳ đã chọn cho danh sách thường. GET /api/v1/dashboard/monthly-book trả stockAtClose và reconciliationBlock cho bản xem trước Phân phối. GET /api/v1/reports/inventory trả inventoryValue cuối khoảng ngày cho Phân phối, null nếu không đủ lớp giá; CSV thể hiện cùng mốc.
+GET /api/v1/stock-documents lấy giao giữa from/to và kỳ đã chọn cho danh sách thường. GET /api/v1/dashboard/monthly-book trả stockAtClose và reconciliationBlock cho bản xem trước Phân phối. GET /api/v1/reports/inventory trả inventoryValue cuối khoảng ngày cho Phân phối, null nếu không đủ lớp giá.
 
 Phiếu nhập nhà cung cấp nhận và trả trường freightAmount. Xác nhận phiếu có cước dương tạo một giao dịch chi phí hoạt động cùng ngày với reference_type STOCK_DOCUMENT và reference_id là ID phiếu nhập. Sửa và đảo phiếu đồng bộ khoản chi.
 
-GET /api/v1/suppliers trả danh mục và số công nợ toàn lịch sử. GET /suppliers/{id} trả hồ sơ và phiếu nhập đã xác nhận. POST /suppliers nhận name, phone, note và documentId tùy chọn. GET /suppliers/unlinked liệt kê phiếu cũ chưa gắn. PUT /suppliers/{id}/documents nhận documentId để gắn phiếu. GET /stock-documents/{id}?supplierHistory=true đọc phiếu của nhà cung cấp cùng cửa hàng qua các kỳ.
+GET /api/v1/suppliers trả danh mục và số công nợ toàn lịch sử. Phân phối có thể gửi `from` và `to` để giới hạn theo ngày phiếu nhập, gồm cả hai mốc. GET /suppliers/{id} trả hồ sơ và phiếu nhập đã xác nhận. POST /suppliers nhận name, phone, note và documentId tùy chọn. GET /suppliers/unlinked liệt kê phiếu cũ chưa gắn. PUT /suppliers/{id}/documents nhận documentId để gắn phiếu. GET /stock-documents/{id}?supplierHistory=true đọc phiếu của nhà cung cấp cùng cửa hàng qua các kỳ.
 
 PUT /api/v1/suppliers/{id} cập nhật tên, số điện thoại và ghi chú của hồ sơ. GET /api/v1/suppliers/{id} trả quantityKg cho từng phiếu.
 

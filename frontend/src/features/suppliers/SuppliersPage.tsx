@@ -1,13 +1,16 @@
-import { Button, Card, Col, Descriptions, Input, Modal, Row, Select, Space, Statistic, Table, message } from "antd";
+import { Alert, Button, Card, Col, Descriptions, Input, Modal, Row, Select, Space, Statistic, Table, message } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
 import { StockDocumentDetailModal } from "../stock/DocumentsPage";
+import { PaymentDateEditButton } from "../stock/PaymentDateEditor";
 import { SupplierForm } from "./SupplierForm";
 import { useShop } from "../shop/shop-store";
 import { useCanWrite } from "../auth/auth-store";
+import { getYearPeriod, type YearPeriod } from "../dashboard/dashboard-api";
+import { useWorkingYear } from "../dashboard/working-year";
 import { SupplierPaymentDateModal, SupplierPaymentModal, SupplierPaymentParticipantsModal } from "./SupplierPaymentModal";
 import {
   getSupplier, linkSupplierPurchase, listSuppliers, listUnlinkedPurchases,
@@ -20,6 +23,8 @@ export function SuppliersPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const shop = useShop();
+  const { year } = useWorkingYear(shop);
+  const [period, setPeriod] = useState<YearPeriod>();
   const canWrite = useCanWrite();
   const [rows, setRows] = useState<SupplierSummary[]>([]);
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof getSupplier>>>();
@@ -46,17 +51,31 @@ export function SuppliersPage() {
     let active = true;
     setLoading(true);
     if (!id) setDetail(undefined);
-    const request = id
-      ? getSupplier(id).then((data) => { if (active) setDetail(data); })
-      : listSuppliers().then((data) => { if (active) setRows(data); });
-    void request.catch((error) => {
+    async function load() {
+      const current = shop === "DISTRIBUTION" ? await getYearPeriod(year) : undefined;
+      if (!active) return;
+      setPeriod(current);
+      if (id) {
+        const data = await getSupplier(id);
+        if (active) setDetail(data);
+      } else {
+        const data = current && !current.started ? [] : await listSuppliers(current
+          ? { from: current.periodFrom, to: current.periodTo } : undefined);
+        if (active) setRows(data);
+      }
+    }
+    void load().catch((error) => {
       if (!active) return;
       setDetail(undefined);
       setRows([]);
       message.error(toApiError(error).message);
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [id, shop, version]);
+  }, [id, shop, version, year]);
+
+  const periodLabel = shop === "DISTRIBUTION" && period && (period.started
+    ? <span>Cả kỳ · {dateLabel(period.periodFrom)} – {dateLabel(period.periodTo)}</span>
+    : <Alert showIcon type="info" message="Chọn kỳ đã bắt đầu ở Tổng quan để xem số liệu nhà cung cấp." />);
 
   if (!id) {
     const search = query.trim().toLocaleLowerCase("vi");
@@ -77,6 +96,7 @@ export function SuppliersPage() {
         </Row>
         <Input.Search aria-label="Tìm nhà cung cấp" placeholder="Tìm tên hoặc số điện thoại"
           value={query} onChange={(event) => setQuery(event.target.value)} allowClear style={{ maxWidth: 360, marginBottom: 16 }} />
+        {periodLabel && <div style={{ marginBottom: 12 }}>{periodLabel}</div>}
         <Table rowKey="id" loading={loading} scroll={{ x: 700 }} pagination={{ pageSize: 30 }}
           onRow={(row) => ({ onClick: () => navigate("/nha-cung-cap/" + row.id), style: { cursor: "pointer" } })}
           dataSource={rows.filter((row) => row.name.toLocaleLowerCase("vi").includes(search) || row.phone?.includes(search))}
@@ -92,14 +112,18 @@ export function SuppliersPage() {
     );
   }
 
-  const purchases = detail?.purchases ?? [];
+  const allPurchases = detail?.purchases ?? [];
+  const purchases = shop === "DISTRIBUTION" ? allPurchases.filter(row => {
+    const date = row.documentDate.slice(0, 10);
+    return period?.started && date >= period.periodFrom && date <= period.periodTo;
+  }) : allPurchases;
   const sum = (field: "total" | "paid" | "debt" | "quantityKg") => purchases.reduce((total, row) => total + row[field], 0);
   return (
     <Card title={detail?.supplier.name ?? "Chi tiết nhà cung cấp"} loading={loading}
       extra={<Space wrap><Link to="/nha-cung-cap">Danh sách nhà cung cấp</Link>
         {shop === "DISTRIBUTION" && <>
           <Button disabled={!detail} onClick={openPaymentHistory}>Lịch sử trả nợ</Button>
-          {canWrite && <Button type="primary" disabled={!detail || !purchases.some(row => row.debt > 0)}
+          {canWrite && <Button type="primary" disabled={!detail || !allPurchases.some(row => row.debt > 0)}
             onClick={() => setPaying(true)}>Trả nợ</Button>}
         </>}
         <Button disabled={!detail} onClick={() => setEditing(true)}>Sửa thông tin</Button>
@@ -107,6 +131,7 @@ export function SuppliersPage() {
           try { setUnlinked(await listUnlinkedPurchases()); }
           catch (error) { message.error(toApiError(error).message); }
         }}>Gắn phiếu cũ</Button></Space>}>
+      {periodLabel && <div style={{ marginBottom: 12 }}>{periodLabel}</div>}
       <Descriptions column={{ xs: 1, md: 3 }} bordered size="small" style={{ marginBottom: 16 }}>
         {detail?.supplier.phone && <Descriptions.Item label="Số điện thoại">{detail.supplier.phone}</Descriptions.Item>}
         {detail?.supplier.note && <Descriptions.Item label="Ghi chú">{detail.supplier.note}</Descriptions.Item>}
@@ -127,7 +152,7 @@ export function SuppliersPage() {
           { title: "Cước đã chi", dataIndex: "freight", align: "right", render: (value) =>
             shop === "DISTRIBUTION" ? formatMoney(value ?? 0) : value > 0 ? formatMoney(value) : "—" },
         ]} />
-      {paying && detail && shop === "DISTRIBUTION" && <SupplierPaymentModal supplier={detail.supplier} purchases={purchases}
+      {paying && detail && shop === "DISTRIBUTION" && <SupplierPaymentModal supplier={detail.supplier} purchases={allPurchases}
         onClose={() => setPaying(false)} onSaved={() => { setPaying(false); openPaymentHistory(); }} />}
       {showPayments && detail && shop === "DISTRIBUTION" && <Modal open width={800}
         title={`Lịch sử trả nợ · ${detail.supplier.name}`} footer={null} onCancel={() => setShowPayments(false)}>
@@ -135,7 +160,7 @@ export function SuppliersPage() {
           columns={[
             { title: "Ngày thực trả", dataIndex: "paymentDate", render: (value: string, row) => <>
               {dateLabel(value)}
-              {canWrite && <div><Button type="link" size="small" onClick={() => setEditingPaymentDate(row)}>Sửa ngày</Button></div>}
+              {canWrite && <PaymentDateEditButton label="Sửa ngày thực trả" onClick={() => setEditingPaymentDate(row)} />}
             </> },
             { title: "Phiếu nhập", render: (_, row) => row.allocations.map(allocation => (
               <div key={allocation.documentId}>
@@ -162,7 +187,7 @@ export function SuppliersPage() {
       </Modal>}
       {editingPaymentDate && detail && shop === "DISTRIBUTION" && canWrite &&
         <SupplierPaymentDateModal supplierId={detail.supplier.id} payment={editingPaymentDate}
-          latestPurchaseDate={purchases.find(purchase => editingPaymentDate.allocations.some(row => row.documentId === purchase.id))?.documentDate}
+          latestPurchaseDate={allPurchases.find(purchase => editingPaymentDate.allocations.some(row => row.documentId === purchase.id))?.documentDate}
           onClose={() => setEditingPaymentDate(undefined)}
           onSaved={() => { setEditingPaymentDate(undefined); openPaymentHistory(); }} />}
       {editingParticipants && detail && shop === "DISTRIBUTION" &&

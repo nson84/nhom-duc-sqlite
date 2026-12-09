@@ -104,7 +104,8 @@ public final class FactoryDtos {
 			BigDecimal openingValue, BigDecimal purchaseValue, BigDecimal closingValue,
 			BigDecimal materialCost, BigDecimal finishedRevenue, BigDecimal serviceRevenue, BigDecimal scrapRevenue,
 			BigDecimal payrollCost, BigDecimal otherExpenses, BigDecimal estimatedProfit,
-			BigDecimal finishedCashCollected, BigDecimal scrapCashCollected) {
+			BigDecimal finishedCashCollected, BigDecimal scrapCashCollected, BigDecimal customerReceivable,
+			BigDecimal estimatedLossValue) {
 	}
 
 	public record CustomerYearRow(long documentId, String documentCode,

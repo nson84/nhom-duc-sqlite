@@ -51,7 +51,9 @@ export type DistributionYearReport = {
   periodTo: string;
   uncountedItems: number;
   revenue: number;
+  scrapRevenue: number;
   cashCollected: number;
+  actualCashCollected?: number;
   customerDebt: number;
   supplierDebt: number;
   openingValue: number;
@@ -60,6 +62,7 @@ export type DistributionYearReport = {
   endingKg: number | null;
   endingValue: number | null;
   materialCost: number | null;
+  shrinkageKg?: number | null;
   shrinkageValue: number | null;
   operatingExpenses: number;
   profit: number | null;
@@ -77,10 +80,6 @@ export async function listYearPeriods(): Promise<YearPeriod[]> {
 
 export async function getYearPeriod(year: number): Promise<YearPeriod> {
   return (await api.get<Envelope<YearPeriod>>("/api/v1/dashboard/year-period", { params: { year } })).data.data;
-}
-
-export async function getMonthClosed(month: string): Promise<boolean> {
-  return (await api.get<Envelope<boolean>>("/api/v1/dashboard/month-close", { params: { month } })).data.data;
 }
 
 export type MonthStatus = "NOT_OPEN" | "OPEN" | "CLOSED";
@@ -135,6 +134,9 @@ export async function getCharts(from: string, to: string): Promise<DashboardPoin
   return response.data.data;
 }
 
-export async function closeDistribution(from: string, to: string, year: number) {
-  return (await api.post<Envelope<NonNullable<DashboardSummary["closing"]>>>("/api/v1/dashboard/distribution-close", null, { params: { from, to, annual: true, year } })).data.data;
+export async function closeDistribution(from: string, to: string, year: number,
+  items: { productId: number; categoryId: number; countedQuantityKg: number; scrapKg: number }[]) {
+  return (await api.post<Envelope<NonNullable<DashboardSummary["closing"]>>>(
+    "/api/v1/dashboard/distribution-close/reconcile", { items }, { params: { from, to, year } },
+  )).data.data;
 }

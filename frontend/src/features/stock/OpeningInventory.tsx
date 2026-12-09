@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ResponsiveTable } from "../../components/PagedTable";
 import { api } from "../../services/api-client";
 import { toApiError } from "../../services/error-handler";
+import { kgQuantityFormat } from "../products/product-stock-unit";
 import { useShop } from "../shop/shop-store";
 
 type Opening = {
@@ -11,10 +12,11 @@ type Opening = {
   rows: { categoryId: number; category: string; rawKg: number; scrapKg: number | null }[];
   totalRawKg: number; totalScrapKg: number | null; message: string;
 };
-const kg = (value: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(value) + " kg";
+const workshopKgFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
 
 export function OpeningInventory({ year, month }: { year: number; month?: string | null }) {
   const shop = useShop();
+  const kg = (value: number) => (shop === "DISTRIBUTION" ? kgQuantityFormat : workshopKgFormat).format(value) + " kg";
   const [opening, setOpening] = useState<Opening>();
   const [error, setError] = useState("");
   useEffect(() => {

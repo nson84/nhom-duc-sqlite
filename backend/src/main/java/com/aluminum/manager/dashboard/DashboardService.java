@@ -235,8 +235,9 @@ public class DashboardService {
 				""", range);
 		DashboardSummary summary = summary(from, to);
 		BigDecimal internalOut = internalTransferAmount(range, shops.currentId());
-		BigDecimal profit = summary.revenue().subtract(opening.value()).subtract(purchases)
-				.add(internalOut).add(ending.value()).subtract(summary.operatingExpenses());
+		BigDecimal profit = summary.revenue().add(distributionScrapRevenue(range))
+				.subtract(opening.value()).subtract(purchases).add(internalOut).add(ending.value())
+				.subtract(distributionOperatingExpenses(range));
 		jdbc.update("""
 				INSERT INTO distribution_period_closings(shop_id, period_from, period_to, quantity_kg, inventory_value, profit)
 				VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (shop_id, period_from, period_to) DO UPDATE SET
@@ -318,7 +319,9 @@ public class DashboardService {
 	private record CountMovement(long productId, long categoryId, long documentId, String date,
 	                             BigDecimal before, BigDecimal change) {}
 
-	private BigDecimal inventoryShrinkageValue(DateRange range) {
+	private record InventoryShrinkage(BigDecimal kg, BigDecimal value) {}
+
+	private InventoryShrinkage inventoryShrinkage(DateRange range) {
 		long shopId = shops.currentId();
 		var movements = jdbc.query("""
 				SELECT m.product_id, m.category_id, d.id, m.movement_at, m.quantity_delta_base,
@@ -333,6 +336,7 @@ public class DashboardService {
 				""", (rs, i) -> new CountMovement(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4),
 				rs.getBigDecimal(6), rs.getBigDecimal(5)), shopId, SqlDialect.bindDateTime(range.from().atStartOfDay()),
 				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()));
+		BigDecimal kg = movements.stream().map(CountMovement::change).reduce(BigDecimal.ZERO, BigDecimal::add).negate();
 		BigDecimal value = BigDecimal.ZERO;
 		for (var movement : movements) {
 			var layers = jdbc.query("""
@@ -348,10 +352,10 @@ public class DashboardService {
 					shopId, movement.productId(), movement.categoryId(), movement.date(), movement.documentId(), movement.date(), movement.documentId());
 			BigDecimal before = valueOfLayers(movement.before(), layers);
 			BigDecimal after = valueOfLayers(movement.before().add(movement.change()), layers);
-			if (before == null || after == null) return null;
+			if (before == null || after == null) return new InventoryShrinkage(kg, null);
 			value = value.add(before.subtract(after));
 		}
-		return scale(value);
+		return new InventoryShrinkage(kg, scale(value));
 	}
 
 	public record DistributionYearReport(
@@ -361,7 +365,9 @@ public class DashboardService {
 			LocalDate periodTo,
 			int uncountedItems,
 			BigDecimal revenue,
+			BigDecimal scrapRevenue,
 			BigDecimal cashCollected,
+			BigDecimal actualCashCollected,
 			BigDecimal customerDebt,
 			BigDecimal supplierDebt,
 			BigDecimal openingValue,
@@ -370,6 +376,7 @@ public class DashboardService {
 			BigDecimal endingKg,
 			BigDecimal endingValue,
 			BigDecimal materialCost,
+			BigDecimal shrinkageKg,
 			BigDecimal shrinkageValue,
 			BigDecimal operatingExpenses,
 			BigDecimal profit) {}
@@ -379,8 +386,8 @@ public class DashboardService {
 		YearEndBalanceService.Period period = yearEndBalances.period(year);
 		if (!period.started()) {
 			return new DistributionYearReport(year, "NOT_STARTED", period.periodFrom(), period.periodTo(), 0,
-					BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-					BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null, null, BigDecimal.ZERO, null);
+					BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+					BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null, null, null, BigDecimal.ZERO, null);
 		}
 		LocalDate from = period.periodFrom();
 		LocalDate today = LocalDate.now(clock);
@@ -389,6 +396,14 @@ public class DashboardService {
 				: (period.plannedEnd() != null && !period.plannedEnd().isAfter(today) ? period.plannedEnd() : period.periodTo());
 		DateRange range = range(from, to);
 		DashboardSummary sum = summary(from, to);
+		BigDecimal scrapRevenue = distributionScrapRevenue(range);
+		BigDecimal actualCashCollected = money("""
+				SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
+				WHERE transaction_type = 'INCOME' AND status = 'CONFIRMED' AND is_internal = 0
+				  AND (category = 'SALE_RECEIPT' OR reference_type = 'SCRAP_SALE')
+				  AND transaction_date >= ? AND transaction_date < ?
+				""", range);
+		BigDecimal operatingExpenses = distributionOperatingExpenses(range);
 		BigDecimal purchases = money("""
 				SELECT COALESCE(decimal_sum(total_amount), '0') FROM stock_documents
 				WHERE document_type = 'PURCHASE' AND status = 'CONFIRMED'
@@ -397,7 +412,7 @@ public class DashboardService {
 		BigDecimal internalOut = internalTransferAmount(range, shops.currentId());
 		Valuation opening = safeValuation(range.from());
 		BigDecimal openingVal = opening != null ? opening.value() : BigDecimal.ZERO;
-		BigDecimal shrinkageValue = inventoryShrinkageValue(range);
+		InventoryShrinkage shrinkage = inventoryShrinkage(range);
 		if (period.closed()) {
 			YearEndBalanceService.Balance bal = yearEndBalances.get(year);
 			BigDecimal endingKg = bal != null ? bal.inventoryKg() : BigDecimal.ZERO;
@@ -405,11 +420,11 @@ public class DashboardService {
 			BigDecimal profit = bal != null ? bal.profit() : null;
 			BigDecimal materialCost = openingVal.add(purchases).subtract(internalOut).subtract(endingValue);
 			return new DistributionYearReport(year, "CLOSED", from, to, 0,
-					sum.revenue(), sum.cashCollected(),
+					sum.revenue(), scrapRevenue, sum.cashCollected(), actualCashCollected,
 					bal != null ? bal.customerDebt() : sum.customerDebt(),
 					bal != null ? bal.supplierDebt() : sum.supplierDebt(),
 					openingVal, purchases, internalOut, endingKg, endingValue,
-					materialCost, shrinkageValue, sum.operatingExpenses(), profit);
+					materialCost, shrinkage.kg(), shrinkage.value(), operatingExpenses, profit);
 		}
 		String cutoff = SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay());
 		Integer uncounted = jdbc.queryForObject("""
@@ -430,16 +445,34 @@ public class DashboardService {
 		int remainingUncounted = uncounted == null ? 0 : uncounted;
 		if (opening == null || ending == null) {
 			return new DistributionYearReport(year, "MISSING_COUNT", from, to, remainingUncounted,
-					sum.revenue(), sum.cashCollected(), sum.customerDebt(), sum.supplierDebt(),
-					openingVal, purchases, internalOut, null, null, null, shrinkageValue, sum.operatingExpenses(), null);
+					sum.revenue(), scrapRevenue, sum.cashCollected(), actualCashCollected, sum.customerDebt(), sum.supplierDebt(),
+					openingVal, purchases, internalOut, null, null, null, shrinkage.kg(), shrinkage.value(), operatingExpenses, null);
 		}
 		BigDecimal materialCost = opening.value().add(purchases).subtract(internalOut).subtract(ending.value());
-		BigDecimal profit = sum.revenue().subtract(materialCost).subtract(sum.operatingExpenses());
+		BigDecimal profit = sum.revenue().add(scrapRevenue).subtract(materialCost).subtract(operatingExpenses);
 		String status = remainingUncounted == 0 ? "COUNTED" : "ESTIMATED";
 		return new DistributionYearReport(year, status, from, to, remainingUncounted,
-				sum.revenue(), sum.cashCollected(), sum.customerDebt(), sum.supplierDebt(),
+				sum.revenue(), scrapRevenue, sum.cashCollected(), actualCashCollected, sum.customerDebt(), sum.supplierDebt(),
 				opening.value(), purchases, internalOut, ending.quantity(), ending.value(),
-				materialCost, shrinkageValue, sum.operatingExpenses(), profit);
+				materialCost, shrinkage.kg(), shrinkage.value(), operatingExpenses, profit);
+	}
+
+	private BigDecimal distributionScrapRevenue(DateRange range) {
+		return scale(jdbc.queryForObject("""
+				SELECT COALESCE(decimal_sum(total_amount), '0') FROM factory_scrap_sales
+				WHERE shop_id = ? AND status = 'CONFIRMED' AND sale_date >= ? AND sale_date < ?
+				""", BigDecimal.class, shops.currentId(),
+				SqlDialect.bindDateTime(range.from().atStartOfDay()),
+				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay())));
+	}
+
+	private BigDecimal distributionOperatingExpenses(DateRange range) {
+		return money("""
+				SELECT COALESCE(decimal_sum(amount), '0') FROM financial_transactions
+				WHERE transaction_type = 'EXPENSE' AND status = 'CONFIRMED'
+				  AND category IN ('OPERATING_EXPENSE', 'MAINTENANCE', 'OTHER_EXPENSE')
+				  AND transaction_date >= ? AND transaction_date < ?
+				""", range);
 	}
 
 	private Valuation safeValuation(LocalDate cutoff) {

@@ -9,6 +9,7 @@ import { formatMoney } from "../../utils/money";
 import { PaymentModal } from "../stock/DocumentsPage";
 import { addPayment, getCarryoverDocument, type StockDocument } from "../stock/stock-api";
 import { useCanWrite } from "../auth/auth-store";
+import { useShop } from "../shop/shop-store";
 
 type Invoice = {
   id: number;
@@ -20,23 +21,24 @@ type Invoice = {
   paidInPeriod: number;
   remainingDebt: number;
   currentDebt: number;
-  payments: { date: string; amount: number }[];
+  payments: { date: string; amount: number; discountAmount?: number }[];
 };
 type Report = { from: string; to: string; invoices: Invoice[] };
 const date = (value: string) => dayjs(value).format("DD/MM/YYYY");
 const searchText = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
 
-function DebtInvoices({ rows, type, canWrite, from, to, onPay }: {
+function DebtInvoices({ rows, type, canWrite, from, to, onPay, customerDetails }: {
   rows: Invoice[];
   type: Invoice["type"];
   canWrite: boolean;
   from: string;
   to: string;
   onPay: (id: number) => void;
+  customerDetails: boolean;
 }) {
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState(customerDetails ? "outstanding" : "all");
   const keyword = searchText(query.trim());
   const matches = rows.filter(row =>
     searchText(`${row.party ?? ""} ${row.code}`).includes(keyword) &&
@@ -69,7 +71,7 @@ function DebtInvoices({ rows, type, canWrite, from, to, onPay }: {
     {matches.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không tìm thấy phiếu phù hợp" />}
     {matches.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE).map(row => {
       const payments = new Map<string, number>();
-      for (const payment of row.payments) {
+      for (const payment of customerDetails ? [] : row.payments) {
         const day = dayjs(payment.date).format("YYYY-MM-DD");
         payments.set(day, (payments.get(day) ?? 0) + Number(payment.amount));
       }
@@ -89,7 +91,20 @@ function DebtInvoices({ rows, type, canWrite, from, to, onPay }: {
           <span>Còn nợ cuối kỳ <b>{formatMoney(row.remainingDebt)}</b></span>
           <span>Còn nợ hiện tại <b>{formatMoney(row.currentDebt)}</b></span>
         </div>
-        {payments.size > 0 && <div style={{ marginTop: 8 }}>
+        {customerDetails && <details style={{ marginTop: 8 }}>
+          <summary>Xem lịch sử trả nợ</summary>
+          {row.payments.length === 0 ? <Typography.Text type="secondary">Chưa có lần trả nợ</Typography.Text>
+            : <ol>
+              {row.payments.map((payment, index) => {
+                const day = dayjs(payment.date).format("YYYY-MM-DD");
+                return <li key={index}>
+                  {date(day)} · {formatMoney(payment.amount)}{payment.discountAmount ? ` · Giảm nợ ${formatMoney(payment.discountAmount)}` : ""}
+                  {day > to ? " (sau kỳ)" : day < from ? " (trước kỳ)" : ""}
+                </li>;
+              })}
+            </ol>}
+        </details>}
+        {!customerDetails && payments.size > 0 && <div style={{ marginTop: 8 }}>
           {Array.from(payments, ([day, amount]) => <div key={day}>
             <Typography.Text type="secondary">{paidLabel} ngày {date(day)} · {formatMoney(amount)}{day > to ? " (sau kỳ)" : day < from ? " (trước kỳ)" : ""}</Typography.Text>
           </div>)}
@@ -101,6 +116,7 @@ function DebtInvoices({ rows, type, canWrite, from, to, onPay }: {
 }
 
 export function CarryoverDebtReport({ year }: { year: number }) {
+  const shop = useShop();
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
   const [paying, setPaying] = useState<StockDocument>();
@@ -134,18 +150,21 @@ export function CarryoverDebtReport({ year }: { year: number }) {
       description="Tổng thu hoặc trả trong kỳ dùng ngày thanh toán thuộc kỳ. Lịch sử trên từng phiếu hiển thị cả các lần ngoài kỳ." />
     {error && <Alert type="error" showIcon message={error} />}
     {(["SALE", "PURCHASE"] as const).map((type) => {
+      const receivable = type === "SALE";
+      const customerDetails = shop === "DISTRIBUTION" && receivable;
       const rows = report?.invoices.filter((row) => row.type === type) ?? [];
-      const paidLabel = type === "SALE" ? "Đã thu nợ cũ trong kỳ" : "Đã trả nợ cũ trong kỳ";
+      const paidLabel = receivable ? "Đã thu nợ kỳ cũ của khách" : "Đã trả nợ kỳ cũ cho nhà cung cấp";
       const total = (key: "openingDebt" | "paidInPeriod" | "remainingDebt") =>
         formatMoney(rows.reduce((sum, row) => sum + row[key], 0));
       return <section key={type} style={{ minWidth: 0 }}>
-        <h3>{type === "SALE" ? "Phải thu chuyển kỳ" : "Phải trả nhà cung cấp chuyển kỳ"}</h3>
+        <h3>{receivable ? "Phải thu chuyển kỳ" : "Phải trả nhà cung cấp chuyển kỳ"}</h3>
         {report && <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-          <Col xs={24} md={8}><Card size="small" style={{ height: "100%" }}><Statistic title="Nợ đầu kỳ" value={total("openingDebt")} /></Card></Col>
+          <Col xs={24} md={8}><Card size="small" style={{ height: "100%" }}><Statistic title={receivable ? "Nợ kỳ cũ của khách" : "Nợ kỳ cũ phải trả nhà cung cấp"} value={total("openingDebt")} /></Card></Col>
           <Col xs={24} md={8}><Card size="small" style={{ height: "100%" }}><Statistic title={paidLabel} value={total("paidInPeriod")} /></Card></Col>
-          <Col xs={24} md={8}><Card size="small" style={{ height: "100%" }}><Statistic title="Nợ cũ cuối kỳ" value={total("remainingDebt")} /></Card></Col>
+          <Col xs={24} md={8}><Card size="small" style={{ height: "100%" }}><Statistic title={receivable ? "Khách còn phải trả nợ kỳ cũ" : "Còn phải trả nợ kỳ cũ cho nhà cung cấp"} value={total("remainingDebt")} /></Card></Col>
         </Row>}
-        {report ? <DebtInvoices rows={rows} type={type} from={report.from} to={report.to} canWrite={canWrite} onPay={id => void startPayment(id)} />
+        {report && customerDetails && <h4>Danh sách khách nợ kỳ cũ theo phiếu</h4>}
+        {report ? <DebtInvoices rows={rows} type={type} from={report.from} to={report.to} canWrite={canWrite} customerDetails={customerDetails} onPay={id => void startPayment(id)} />
           : !error && <Spin />}
       </section>;
     })}

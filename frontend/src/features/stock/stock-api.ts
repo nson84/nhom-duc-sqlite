@@ -51,6 +51,7 @@ export type DocumentItem = {
 };
 
 export type Payment = {
+  customerDiscountAmount?: number;
   supplierDiscountAmount?: number;
   supplierPaymentTotal?: number | null;
   id: number;
@@ -274,23 +275,40 @@ export async function addPayment(
   return (await api.post<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}/payments`, input, { params: period })).data.data;
 }
 
-export type BatchCollectionItem = { documentId: number; documentCode: string; documentDate: string; amount: number };
+export type BatchCollectionItem = { documentId: number; documentCode: string; documentDate: string; amount: number; discountAmount?: number };
 
-export async function collectCustomerDebt(input: {
+type CustomerCollectionInput = {
   customerId: number;
   paymentDate: string;
   paymentMethod: string;
   collectedBy: string;
   receiptId: string;
-  invoices: { documentId: number; amount: number }[];
-}, workingYear: number) {
-  return (await api.post<Envelope<BatchCollectionItem[]>>("/api/v1/stock-documents/payments/batch", input, {
-    params: { workingYear, workingMonth: input.paymentDate.slice(0, 7) },
+  paidBy?: string;
+  note?: string;
+  advanceAmount?: number;
+  invoices: { documentId: number; amount: number; expectedDebt?: number; discountAmount?: number }[];
+};
+
+export async function collectCustomerPayments(payments: CustomerCollectionInput[], workingYear: number) {
+  return (await api.post<Envelope<BatchCollectionItem[][]>>("/api/v1/stock-documents/payments/multiple", { payments }, {
+    params: { workingYear, workingMonth: null },
   })).data.data;
 }
 
 export async function editPaymentDate(id: number, paymentId: number, date: string) {
   return (await api.put<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}/payments/${paymentId}/date`, { date })).data.data;
+}
+
+export async function editCustomerPaymentDate(customerId: number, paymentId: string, previousDate: string, date: string) {
+  await api.put(`/api/v1/stock-documents/customer-payments/${customerId}/${paymentId}/date`, { previousDate, date }, {
+    params: { workingYear: null, workingMonth: null },
+  });
+}
+
+export async function voidCustomerPayment(customerId: number, paymentId: string, previousDate: string) {
+  await api.post(`/api/v1/stock-documents/customer-payments/${customerId}/${paymentId}/void`, null, {
+    params: { previousDate, workingYear: null, workingMonth: null },
+  });
 }
 
 export async function listBalances(params: { q?: string; onlyInStock?: boolean }) {
@@ -303,10 +321,6 @@ export async function getDeliveredByCategory(params: { from?: string; to?: strin
   return (await api.get<Envelope<DeliveredByCategoryRow[]>>("/api/v1/stock-documents/delivered-by-category", { params: {
     from: params.from, to: params.to, customerIds: params.customerIds?.join(","), categoryId: params.categoryId, scope: params.scope,
   } })).data.data;
-}
-
-export async function saveInventoryCount(items: { productId: number; categoryId: number; countedQuantityKg: number; scrapKg?: number }[], countDate: string) {
-  return (await api.post<Envelope<InventoryCountResult>>("/api/v1/stock-balances/count", { items, countDate })).data.data;
 }
 
 export async function listMovements(productId: number, from: string, to: string) {

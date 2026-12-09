@@ -637,7 +637,11 @@ public class YearEndBalanceService {
 
     private BigDecimal debt(String type, String cutoff) {
         String payment = "SALE".equals(type)
-                ? "SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id AND p.payment_date < ?"
+                ? """
+                    SELECT decimal_sum(decimal_add(p.amount, COALESCE(f.discount_vnd, 0)))
+                    FROM sales_payments p LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
+                    WHERE p.document_id = d.id AND p.payment_date < ?
+                    """
                 : "SELECT decimal_sum(decimal_add(f.amount, f.supplier_discount_amount)) FROM financial_transactions f WHERE f.reference_type = 'STOCK_DOCUMENT' "
                 + "AND f.reference_id = d.id AND f.category = 'PURCHASE_PAYMENT' "
                 + "AND f.status = 'CONFIRMED' AND f.transaction_date < ?";

@@ -12,13 +12,9 @@ import com.aluminum.manager.finance.FinanceDtos.PurchasePriceVarianceRowDto;
 import com.aluminum.manager.finance.FinanceDtos.TransactionDto;
 import com.aluminum.manager.finance.FinanceDtos.VoidTransactionRequest;
 import jakarta.validation.Valid;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -124,19 +120,4 @@ public class FinanceController {
 		return ApiResponse.ok(service.payrollReport(year, from, to), null);
 	}
 
-	@GetMapping("/reports/export")
-	public ResponseEntity<byte[]> export(
-			@RequestParam(defaultValue = "profit") String type,
-			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-			@RequestParam(required = false) Long productId,
-			@RequestParam(required = false) Long categoryId,
-			@RequestParam(required = false) Integer year) {
-		String csv = service.exportCsv(type, from, to, productId, categoryId, year);
-		String filename = "bao-cao-" + type + ".csv";
-		return ResponseEntity.ok()
-				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
-				.contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-				.body(csv.getBytes(StandardCharsets.UTF_8));
-	}
 }

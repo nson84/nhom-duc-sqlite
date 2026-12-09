@@ -16,6 +16,7 @@ import com.aluminum.manager.config.SqliteDatabase;
 import com.aluminum.manager.customer.CustomerDtos.*;
 import com.aluminum.manager.customer.CustomerService;
 import com.aluminum.manager.dashboard.DashboardService;
+import com.aluminum.manager.dashboard.DashboardController;
 import com.aluminum.manager.dashboard.InventoryCarryoverService;
 import com.aluminum.manager.dashboard.MonthlyBookController;
 import com.aluminum.manager.dashboard.YearEndBalanceService;
@@ -134,6 +135,7 @@ class SqliteBusinessLifecycleTest {
 	@Autowired private SupplierController suppliers;
 	@Autowired private MonthlyBookController monthlyBook;
 	@Autowired private DashboardService dashboard;
+	@Autowired private DashboardController dashboardController;
 	@Autowired private InventoryCarryoverService carryover;
 	@Autowired private FactoryService factory;
 	@Autowired private AttendanceService attendance;
@@ -488,8 +490,6 @@ class SqliteBusinessLifecycleTest {
 		assertFalse(finance.inventoryReport(periodFrom, periodTo, null).isEmpty());
 		assertNotNull(finance.summary(periodFrom, periodTo));
 		assertNotNull(finance.profitReport(periodFrom, periodTo));
-		assertTrue(finance.exportCsv("payroll", periodFrom, periodTo, null, null, m1.getYear())
-				.contains("CLOSED"));
 
 		var book = annualBook.book(y1, ShopContext.MANUFACTURING);
 		assertEquals(y1, book.year());
@@ -686,11 +686,10 @@ class SqliteBusinessLifecycleTest {
 		assertEquals("VOID", finance.voidTransaction(exp2.id(), "Ghi nhầm").status());
 
 		// Physical inventory count at end of m2: book = 350 kg, counted = 340 kg, scrap = 4 kg -> loss = 6 kg
-		var countRes = stockDocs.applyPhysicalCount(
-				List.of(new InventoryCountItemRequest(prod.id(), cat.id(), new BigDecimal("340"), new BigDecimal("4"))),
-				to.atTime(23, 59, 59));
-		assertEquals(1, countRes.adjustedItems());
-		assertBd("10", countRes.shortageKg());
+		var count = new DashboardController.DistributionClosingCount(
+				List.of(new InventoryCountItemRequest(prod.id(), cat.id(), new BigDecimal("340"), new BigDecimal("4"))));
+		assertThrows(BusinessException.class, () -> dashboardController.reconcileDistributionClosing(from, to, 2025, count));
+		assertEquals(movementCountBefore, jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements", Integer.class));
 
 		// Month close -> reopen -> close
 		assertTrue(yearPeriods.closeMonth(2025, m2));
@@ -702,7 +701,7 @@ class SqliteBusinessLifecycleTest {
 		assertFalse(dashboard.charts(from, to).isEmpty());
 		assertNotEquals("CLOSED", dashboard.distributionYearReport(2025).status());
 
-		var closing = dashboard.closeDistribution(from, to, true, 2025);
+		var closing = dashboardController.reconcileDistributionClosing(from, to, 2025, count).data();
 		assertBd("340", closing.quantityKg());
 		assertBd("23600000", closing.inventoryValue());
 		// Profit = rev(13,950,000) - open(0) - purch(34,000,000) + internal(0) + end(23,600,000) - exp(350,000) = 3,200,000
@@ -722,7 +721,6 @@ class SqliteBusinessLifecycleTest {
 		assertEquals(1, invReport.size());
 		assertBd("340", invReport.get(0).closingQuantityBase());
 		assertBd("23600000", invReport.get(0).inventoryValue());
-		assertTrue(finance.exportCsv("profit", from, to, null, null, 2025).contains("13950000"));
 
 		// Annual book, reopenYear -> re-close, and carryover to 2026
 		var ppBook = annualBook.book(2025, ShopContext.DISTRIBUTION);
@@ -843,6 +841,9 @@ class SqliteBusinessLifecycleTest {
 		var supplierTotals = suppliers.list().data().get(0);
 		assertBd("60000000", supplierTotals.paid());
 		assertBd("234800000", supplierTotals.debt());
+		var receiptDay = transferAt.toLocalDate();
+		assertBd("294800000", suppliers.list(receiptDay, receiptDay).data().get(0).total());
+		assertBd("0", suppliers.list(receiptDay.plusDays(1), null).data().get(0).total());
 		assertBd("650000", suppliers.detail(supplier.id()).data().purchases().get(0).freight());
 		assertBd("5896", suppliers.detail(supplier.id()).data().purchases().get(0).quantityKg());
 		var secondDraft = stockDocs.createDraft(new DocumentRequest("PURCHASE", transferAt, "DŨNG", null,

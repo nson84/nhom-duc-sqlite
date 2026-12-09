@@ -1034,15 +1034,38 @@ public class StockDocumentService {
 	// ---------- Payments ----------
 
 	@Transactional
+	public List<List<StockDtos.BatchCollectionItem>> collectMultiple(List<StockDtos.BatchCollectionRequest> payments) {
+		if (!shops.isDistribution()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN, "Thu nợ nhiều lần chỉ dành cho Phân phối", null);
+		}
+		long customerId = payments.get(0).customerId();
+		if (payments.stream().anyMatch(payment -> payment.customerId() != customerId)
+				|| payments.stream().map(StockDtos.BatchCollectionRequest::receiptId).distinct().count() != payments.size()) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Các lần thu phải thuộc cùng một khách và có mã riêng", null);
+		}
+		var sorted = payments.stream().sorted(Comparator.comparing(StockDtos.BatchCollectionRequest::paymentDate)).toList();
+		return sorted.stream().map(this::collectBatch).toList();
+	}
+
+	@Transactional
 	public List<StockDtos.BatchCollectionItem> collectBatch(StockDtos.BatchCollectionRequest request) {
+		BigDecimal advance = request.advanceAmount() == null ? BigDecimal.ZERO : request.advanceAmount();
+		if (advance.signum() < 0 || advance.signum() > 0 && !shops.isDistribution()
+				|| advance.signum() == 0 && request.invoices().isEmpty()) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Khoản trả trước hoặc danh sách phiếu không hợp lệ", null);
+		}
 		var lines = request.invoices().stream()
 				.sorted(java.util.Comparator.comparingLong(StockDtos.BatchCollectionLine::documentId)).toList();
 		if (lines.stream().map(StockDtos.BatchCollectionLine::documentId).distinct().count() != lines.size()) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Danh sách có phiếu trùng", null);
 		}
+		if (!shops.isDistribution() && lines.stream().anyMatch(line -> line.expectedDebt() != null || line.discountAmount() != null)) {
+			throw new BusinessException(ErrorCode.FORBIDDEN, "Thu một phần theo đợt chỉ dành cho Phân phối", null);
+		}
 		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shops.currentId());
 		var documents = lines.stream().map(line -> lock(line.documentId())).toList();
 		yearPeriods.requireWorkingDate(request.paymentDate());
+		if (advance.signum() > 0) recordCustomerAdvance(request, advance);
 		for (var doc : documents) {
 			Integer valid = jdbc.queryForObject("""
 					SELECT COUNT(*) FROM stock_documents
@@ -1059,27 +1082,71 @@ public class StockDocumentService {
 		for (int i = 0; i < lines.size(); i++) {
 			var line = lines.get(i);
 			var doc = documents.get(i);
+			long discount = line.discountAmount() == null ? 0 : line.discountAmount();
 			var key = "batch-" + request.receiptId() + "-" + doc.id();
+			requireCustomerPaymentNotVoided(key);
 			var existing = jdbc.query("""
-					SELECT amount, payment_date FROM sales_payments WHERE document_id = ? AND idempotency_key = ?
+					SELECT p.amount, p.payment_date, COALESCE(f.discount_vnd, 0) AS discount
+					FROM sales_payments p LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
+					WHERE p.document_id = ? AND p.idempotency_key = ?
 					""", (rs, index) -> new StockDtos.BatchCollectionItem(doc.id(), doc.code(),
-						SqlDialect.readDateTime(rs, "payment_date"), rs.getBigDecimal("amount")), doc.id(), key);
+						SqlDialect.readDateTime(rs, "payment_date"), rs.getBigDecimal("amount"), rs.getLong("discount")), doc.id(), key);
 			if (!existing.isEmpty()) {
 				var previous = existing.get(0);
-				if (previous.amount().compareTo(line.amount()) != 0 || !previous.documentDate().equals(request.paymentDate())) {
+				if (previous.amount().compareTo(line.amount()) != 0 || previous.discountAmount() != discount
+						|| !previous.documentDate().equals(request.paymentDate())) {
 					throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Đợt thu đã được ghi với thông tin khác", null);
 				}
 			} else {
 				BigDecimal outstanding = jdbc.queryForObject("SELECT total_amount FROM stock_documents WHERE id = ?",
 						BigDecimal.class, doc.id()).subtract(paid(doc.id(), doc.type()));
-				if (outstanding.compareTo(line.amount()) != 0)
+				BigDecimal expectedDebt = line.expectedDebt() == null ? line.amount() : line.expectedDebt();
+				if (outstanding.compareTo(expectedDebt) != 0)
 					throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Số còn nợ đã thay đổi. Hãy tải lại danh sách phiếu", null);
+				if (discount < 0 || line.amount().add(BigDecimal.valueOf(discount)).compareTo(outstanding) > 0)
+					throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Số tiền hoặc ngày thu không hợp lệ với phiếu bán", null);
 				addPayment(doc.id(), new PaymentRequest(line.amount(), request.paymentMethod(), request.paymentDate(),
-						"Thu nợ theo đợt " + request.receiptId(), key, request.collectedBy(), null));
+						request.note() == null || request.note().isBlank() ? "Thu nợ theo đợt " + request.receiptId() : request.note().trim(),
+						key, request.collectedBy(), request.paidBy()), true, BigDecimal.ZERO, discount);
 			}
-			result.add(new StockDtos.BatchCollectionItem(doc.id(), doc.code(), doc.date(), line.amount()));
+			result.add(new StockDtos.BatchCollectionItem(doc.id(), doc.code(), doc.date(), line.amount(), discount));
 		}
 		return result;
+	}
+
+	private void recordCustomerAdvance(StockDtos.BatchCollectionRequest request, BigDecimal amount) {
+		long shopId = shops.currentId();
+		if (jdbc.queryForObject("SELECT COUNT(*) FROM customers WHERE id=? AND shop_id=?", Integer.class,
+				request.customerId(), shopId) != 1 || !List.of("CASH", "TRANSFER").contains(request.paymentMethod())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Khách hàng hoặc phương thức thanh toán không hợp lệ", null);
+		}
+		String key = "batch-" + request.receiptId() + "-advance";
+		String date = SqlDialect.bindDateTime(request.paymentDate());
+		String description = "Khách trả trước" + (blank(request.note()) == null ? "" : " · " + request.note().trim());
+		String existingCode = jdbc.query("""
+				SELECT transaction_code FROM financial_transactions WHERE idempotency_key=?
+				""", (rs, index) -> rs.getString(1), key).stream().findFirst().orElse(null);
+		String code = existingCode == null
+				? sequences.nextCode("FINANCE_INCOME", request.paymentDate().toLocalDate()) : existingCode;
+		int inserted = jdbc.update("""
+				INSERT INTO financial_transactions (shop_id, transaction_code, transaction_date, transaction_type,
+				  category, amount, reference_type, reference_id, description, idempotency_key, receipt_method,
+				  receipt_payer, receipt_receiver, status)
+				VALUES (?, ?, ?, 'INCOME', 'SALE_RECEIPT', ?, 'CUSTOMER_RECEIPT', ?, ?, ?, ?, ?, ?, 'CONFIRMED')
+				ON CONFLICT(idempotency_key) DO NOTHING
+				""", shopId, code, date, amount, request.customerId(), description, key,
+				request.paymentMethod(), blank(request.paidBy()), request.collectedBy().trim());
+		if (inserted == 0 && jdbc.queryForObject("""
+				SELECT COUNT(*) FROM financial_transactions WHERE shop_id=? AND reference_id=? AND idempotency_key=?
+				  AND reference_type='CUSTOMER_RECEIPT' AND transaction_date=? AND status='CONFIRMED'
+				  AND decimal_compare(amount,?)=0 AND receipt_method=? AND description=?
+				  AND receipt_payer IS ? AND receipt_receiver=?
+				""", Integer.class, shopId, request.customerId(), key, date, amount, request.paymentMethod(),
+				description, blank(request.paidBy()), request.collectedBy().trim()) != 1) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Lần thu trước có thông tin khác hoặc đã hủy", null);
+		}
+		if (inserted > 0) audit.record(CurrentAdmin.get().id(), "CUSTOMER_RECEIPT", "customers",
+				String.valueOf(request.customerId()), key + " · " + description);
 	}
 
 	@Transactional
@@ -1292,6 +1359,11 @@ public class StockDocumentService {
 		return addPayment(id, request, enforceDenomination, BigDecimal.ZERO);
 	}
 	private DocumentDto addPayment(long id, PaymentRequest request, boolean enforceDenomination, BigDecimal supplierDiscount) {
+		return addPayment(id, request, enforceDenomination, supplierDiscount, 0);
+	}
+
+	private DocumentDto addPayment(long id, PaymentRequest request, boolean enforceDenomination, BigDecimal supplierDiscount,
+			long customerDiscount) {
 		DocRow doc = lock(id);
 		if (!"CONFIRMED".equals(doc.status())) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ thu hoặc chi tiền cho phiếu đã xác nhận", null);
@@ -1306,6 +1378,7 @@ public class StockDocumentService {
 		boolean sale = "SALE".equals(doc.type());
 		String key = blank(request.idempotencyKey());
 		if (key != null) {
+			if (sale) requireCustomerPaymentNotVoided(key);
 			Integer duplicate = jdbc.queryForObject(sale
 					? "SELECT COUNT(*) FROM sales_payments WHERE idempotency_key = ?"
 					: "SELECT COUNT(*) FROM financial_transactions WHERE idempotency_key = ?", Integer.class, key);
@@ -1318,12 +1391,13 @@ public class StockDocumentService {
 		BigDecimal alreadyPaid = paid(id, doc.type());
 		BigDecimal amount = InventoryMath.snapshotMoney(request.amount());
 		BigDecimal remaining = total.subtract(alreadyPaid);
-		if (amount.add(supplierDiscount).compareTo(remaining) > 0) {
+		BigDecimal settlement = amount.add(supplierDiscount).add(BigDecimal.valueOf(customerDiscount));
+		if (settlement.compareTo(remaining) > 0) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Số tiền vượt phần còn lại của phiếu (" + remaining.stripTrailingZeros().toPlainString() + ")", null);
 		}
 		// Tiền mặt VN: chỉ nhận bội 500 đ (…,000 hoặc …,500), không nhận số lẻ kiểu 1.111.
-		if (enforceDenomination && amount.compareTo(remaining) != 0 && amount.remainder(BigDecimal.valueOf(500)).signum() != 0) {
+		if (enforceDenomination && settlement.compareTo(remaining) != 0 && amount.remainder(BigDecimal.valueOf(500)).signum() != 0) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR,
 					"Số tiền phải là bội 500 đ (VD: 1.000 hoặc 1.500)", null);
 		}
@@ -1347,22 +1421,23 @@ public class StockDocumentService {
 		if (!shops.isDistribution()) assertFactoryYearOpen(when);
 		String methodVi = localizePaymentMethod(request.paymentMethod());
 		String userNote = blank(request.note());
+		String payer = blank(request.paidBy());
 		String typedCollector = blank(request.collectedBy());
 		String collector = sale ? (typedCollector != null ? typedCollector : CurrentAdmin.get().username()) : typedCollector;
 		String financeCode = sequences.nextCode(sale ? "FINANCE_INCOME" : "FINANCE_EXPENSE", when.toLocalDate());
 		String description = (sale ? "Thu tiền phiếu " : "Chi tiền phiếu ") + doc.code()
 				+ ". Hình thức thanh toán: " + methodVi
-				+ (blank(request.paidBy()) == null ? "" : ". Người trả: " + request.paidBy().trim())
+				+ (payer == null ? "" : ". Người trả: " + payer)
 				+ (collector == null ? "" : ". Người thu: " + collector)
 				+ (userNote == null ? "" : ". Ghi chú: " + userNote);
 		long financeId = insertReturningId("""
 				INSERT INTO financial_transactions (transaction_code, transaction_date, transaction_type,
 				    category, amount, description, reference_type, reference_id, status, idempotency_key,
-				    shop_id, is_internal, supplier_discount_amount)
-				VALUES (?, ?, ?, ?, ?, ?, 'STOCK_DOCUMENT', ?, 'CONFIRMED', ?, ?, ?, ?)
+				    shop_id, is_internal, supplier_discount_amount, discount_vnd, receipt_payer)
+				VALUES (?, ?, ?, ?, ?, ?, 'STOCK_DOCUMENT', ?, 'CONFIRMED', ?, ?, ?, ?, ?, ?)
 				""", financeCode, SqlDialect.bindDateTime(when), sale ? "INCOME" : "EXPENSE",
 				sale ? "SALE_RECEIPT" : "PURCHASE_PAYMENT", amount, description, id, sale ? null : key,
-				shops.currentId(), false, supplierDiscount);
+				shops.currentId(), false, supplierDiscount, customerDiscount, sale && shops.isDistribution() ? payer : null);
 		if (sale) {
 			jdbc.update("""
 					INSERT INTO sales_payments (document_id, payment_date, amount, payment_method, note,
@@ -1371,7 +1446,7 @@ public class StockDocumentService {
 					""", id, SqlDialect.bindDateTime(when), amount, methodVi,
 					userNote, collector, financeId, key);
 		}
-		BigDecimal newPaid = alreadyPaid.add(amount).add(supplierDiscount);
+		BigDecimal newPaid = alreadyPaid.add(settlement);
 		String status = newPaid.compareTo(total) >= 0 ? "PAID" : "PARTIAL";
 		jdbc.update("UPDATE stock_documents SET payment_status = ? WHERE id = ?", status, id);
 		audit.record(CurrentAdmin.get().id(), sale ? "RECEIVE_PAYMENT" : "MAKE_PAYMENT", "stock_documents",
@@ -1381,6 +1456,109 @@ public class StockDocumentService {
 	}
 
 	// ---------- Stock views ----------
+
+	@Transactional
+	public void editCustomerPaymentDate(long customerId, long paymentId, LocalDate previousDate, LocalDate date) {
+		var lines = customerPaymentLines(customerId, paymentId, previousDate);
+		for (var line : lines) {
+			editPaymentDate(line.documentId(), line.id(), date);
+		}
+		updateLinkedCustomerAdvance(customerId, lines.get(0), date);
+	}
+
+	@Transactional
+	public void voidCustomerPayment(long customerId, long paymentId, LocalDate previousDate) {
+		var lines = customerPaymentLines(customerId, paymentId, previousDate);
+		for (var line : lines) {
+			DocRow doc = lock(line.documentId());
+			if (reversedBy(doc.id()) != null) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không thể hủy thu của phiếu bán đã đảo", null);
+			}
+			yearPeriods.requirePaymentDateCorrection(line.date());
+			yearPeriods.requirePaymentDateCorrection(line.financeDate());
+			jdbc.update("""
+					UPDATE financial_transactions SET status = 'VOID', idempotency_key = ?,
+					  receipt_method = ?, receipt_receiver = ? WHERE id = ?
+					""", line.key() == null ? "void-customer-payment-" + line.id() : line.key(),
+					line.method(), line.collector(), line.financeId());
+			jdbc.update("DELETE FROM sales_payments WHERE id = ?", line.id());
+			BigDecimal total = jdbc.queryForObject("SELECT total_amount FROM stock_documents WHERE id = ?", BigDecimal.class, doc.id());
+			BigDecimal settled = paid(doc.id(), "SALE");
+			String status = settled.compareTo(total) >= 0 ? "PAID" : settled.signum() > 0 ? "PARTIAL" : "UNPAID";
+			jdbc.update("UPDATE stock_documents SET payment_status = ? WHERE id = ?", status, doc.id());
+			audit.record(CurrentAdmin.get().id(), "VOID_CUSTOMER_PAYMENT", "financial_transactions",
+					String.valueOf(line.financeId()), "Hủy lần thu của phiếu " + doc.code());
+		}
+		updateLinkedCustomerAdvance(customerId, lines.get(0), null);
+	}
+
+	private void updateLinkedCustomerAdvance(long customerId, CustomerPaymentDateLine line, LocalDate date) {
+		String key = line.key();
+		if (key == null || !key.matches("batch-[0-9a-f-]{36}-[0-9]+")) return;
+		String advanceKey = key.substring(0, key.lastIndexOf('-') + 1) + "advance";
+		String prior = SqlDialect.bindDateTime(line.date());
+		if (date == null) {
+			jdbc.update("""
+					UPDATE financial_transactions SET status='VOID' WHERE shop_id=? AND reference_id=?
+					AND reference_type='CUSTOMER_RECEIPT' AND idempotency_key=? AND transaction_date=? AND status='CONFIRMED'
+					""", shops.currentId(), customerId, advanceKey, prior);
+		} else {
+			jdbc.update("""
+					UPDATE financial_transactions SET transaction_date=? WHERE shop_id=? AND reference_id=?
+					AND reference_type='CUSTOMER_RECEIPT' AND idempotency_key=? AND transaction_date=? AND status='CONFIRMED'
+					""", SqlDialect.bindDateTime(date.atStartOfDay()), shops.currentId(), customerId, advanceKey, prior);
+		}
+	}
+
+	private void requireCustomerPaymentNotVoided(String key) {
+		Integer count = jdbc.queryForObject("""
+				SELECT COUNT(*) FROM financial_transactions
+				WHERE shop_id = ? AND status = 'VOID' AND category = 'SALE_RECEIPT'
+				  AND reference_type = 'STOCK_DOCUMENT' AND idempotency_key = ?
+				""", Integer.class, shops.currentId(), key);
+		if (count != null && count > 0) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Lần thu này đã hủy", null);
+		}
+	}
+
+	private List<CustomerPaymentDateLine> customerPaymentLines(long customerId, long paymentId, LocalDate previousDate) {
+		if (!shops.isDistribution()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN, "Chức năng dành cho Phân phối", null);
+		}
+		long shopId = shops.currentId();
+		jdbc.queryForObject("SELECT id FROM shops WHERE id = ?", Long.class, shopId);
+		String candidates = """
+				SELECT p.id, p.document_id, p.idempotency_key, p.payment_date, p.payment_method, p.collected_by_name,
+				       f.id AS finance_id, f.transaction_date
+				FROM sales_payments p JOIN stock_documents d ON d.id = p.document_id
+				JOIN financial_transactions f ON f.id = p.financial_transaction_id AND f.shop_id = d.shop_id
+				  AND f.reference_id = d.id AND f.reference_type = 'STOCK_DOCUMENT'
+				  AND f.category = 'SALE_RECEIPT' AND f.status = 'CONFIRMED' AND f.is_internal = 0
+				WHERE d.shop_id = ? AND d.customer_id = ? AND d.document_type = 'SALE'
+				  AND d.status = 'CONFIRMED' AND d.is_internal = 0 AND d.trashed_at IS NULL
+				""";
+		var mapper = (org.springframework.jdbc.core.RowMapper<CustomerPaymentDateLine>) (rs, index) ->
+				new CustomerPaymentDateLine(rs.getLong("id"), rs.getLong("document_id"), rs.getString("idempotency_key"),
+						SqlDialect.readDateTime(rs, "payment_date"), rs.getLong("finance_id"), SqlDialect.readDateTime(rs, "transaction_date"),
+						rs.getString("payment_method"), rs.getString("collected_by_name"));
+		var initial = jdbc.query(candidates + " AND p.id = ?", mapper, shopId, customerId, paymentId);
+		if (initial.isEmpty()) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không tìm thấy lần thu của khách hàng", null);
+		}
+		var first = initial.get(0);
+		if (!previousDate.equals(first.date().toLocalDate())) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ngày thực nhận đã thay đổi. Hãy tải lại lịch sử thu tiền", null);
+		}
+		String key = first.key();
+		return key != null && key.matches("batch-[0-9a-f-]{36}-[0-9]+")
+				? jdbc.query(candidates + " AND p.idempotency_key LIKE ? AND p.payment_date = ? ORDER BY p.document_id",
+						mapper, shopId, customerId, key.substring(0, key.lastIndexOf('-') + 1) + "%",
+						SqlDialect.bindDateTime(first.date()))
+				: initial;
+	}
+
+	private record CustomerPaymentDateLine(long id, long documentId, String key, LocalDateTime date,
+			long financeId, LocalDateTime financeDate, String method, String collector) {}
 
 	@Transactional
 	public DocumentDto editPaymentDate(long id, long paymentId, LocalDate date) {
@@ -1737,10 +1915,10 @@ public class StockDocumentService {
 						WHERE i.category_id = ? AND d.shop_id = ?
 						  AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
 						  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-						  AND d.is_internal=0 AND i.buyback=0 AND d.document_date <= ?
-						ORDER BY d.document_date DESC, i.id DESC LIMIT 1
+						  AND d.is_internal=0 AND i.buyback=0 AND d.document_date < ?
+						ORDER BY DATE(d.document_date) DESC, d.id DESC, i.id DESC LIMIT 1
 						""", (rs, row) -> new FactoryReference(rs.getLong("id"), rs.getBigDecimal("cost_per_kg")), category.id(),
-						shops.currentId(), SqlDialect.bindDateTime(request.documentDate()));
+						shops.currentId(), SqlDialect.bindDateTime(request.documentDate().toLocalDate().plusDays(1).atStartOfDay()));
 				if (!prices.isEmpty()) {
 					sourceItemId = prices.get(0).itemId();
 					referenceCost = prices.get(0).costPerKg().setScale(6, InventoryMath.ROUNDING);
@@ -1901,16 +2079,6 @@ public class StockDocumentService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR, "Thiếu số dư tồn kho", null));
 	}
 
-	private Balance readBalance(long productId, long categoryId) {
-		ensureBalance(productId, categoryId);
-		return jdbc.query("""
-				SELECT quantity_base, average_cost_per_base FROM stock_balances
-				WHERE product_id = ? AND category_id = ?
-				""", (rs, i) -> new Balance(rs.getBigDecimal("quantity_base"), rs.getBigDecimal("average_cost_per_base")),
-				productId, categoryId).stream().findFirst()
-				.orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR, "Thiếu số dư tồn kho", null));
-	}
-
 	private List<StoredItem> storedItems(long documentId) {
 		return new ArrayList<>(jdbc.query("""
 				SELECT id, product_id, category_id, quantity_base, line_total
@@ -1946,7 +2114,11 @@ public class StockDocumentService {
 	private BigDecimal paid(long documentId, String type) {
 		BigDecimal value = "SALE".equals(type)
 				? jdbc.queryForObject(
-						"SELECT COALESCE(decimal_sum(amount), '0') FROM sales_payments WHERE document_id = ?",
+						"""
+						SELECT COALESCE(decimal_sum(decimal_add(p.amount, COALESCE(f.discount_vnd, 0))), '0')
+						FROM sales_payments p LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
+						WHERE p.document_id = ?
+						""",
 						BigDecimal.class, documentId)
 				: "PURCHASE".equals(type)
 						? jdbc.queryForObject("""
@@ -1963,12 +2135,14 @@ public class StockDocumentService {
 	private List<PaymentDto> payments(long documentId, String type) {
 		if ("SALE".equals(type)) {
 			return jdbc.query("""
-					SELECT id, payment_date, amount, payment_method, note, collected_by_name FROM sales_payments
-					WHERE document_id = ? ORDER BY payment_date, id
+					SELECT p.id, p.payment_date, p.amount, p.payment_method, p.note, p.collected_by_name,
+					       COALESCE(f.discount_vnd, 0) AS discount
+					FROM sales_payments p LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
+					WHERE p.document_id = ? ORDER BY p.payment_date, p.id
 					""", (rs, i) -> new PaymentDto(
 					rs.getLong("id"), SqlDialect.readDateTime(rs, "payment_date"), rs.getBigDecimal("amount"),
 					localizePaymentMethod(rs.getString("payment_method")), rs.getString("note"),
-					rs.getString("collected_by_name"), BigDecimal.ZERO, null), documentId);
+					rs.getString("collected_by_name"), BigDecimal.ZERO, null, rs.getLong("discount")), documentId);
 		}
 		if ("PURCHASE".equals(type)) {
 			return jdbc.query("""
@@ -1991,7 +2165,7 @@ public class StockDocumentService {
 						rs.getBigDecimal("amount"),
 						extractPaymentMethodFromDescription(description),
 						extractPaymentNoteFromDescription(description),
-						null, rs.getBigDecimal("supplier_discount_amount"), rs.getBigDecimal("supplier_payment_total"));
+						null, rs.getBigDecimal("supplier_discount_amount"), rs.getBigDecimal("supplier_payment_total"), 0);
 			}, documentId);
 		}
 		return List.of();

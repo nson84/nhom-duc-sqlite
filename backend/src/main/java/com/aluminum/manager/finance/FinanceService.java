@@ -568,11 +568,18 @@ public class FinanceService {
 		DateRange period = range(from, to);
 		String start = SqlDialect.bindDateTime(period.from().atStartOfDay());
 		String end = SqlDialect.bindDateTime(period.to().plusDays(1).atStartOfDay());
-		String sql = shops.apply("""
-				SELECT d.id, d.document_code, DATE(d.document_date) AS sale_day, d.is_internal,
-				       COALESCE(d.counterparty_name, 'Khách chưa gắn') AS customer_name,
-				       d.total_amount AS revenue,
-				       decimal_sum(decimal_multiply(i.quantity_base, COALESCE(
+		String referencePrice = shops.isDistribution() ? """
+				(SELECT decimal_divide(pi.line_total, pi.quantity_base, 8)
+				 FROM stock_document_items pi JOIN stock_documents p ON p.id = pi.document_id
+				 WHERE p.shop_id = d.shop_id AND pi.product_id = i.product_id AND pi.category_id = i.category_id
+				   AND p.document_type = 'PURCHASE' AND p.status = 'CONFIRMED' AND p.is_internal = 0
+				   AND p.trashed_at IS NULL AND p.reversal_of_document_id IS NULL
+				   AND pi.buyback = 0 AND decimal_compare(pi.quantity_base, '0') > 0
+				   AND decimal_compare(pi.line_total, '0') > 0 AND DATE(p.document_date) <= DATE(d.document_date)
+				   AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = p.id)
+				 ORDER BY DATE(p.document_date) DESC, p.id DESC, pi.id DESC LIMIT 1)
+				""" : """
+				COALESCE(
 				           i.entered_cost_per_kg,
 				           CASE WHEN decimal_compare(i.factory_reference_cost_per_kg, '0') = 0 THEN NULL ELSE i.factory_reference_cost_per_kg END,
 				           CASE WHEN decimal_compare(i.standard_cost_per_base_snapshot, '0') = 0 THEN NULL ELSE i.standard_cost_per_base_snapshot END,
@@ -581,27 +588,26 @@ public class FinanceService {
 				            WHERE cpp.category_id = i.category_id
 				              AND cpp.effective_from <= DATE(d.document_date)
 				            ORDER BY cpp.effective_from DESC, cpp.id DESC LIMIT 1)
-				       ))) AS reference_cost,
-				       SUM(CASE WHEN COALESCE(
-				           i.entered_cost_per_kg,
-				           CASE WHEN decimal_compare(i.factory_reference_cost_per_kg, '0') = 0 THEN NULL ELSE i.factory_reference_cost_per_kg END,
-				           CASE WHEN decimal_compare(i.standard_cost_per_base_snapshot, '0') = 0 THEN NULL ELSE i.standard_cost_per_base_snapshot END,
-				           (SELECT CASE WHEN decimal_compare(cpp.price_per_base, '0') = 0 THEN NULL ELSE cpp.price_per_base END
-				            FROM category_purchase_prices cpp
-				            WHERE cpp.category_id = i.category_id
-				              AND cpp.effective_from <= DATE(d.document_date)
-				            ORDER BY cpp.effective_from DESC, cpp.id DESC LIMIT 1)
-				       ) IS NULL THEN 1 ELSE 0 END) AS missing_cost
-				FROM stock_documents d
-				JOIN stock_document_items i ON i.document_id = d.id
-				WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED'
-				  AND d.reversal_of_document_id IS NULL
-				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
-				  AND d.document_date >= ? AND d.document_date < ?
-				GROUP BY d.id, d.document_code, DATE(d.document_date),
-				         d.counterparty_name, d.total_amount, d.is_internal
-				ORDER BY sale_day DESC, d.id DESC
-				""");
+				)
+				""";
+		String sql = """
+				WITH invoice_lines AS (
+				    SELECT d.id, d.document_code, DATE(d.document_date) AS sale_day, d.is_internal,
+				           COALESCE(d.counterparty_name, 'Khách chưa gắn') AS customer_name,
+				           d.total_amount AS revenue, i.quantity_base, %s AS reference_price
+				    FROM stock_documents d JOIN stock_document_items i ON i.document_id = d.id
+				    WHERE d.document_type = 'SALE' AND d.status = 'CONFIRMED'
+				      AND d.reversal_of_document_id IS NULL
+				      AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
+				      AND d.document_date >= ? AND d.document_date < ? %s
+				)
+				SELECT id, document_code, sale_day, is_internal, customer_name, revenue,
+				       decimal_sum(decimal_multiply(quantity_base, reference_price)) AS reference_cost,
+				       SUM(CASE WHEN reference_price IS NULL THEN 1 ELSE 0 END) AS missing_cost
+				FROM invoice_lines
+				GROUP BY id, document_code, sale_day, is_internal, customer_name, revenue
+				ORDER BY sale_day DESC, id DESC
+				""".formatted(referencePrice, shops.scope("d"));
 		return jdbc.query(sql, (rs, index) -> invoiceMargin(
 				rs.getLong("id"), rs.getString("document_code"),
 				SqlDialect.readDate(rs, "sale_day"), rs.getString("customer_name"),
@@ -991,173 +997,6 @@ public class FinanceService {
 				scaleMoney(rs.getBigDecimal("paid_amount"))), args.toArray());
 	}
 
-	@Transactional(readOnly = true)
-	public String exportCsv(String type, LocalDate from, LocalDate to, Long productId, Long categoryId, Integer year) {
-		StringBuilder sb = new StringBuilder("\uFEFF");
-		String kind = type == null ? "profit" : type.trim().toLowerCase();
-		if (shops.isDistribution() && "profit".equals(kind)) {
-			ProfitReportDto report = profitReport(from, to);
-			sb.append("Chỉ tiêu,Số tiền\r\n");
-			sb.append("Doanh thu bán hàng,").append(report.revenue().toPlainString()).append("\r\n");
-			sb.append("Đã thu từ hóa đơn trong kỳ,").append(report.cashCollected().toPlainString()).append("\r\n");
-			sb.append("Tiền còn phải thu từ phiếu bán trong kỳ,").append(report.uncollectedRevenue().toPlainString()).append("\r\n");
-			sb.append("Chi phí hoạt động,").append(report.operatingExpenses().toPlainString()).append("\r\n");
-			return sb.toString();
-		}
-		if (shops.isDistribution() && "sales-by-product".equals(kind)) {
-			sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,SL bán,Doanh thu\r\n");
-			for (var row : salesByProduct(from, to, productId, categoryId)) {
-				sb.append(csv(row.productCode())).append(",").append(csv(row.productName())).append(",")
-						.append(csv(row.categoryName())).append(",").append(csv(row.baseUnitName())).append(",")
-						.append(row.quantityBaseSold()).append(",").append(row.revenue()).append("\r\n");
-			}
-			return sb.toString();
-		}
-		if (shops.isDistribution() && "inventory".equals(kind)) {
-			sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,Tồn đầu kỳ,Nhập trong kỳ,Xuất trong kỳ,Tồn cuối kỳ,Giá trị tồn cuối khoảng xem\r\n");
-			for (var row : inventoryReport(from, to, categoryId)) {
-				sb.append(csv(row.productCode())).append(",").append(csv(row.productName())).append(",")
-						.append(csv(row.categoryName())).append(",").append(csv(row.baseUnitName())).append(",")
-						.append(row.openingQuantityBase()).append(",").append(row.inQuantityBase()).append(",")
-						.append(row.outQuantityBase()).append(",").append(row.closingQuantityBase()).append(",")
-						.append(csvMoney(row.inventoryValue())).append("\r\n");
-			}
-			return sb.toString();
-		}
-		switch (kind) {
-			case "sales-by-product" -> {
-				List<ProductSalesRowDto> rows = salesByProduct(from, to, productId, categoryId);
-				sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị cơ sở,SL bán (cơ sở),Doanh thu,Giá vốn,"
-						+ "Lãi gộp,Giá vốn chuẩn,Lãi gộp chuẩn,Chênh lệch giá nhập\r\n");
-				BigDecimal sumQty = BigDecimal.ZERO;
-				BigDecimal sumRev = BigDecimal.ZERO;
-				BigDecimal sumCogs = BigDecimal.ZERO;
-				BigDecimal sumProfit = BigDecimal.ZERO;
-				BigDecimal sumStandardCogs = BigDecimal.ZERO;
-				BigDecimal sumStandardProfit = BigDecimal.ZERO;
-				BigDecimal sumVariance = BigDecimal.ZERO;
-				for (ProductSalesRowDto r : rows) {
-					sb.append(csv(r.productCode())).append(",")
-							.append(csv(r.productName())).append(",")
-							.append(csv(r.categoryName())).append(",")
-							.append(csv(r.baseUnitName())).append(",")
-							.append(r.quantityBaseSold().stripTrailingZeros().toPlainString()).append(",")
-							.append(r.revenue().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(csvMoney(r.cogs())).append(",")
-							.append(csvMoney(r.grossProfit())).append(",")
-							.append(csvMoney(r.standardCogs())).append(",")
-							.append(csvMoney(r.standardGrossProfit())).append(",")
-							.append(csvMoney(r.priceVariance())).append("\r\n");
-					sumQty = sumQty.add(r.quantityBaseSold());
-					sumRev = sumRev.add(r.revenue());
-					sumCogs = sumCogs == null || r.cogs() == null ? null : sumCogs.add(r.cogs());
-					sumProfit = sumProfit == null || r.grossProfit() == null ? null : sumProfit.add(r.grossProfit());
-					sumStandardCogs = sumStandardCogs.add(r.standardCogs());
-					sumStandardProfit = sumStandardProfit == null || r.standardGrossProfit() == null ? null : sumStandardProfit.add(r.standardGrossProfit());
-					sumVariance = sumVariance == null || r.priceVariance() == null ? null : sumVariance.add(r.priceVariance());
-				}
-				sb.append("TỔNG CỘNG,,,,")
-						.append(sumQty.stripTrailingZeros().toPlainString()).append(",")
-						.append(sumRev.setScale(2, ROUNDING).toPlainString()).append(",")
-						.append(csvMoney(sumCogs)).append(",")
-						.append(csvMoney(sumProfit)).append(",")
-						.append(sumStandardCogs.setScale(2, ROUNDING).toPlainString()).append(",")
-						.append(csvMoney(sumStandardProfit)).append(",")
-						.append(csvMoney(sumVariance)).append("\r\n");
-			}
-			case "price-variance" -> {
-				List<PurchasePriceVarianceRowDto> rows = purchasePriceVariance(from, to, categoryId);
-				sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,Giá chuẩn áp dụng từ,Giá nhập chuẩn,"
-						+ "SL nhập thực tế,Giá vốn thực tế bình quân,Giá trị nhập thực tế,Chênh lệch,Chênh lệch %\r\n");
-				BigDecimal sumVariance = BigDecimal.ZERO;
-				for (PurchasePriceVarianceRowDto r : rows) {
-					sb.append(csv(r.productCode())).append(",")
-							.append(csv(r.productName())).append(",")
-							.append(csv(r.categoryName())).append(",")
-							.append(csv(r.baseUnitName())).append(",")
-							.append(r.effectiveFrom() == null ? "" : r.effectiveFrom().toString()).append(",")
-							.append(r.standardPricePerBase().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.actualQuantityBase().stripTrailingZeros().toPlainString()).append(",")
-							.append(r.actualAverageCostPerBase().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.actualPurchaseValue().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.varianceValue().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.variancePercent() == null ? "" : r.variancePercent().toPlainString()).append("\r\n");
-					sumVariance = sumVariance.add(r.varianceValue());
-				}
-				sb.append("TỔNG CHÊNH LỆCH,,,,,,,,,")
-						.append(csvMoney(sumVariance)).append(",\r\n");
-			}
-			case "inventory" -> {
-				List<InventoryReportRowDto> rows = inventoryReport(from, to, categoryId);
-				sb.append("Mã sản phẩm,Tên sản phẩm,Loại nhôm,Đơn vị,Tồn đầu kỳ,Nhập trong kỳ,Xuất trong kỳ,Tồn cuối kỳ,Giá vốn bình quân,Giá trị tồn hiện tại\r\n");
-				BigDecimal sumValue = BigDecimal.ZERO;
-				for (InventoryReportRowDto r : rows) {
-					sb.append(csv(r.productCode())).append(",")
-							.append(csv(r.productName())).append(",")
-							.append(csv(r.categoryName())).append(",")
-							.append(csv(r.baseUnitName())).append(",")
-							.append(r.openingQuantityBase().stripTrailingZeros().toPlainString()).append(",")
-							.append(r.inQuantityBase().stripTrailingZeros().toPlainString()).append(",")
-							.append(r.outQuantityBase().stripTrailingZeros().toPlainString()).append(",")
-							.append(r.closingQuantityBase().stripTrailingZeros().toPlainString()).append(",")
-							.append(r.averageCostPerBase().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.inventoryValue().setScale(2, ROUNDING).toPlainString()).append("\r\n");
-					sumValue = sumValue.add(r.inventoryValue());
-				}
-				sb.append("TỔNG GIÁ TRỊ TỒN,,,,,,,,,").append(sumValue.setScale(2, ROUNDING).toPlainString()).append("\r\n");
-			}
-			case "payroll" -> {
-				List<PayrollReportRowDto> rows = payrollReport(year, from, to);
-				sb.append("Kỳ công,Trạng thái,Số nhân viên,Tổng công,Lương cơ bản,Tăng ca,Phụ cấp,Khấu trừ,Tổng tiền công,Đã chi\r\n");
-				BigDecimal sumTotal = BigDecimal.ZERO;
-				for (PayrollReportRowDto r : rows) {
-					sb.append(r.month() + "/" + r.year()).append(",")
-							.append(csv(r.status())).append(",")
-							.append(r.employeeCount()).append(",")
-							.append(r.totalCreditedDays().stripTrailingZeros().toPlainString()).append(",")
-							.append(r.totalBasePay().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.totalOvertimePay().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.totalAllowances().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.totalDeductions().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.grandTotalPay().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(r.paidAmount().setScale(2, ROUNDING).toPlainString()).append("\r\n");
-					sumTotal = sumTotal.add(r.grandTotalPay());
-				}
-				sb.append("TỔNG CỘNG,,,,,,,,").append(sumTotal.setScale(2, ROUNDING).toPlainString()).append(",\r\n");
-			}
-			default -> {
-				ProfitReportDto p = profitReport(from, to);
-				sb.append("Chỉ tiêu,Số tiền\r\n");
-				sb.append("Doanh thu bán hàng,").append(p.revenue().setScale(2, ROUNDING).toPlainString()).append("\r\n");
-				sb.append("Giá vốn hàng bán,").append(csvMoney(p.cogs())).append("\r\n");
-				sb.append("Lãi gộp,").append(csvMoney(p.grossProfit())).append("\r\n");
-				sb.append("Giá vốn theo giá nhập chuẩn,").append(csvMoney(p.standardCogs())).append("\r\n");
-				sb.append("Lãi gộp theo giá nhập chuẩn,").append(csvMoney(p.standardGrossProfit())).append("\r\n");
-				sb.append("Chênh lệch giá nhập (thực tế - chuẩn),").append(csvMoney(p.priceVariance())).append("\r\n");
-				sb.append("Chi phí hoạt động,").append(p.operatingExpenses().setScale(2, ROUNDING).toPlainString()).append("\r\n");
-				sb.append("Lợi nhuận thuần dự kiến,").append(csvMoney(p.netProfit())).append("\r\n");
-				sb.append("Lợi nhuận thuần theo giá nhập chuẩn,").append(csvMoney(p.standardNetProfit())).append("\r\n");
-				sb.append("Đã thu từ hóa đơn trong kỳ,").append(p.cashCollected().setScale(2, ROUNDING).toPlainString()).append("\r\n");
-				sb.append("Tiền chi nhập kho (không tính chi phí kỳ),").append(p.purchasePaymentOutflow().setScale(2, ROUNDING).toPlainString()).append("\r\n\r\n");
-				sb.append("Ngày,Số phiếu bán,Doanh thu,Giá vốn,Lãi gộp,Giá vốn chuẩn,Lãi gộp chuẩn,"
-						+ "Chênh lệch giá nhập,Đã thu từ phiếu ngày này,Chi phí hoạt động\r\n");
-				for (DailyRevenueRowDto d : p.dailyRows()) {
-					sb.append(d.day()).append(",")
-							.append(d.saleCount()).append(",")
-							.append(d.revenue().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(csvMoney(d.cogs())).append(",")
-							.append(csvMoney(d.grossProfit())).append(",")
-							.append(csvMoney(d.standardCogs())).append(",")
-							.append(csvMoney(d.standardGrossProfit())).append(",")
-							.append(csvMoney(d.priceVariance())).append(",")
-							.append(d.cashCollected().setScale(2, ROUNDING).toPlainString()).append(",")
-							.append(d.operatingExpense().setScale(2, ROUNDING).toPlainString()).append("\r\n");
-				}
-			}
-		}
-		return sb.toString();
-	}
-
 	// ---------- Helpers ----------
 
 	private BigDecimal sumDocumentPayments(String type, String category, DateRange range) {
@@ -1186,9 +1025,6 @@ public class FinanceService {
 				SqlDialect.bindDateTime(range.to().plusDays(1).atStartOfDay()));
 	}
 
-	private static String csvMoney(BigDecimal value) {
-		return value == null ? "Chưa đủ dữ liệu giá vốn" : value.setScale(2, ROUNDING).toPlainString();
-	}
 
 	private BigDecimal queryMoney(String sql, Object... args) {
 		return scaleMoney(jdbc.queryForObject(shops.apply(sql), BigDecimal.class, args));
@@ -1237,12 +1073,6 @@ public class FinanceService {
 		return (value == null ? BigDecimal.ZERO : value).setScale(MONEY_SCALE, ROUNDING);
 	}
 
-	private static String csv(String value) {
-		if (value == null) {
-			return "";
-		}
-		return "\"" + value.replace("\"", "\"\"") + "\"";
-	}
 
 	private record DateRange(LocalDate from, LocalDate to) {
 	}

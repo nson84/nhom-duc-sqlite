@@ -10,7 +10,7 @@ Danh sách nhà cung cấp bên Phân phối ẩn cột **Số điện thoại**
 
 Nút **Trả nợ** bên Phân phối cho ghi một lần trả và phân bổ vào các phiếu nhập đã xác nhận còn nợ đến ngày trả. Form mặc định chọn các phiếu hợp lệ, ưu tiên ngày nhập cũ trước, cho bỏ chọn và xem số trả, số còn lại trên từng phiếu trước khi lưu. **Lịch sử trả nợ** tải lại số liệu khi mở. Trong lần trả nhiều phiếu, cột **Phiếu nhập** hiện từng mã cùng số tiền phân bổ. Ghi chú vẫn được lưu khi ghi nhận trả nợ.
 
-Phía trên danh mục có ba ô có viền tổng hợp tiền hàng, tiền hàng đã trả và còn nợ của toàn bộ nhà cung cấp trong sổ đang dùng. Số liệu cộng qua các kỳ và độc lập với ô tìm kiếm và phân trang.
+Phía trên danh mục có ba ô tổng hợp tiền hàng, tiền hàng đã trả và còn nợ. Phân phối mặc định xem toàn bộ kỳ đang chọn, theo ngày lập phiếu nhập. Chi tiết nhà cung cấp dùng cùng phạm vi. Form Trả nợ vẫn lấy cả phiếu còn nợ từ kỳ trước. Số liệu độc lập với ô tìm kiếm và phân trang.
 
 Khi mở form trả nợ bên Phân phối, **Người trả** mặc định là **Hải** và có thể đổi trong danh sách. **Người thu** điền sẵn theo tên nhà cung cấp. Cột **Phương thức** trong lịch sử hiện cả hai tên. Lần trả chung đã lưu thiếu tên có thể bổ sung ngay từ lịch sử, giữ nguyên ngày trả, số tiền và phân bổ.
 
@@ -20,4 +20,4 @@ Khi mở form trả nợ bên Phân phối, **Người trả** mặc định là
 
 Chân form hiển thị tổng dư nợ của các phiếu đang chọn. Khi nhập tiền trả hoặc tiền giảm, số tiền đổi thành tổng còn phải trả của các phiếu đó.
 
-Trong **Lịch sử trả nợ** bên Phân phối, người có quyền ghi sổ dùng **Sửa ngày** để đổi ngày thực trả của khoản trả riêng hoặc khoản trả chung. Sổ thu chi và các phiếu liên quan dùng ngày mới, số tiền và phân bổ giữ nguyên. Ngày mới từ ngày nhập muộn nhất đến hôm nay. Ngày cũ và mới phải thuộc tháng từng mở, chưa có bản chốt sổ tháng và chưa thuộc kỳ đã chốt.
+Trong **Lịch sử trả nợ** bên Phân phối, người có quyền ghi sổ dùng biểu tượng ↻ màu vàng cạnh ngày để đổi ngày thực trả của khoản trả riêng hoặc khoản trả chung. Sổ thu chi và các phiếu liên quan dùng ngày mới, số tiền và phân bổ giữ nguyên. Ngày mới từ ngày nhập muộn nhất đến hôm nay. Ngày cũ và mới phải thuộc tháng từng mở, chưa có bản chốt sổ tháng và chưa thuộc kỳ đã chốt.

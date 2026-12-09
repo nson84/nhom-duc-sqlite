@@ -6,6 +6,7 @@ const qty = (value: number | null | undefined) => value == null ? "—" : new In
 const tonnes = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
 const date = (value: string) => day(value.slice(0, 10));
 const day = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString("vi-VN");
+const paymentDay = (value: string) => value.slice(0, 10).split("-").reverse().join("/");
 const esc = (value: string | number | null | undefined) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char] ?? char);
@@ -20,24 +21,33 @@ const categoryNames: Record<string, string> = {
 };
 
 function saleBlock(book: AnnualBook, sale: AnnualBook["sales"][number]) {
+  const distribution = book.shopCode === "DISTRIBUTION";
   const showCategory = book.shopCode !== "MANUFACTURING";
   const workshopAccount = book.shopCode === "MANUFACTURING" && sale.customerId != null;
   const items = book.saleItems.filter((item) => item.documentId === sale.id);
   const payments = book.payments.filter((payment) => payment.documentId === sale.id);
-  const remaining = Math.max(0, sale.total - sale.paidNow);
+  const paymentRows = payments.map((payment) => {
+    const method = ({ CASH: "Tiền mặt", TRANSFER: "Chuyển khoản", OTHER: "Khác" } as Record<string, string>)[payment.method] ?? payment.method;
+    return [
+      esc(distribution ? paymentDay(payment.date) : date(payment.date)),
+      money(payment.amount),
+      method ? `<span class="payment-method">${esc(method)}</span>` : "",
+    ];
+  });
+  const remaining = Math.max(0, sale.total - sale.paidNow - (sale.discountNow ?? 0));
   const paid = remaining <= 0;
   return `<div class="invoice ${workshopAccount ? "" : paid ? "invoice-paid" : "invoice-unpaid"}">
     <div class="invoice-heading"><h4>${esc(sale.code)} · ${esc(date(sale.date))}</h4>${workshopAccount ? "" : `<span class="payment-status ${paid ? "status-paid" : "status-unpaid"}">${paid ? "✓ Đã thanh toán" : sale.paidNow > 0 ? "⚠ Thanh toán một phần" : "⚠ Chưa thanh toán"}</span>`}</div>
     ${table(["Sản phẩm", ...(showCategory ? ["Loại nhôm"] : []), "Số lượng", "Đơn giá", "Thành tiền"], items.map((item) => [
       esc(item.product), ...(showCategory ? [esc(item.category)] : []), `${qty(item.quantity)} ${esc(item.unit)}`, money(item.unitPrice), money(item.amount),
     ]))}
-    ${!workshopAccount ? `<p><strong>Đã trả: ${money(sale.paidNow)}</strong></p>` : payments.length ? "<p><strong>Khoản thu gắn trực tiếp với phiếu</strong></p>" : ""}
-    ${payments.length ? `<ul class="invoice-payments">${payments.map((payment) => {
-      const method = ({ CASH: "Tiền mặt", TRANSFER: "Chuyển khoản", OTHER: "Khác" } as Record<string, string>)[payment.method] ?? payment.method;
-      return `<li>${esc(date(payment.date))} · ${money(payment.amount)}${method ? ` <span class="payment-method">${esc(method)}</span>` : ""}</li>`;
-    }).join("")}</ul>` : ""}
+    ${!workshopAccount ? `<p><strong>Đã trả: ${money(sale.paidNow)}</strong>${sale.discountNow ? ` · Giảm nợ: ${money(sale.discountNow)}` : ""}</p>` : payments.length ? "<p><strong>Khoản thu gắn trực tiếp với phiếu</strong></p>" : ""}
+    ${!paymentRows.length ? "" : distribution
+      ? table(["Ngày thanh toán", "Số tiền", "Hình thức"], paymentRows, undefined, "invoice-payment-table")
+      : `<ul class="invoice-payments">${paymentRows.map(([day, amount, method]) =>
+        `<li>${day} · ${amount}${method ? ` ${method}` : ""}</li>`).join("")}</ul>`}
     ${!workshopAccount ? `<p><strong>Còn nợ: ${money(remaining)}</strong></p>` : ""}
-    ${!workshopAccount && sale.paidNow !== sale.paidAsOf ? `<p class="period-note">Tại ngày chốt ${day(book.periodTo)}: đã trả ${money(sale.paidAsOf)}, còn nợ ${money(Math.max(0, sale.total - sale.paidAsOf))}.</p>` : ""}
+    ${!workshopAccount && (sale.paidNow !== sale.paidAsOf || sale.discountNow !== sale.discountAsOf) ? `<p class="period-note">Tại ngày chốt ${day(book.periodTo)}: đã trả ${money(sale.paidAsOf)}, còn nợ ${money(Math.max(0, sale.total - sale.paidAsOf - (sale.discountAsOf ?? 0)))}.</p>` : ""}
   </div>`;
 }
 
@@ -86,8 +96,15 @@ function shopHtml(book: AnnualBook) {
   // Printed order must remain stable even if an API caller supplies unsorted invoices.
   book = { ...book, sales: [...book.sales].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id) };
   const customerSales = book.sales.filter((sale) => sale.customerId != null);
-  const currentDebt = (sale: AnnualBook["sales"][number]) => Math.max(0, sale.total - sale.paidNow);
+  const currentDebt = (sale: AnnualBook["sales"][number]) => Math.max(0, sale.total - sale.paidNow - (sale.discountNow ?? 0));
   const debtors = customerSales.filter((sale) => currentDebt(sale) > 0);
+  const openSalesByCustomer = new Map<number, AnnualBook["sales"]>();
+  for (const sale of debtors) {
+    if (sale.customerId == null) continue;
+    const sales = openSalesByCustomer.get(sale.customerId) ?? [];
+    sales.push(sale);
+    openSalesByCustomer.set(sale.customerId, sales);
+  }
   const workshop = book.shopCode === "MANUFACTURING";
   const workshopBalance = (customer: AnnualBook["customers"][number]) => customer.currentDebt ?? customer.closingDebt;
   const workshopReceipts = (customer: AnnualBook["customers"][number]) => customer.receivedNow ?? customer.receipts;
@@ -113,7 +130,7 @@ function shopHtml(book: AnnualBook) {
       <div>Giá trị tồn đã chốt <b>${money(book.inventoryValue)}</b></div>
       <div>Còn nợ nhà cung cấp tại ngày chốt <b>${money(sum(externalPurchases.map((p) => Math.max(0, p.total - p.paidAsOf))))}</b></div>
       <div>Lãi đã chốt <b>${money(book.profit)}</b></div></div>
-    <h3>Nội dung</h3><ol><li>Tổng hợp khách mua</li><li>Mỗi khách một mục chi tiết phiếu bán</li>
+    <h3>Nội dung</h3><ol><li>Tổng hợp khách mua</li><li>${workshop ? "Tổng kết và các khoản trả của từng khách" : "Mỗi khách một mục chi tiết phiếu bán"}</li>
       <li>Khách còn nợ đến lúc in</li><li>Sổ thu</li><li>Sổ chi</li><li>Phiếu nhập và nợ nhà cung cấp</li>${book.shopCode === "MANUFACTURING" ? "<li>Nhập nhôm nội bộ từ Phân phối</li><li>Công thợ theo tháng</li>" : "<li>Xuất nhôm nội bộ sang Xưởng</li>"}<li>Tồn kho cuối kỳ</li></ol>
   </section>
   <section class="chapter"><h2>Tổng hợp khách mua · ${esc(book.shopName)}</h2>
@@ -130,6 +147,7 @@ function shopHtml(book: AnnualBook) {
     <p class="grand">Tổng tiền các phiếu: ${money(totalBookSales)} · Đã thu đến lúc in: ${money(totalCollected)} · Còn nợ hiện tại: ${money(totalCurrentDebt)}</p>
     <p class="period-note">Nợ tại ngày chốt ${day(book.periodTo)}: ${money(totalClosingDebt)}. ${workshop ? "Số hiện tại theo sổ khách và tính cả phát sinh sau kỳ." : "Số hiện tại có thể khác do khách trả sau kỳ."}</p>
   </section>
+  ${workshop ? '<section class="chapter"><h2>Tổng kết từng khách hàng</h2>' : ""}
   ${book.customers.map((customer) => {
       const sales = book.sales.filter((sale) => sale.customerId === customer.id);
       const items = book.saleItems.filter(item => sales.some(sale => sale.id === item.documentId && (!workshop || soldInPeriod(sale))));
@@ -142,6 +160,17 @@ function shopHtml(book: AnnualBook) {
         `<strong>${tonnes.format(sum(items.map(item => item.quantityKg)) / 1000)} tấn</strong>`,
         ...Array.from(kilogramsByCategory, ([category, kg]) => `${esc(category)}: ${tonnes.format(kg / 1000)} tấn`),
       ].join("<br>");
+      if (workshop) {
+        const payments = customer.payments?.map(payment =>
+          `<div class="customer-payment">${paymentDay(payment.date)} · ${money(payment.amount)}</div>`).join("") || "—";
+        return `<section class="workshop-customer-summary" id="${customerAnchor(customer.id)}">
+          <h4>Tổng kết khách hàng ${esc(customer.name)}</h4>
+          ${table(["Tổng khối lượng nhôm", "Tổng tiền các phiếu", "Đã thu từ đầu kỳ đến lúc in", "Khoản trả theo ngày", "Tổng còn nợ"], [[
+            weightSummary, money(customer.sales), money(workshopReceipts(customer)), payments, showWorkshopBalance(workshopBalance(customer)),
+          ]])}
+          <p class="period-note">Số dư tại ngày chốt ${day(book.periodTo)} · ${showWorkshopBalance(customer.closingDebt)}</p>
+        </section>`;
+      }
       return `<section class="chapter customer-page" id="${customerAnchor(customer.id)}"><h2>Khách hàng: ${esc(customer.name)}</h2>
         <p>Điện thoại: ${esc(customer.phone || "—")} · Ghi chú: ${esc(customer.note || "—")}</p>
         ${sales.length ? sales.map((sale) => saleBlock(book, sale)).join("") : "<p>Không có phiếu bán còn liên quan trong kỳ.</p>"}
@@ -154,15 +183,17 @@ function shopHtml(book: AnnualBook) {
         ${workshop ? `<p class="period-note">Số dư tại ngày chốt ${day(book.periodTo)} · ${showWorkshopBalance(customer.closingDebt)}</p>` : ""}
       </section>`;
     }).join("")}
+  ${workshop ? "</section>" : ""}
     ${book.sales.filter((sale) => sale.customerId == null).length ? `<section class="chapter customer-page"><h2>Phiếu bán chưa gắn khách</h2>${book.sales.filter((sale) => sale.customerId == null).map((sale) => saleBlock(book, sale)).join("")}</section>` : ""}
   <section class="chapter"><h2>Khách còn nợ đến lúc in · ${esc(book.shopName)}</h2>
     ${workshop ? table(["Khách", "Điện thoại", "Còn nợ tại ngày chốt", "Còn nợ đến lúc in"],
       book.customers.filter(customer => workshopBalance(customer) > 0).map(customer => [
         esc(customer.name), esc(customer.phone), showWorkshopBalance(customer.closingDebt), money(workshopBalance(customer)),
-      ])) : table(["Khách", "Điện thoại", "Phiếu", "Ngày bán", "Tiền phiếu", "Đã thu", "Còn nợ"], debtors.map((sale) => {
-      const customer = book.customers.find((c) => c.id === sale.customerId);
-      return [esc(customer?.name || sale.customerName), esc(customer?.phone || ""), esc(sale.code), esc(date(sale.date)), money(sale.total), money(sale.paidNow), money(currentDebt(sale))];
-    }))}
+      ])) : table(["Khách", "Tiền các phiếu còn nợ", "Đã thu trên các phiếu", "Còn nợ"], Array.from(openSalesByCustomer, ([customerId, sales]) => {
+      const customer = book.customers.find((c) => c.id === customerId);
+      return [esc(customer?.name || sales[0].customerName), money(sum(sales.map(sale => sale.total))),
+        money(sum(sales.map(sale => sale.paidNow))), money(sum(sales.map(currentDebt)))];
+    }), "Không có khách còn nợ", "customer-debt-summary")}
     <p class="grand">Tổng nợ khách đã gắn hiện tại: ${money(totalCurrentDebt)}</p>
     ${book.sales.filter((s) => s.customerId == null && currentDebt(s) > 0).length
       ? `<h3>Phiếu còn nợ chưa gắn khách</h3>${table(["Tên ghi trên phiếu", "Phiếu", "Ngày bán", "Còn nợ"],
@@ -253,8 +284,13 @@ export function buildAnnualBookHtml(books: AnnualBook[]) {
     :is(.receipt-table, .expense-table) td:last-child { text-align: center; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
     .shop-cover { break-before: page; min-height: 230mm; padding-top: 25mm; }
     .shop-cover:first-child { break-before: auto; } .chapter { break-before: page; }
+    .distribution-book { display: contents; }
+    .distribution-book:not(:first-child) > .shop-cover { break-before: page; }
+    .distribution-book :is(th, td) { text-align: center; vertical-align: middle; }
     .customer-page { break-before: page; } .customer-page > h2 { margin-top: 0; }
     .customer-page > table:last-child { break-inside: avoid; }
+    .workshop-customer-summary h4 { break-after: avoid; }
+    .customer-payment + .customer-payment { margin-top: 1mm; }
     a { color: #183b63; text-decoration: none; }
     .invoice { border: 1pt solid #c8d2dc; border-radius: 2mm; padding: 3mm; margin: 5mm 0; }
     .invoice-heading { display: flex; justify-content: space-between; align-items: center; gap: 4mm; }
@@ -264,6 +300,9 @@ export function buildAnnualBookHtml(books: AnnualBook[]) {
     .payment-status { font-weight: bold; padding: 1.5mm 2mm; border-radius: 1mm; white-space: nowrap; }
     .invoice-payments { margin: 1mm 0 2mm; padding-inline-start: 5mm; }
     .invoice-payments li { margin-block: 1mm; }
+    .invoice-payment-table { table-layout: fixed; font-variant-numeric: tabular-nums; }
+    .invoice-payment-table :is(th, td):nth-child(2) { white-space: nowrap; }
+    .customer-debt-summary :is(th, td):not(:first-child) { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .payment-method { display: inline-block; padding: 0.3mm 1.5mm; border: 0.5pt solid #aab6c1; border-radius: 1mm; font-size: 8pt; }
     .status-paid { color: #166534; background: #dcfce7; }
     .status-unpaid { color: #991b1b; background: #fee2e2; }
@@ -272,5 +311,7 @@ export function buildAnnualBookHtml(books: AnnualBook[]) {
     .summary div { border: 1px solid #9fb0c2; padding: 5mm; } .summary b { display: block; margin-top: 2mm; }
     .total, .grand { text-align: right; font-weight: bold; } .grand { border-top: 1px solid #8c9dae; padding-top: 3mm; }
     @media screen { body { background: #dce3e9; padding: 15mm; } .shop-cover, .chapter { background: white; padding: 15mm; margin: 0 auto 12mm; width: 210mm; max-width: 100%; box-shadow: 0 2mm 10mm #0002; } }
-  </style></head><body>${books.map(shopHtml).join("")}</body></html>`;
+  </style></head><body>${books.map(book => book.shopCode === "DISTRIBUTION"
+    ? `<div class="distribution-book">${shopHtml(book)}</div>`
+    : shopHtml(book)).join("")}</body></html>`;
 }

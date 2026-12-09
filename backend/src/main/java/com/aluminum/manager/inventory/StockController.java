@@ -194,7 +194,34 @@ public class StockController {
 		return ApiResponse.ok(service.collectBatch(request), "Đã ghi thu các hóa đơn đã chọn");
 	}
 
+	public record MultipleCustomerPayments(
+			@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 30)
+			java.util.List<StockDtos.@jakarta.validation.constraints.NotNull @Valid BatchCollectionRequest> payments) {}
+
+	@PostMapping("/stock-documents/payments/multiple")
+	public ApiResponse<List<List<StockDtos.BatchCollectionItem>>> collectMultiple(
+			@Valid @RequestBody MultipleCustomerPayments request) {
+		return ApiResponse.ok(service.collectMultiple(request.payments()), "Đã ghi nhận các lần thu");
+	}
+
 	public record PaymentDateRequest(@jakarta.validation.constraints.NotNull LocalDate date) {}
+
+	public record CustomerPaymentDateRequest(@jakarta.validation.constraints.NotNull LocalDate previousDate,
+			@jakarta.validation.constraints.NotNull LocalDate date) {}
+
+	@PutMapping("/stock-documents/customer-payments/{customerId}/{paymentId}/date")
+	public ApiResponse<Void> editCustomerPaymentDate(@PathVariable long customerId, @PathVariable long paymentId,
+			@Valid @RequestBody CustomerPaymentDateRequest request) {
+		service.editCustomerPaymentDate(customerId, paymentId, request.previousDate(), request.date());
+		return ApiResponse.ok(null, "Đã sửa ngày thực nhận");
+	}
+
+	@PostMapping("/stock-documents/customer-payments/{customerId}/{paymentId}/void")
+	public ApiResponse<Void> voidCustomerPayment(@PathVariable long customerId, @PathVariable long paymentId,
+			@RequestParam LocalDate previousDate) {
+		service.voidCustomerPayment(customerId, paymentId, previousDate);
+		return ApiResponse.ok(null, "Đã hủy lần thu");
+	}
 
 	@PutMapping("/stock-documents/{id}/payments/{paymentId}/date")
 	public ApiResponse<DocumentDto> editPaymentDate(@PathVariable long id, @PathVariable long paymentId,

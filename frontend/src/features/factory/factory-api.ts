@@ -62,10 +62,6 @@ export type RawCount = {
 export type PurchaseCostOption = { purchaseItemId: number; categoryId: number; categoryName: string;
   documentCode: string; documentDate: string; quantityKg: number; costPerKg: number };
 
-export async function listPurchaseCosts(): Promise<PurchaseCostOption[]> {
-  return (await api.get<Envelope<PurchaseCostOption[]>>("/api/v1/factory/purchase-costs")).data.data;
-}
-
 export type SaleCostReport = { quantityKg: number; referenceValue: number; salesAmount: number;
   rows: { itemId: number; documentId: number; documentCode: string; documentDate: string; customerName: string;
     productName: string; categoryId: number; categoryName: string; quantityKg: number; referenceCostPerKg: number | null;
@@ -88,10 +84,6 @@ export async function getRawCounts(year: number): Promise<RawCount[]> {
   return (await api.get<Envelope<RawCount[]>>(`/api/v1/factory/years/${year}/raw-counts`)).data.data;
 }
 
-export async function saveRawCounts(year: number, items: { categoryId: number; quantityKg: number }[]): Promise<RawCount[]> {
-  return (await api.put<Envelope<RawCount[]>>(`/api/v1/factory/years/${year}/raw-counts`, { items })).data.data;
-}
-
 export type YearReport = {
   year: number;
   countStatus: YearCount["status"];
@@ -102,6 +94,7 @@ export type YearReport = {
   closingKg: number | null;
   initialDiscrepancyKg: number;
   estimatedLossKg: number | null;
+  estimatedLossValue?: number | null;
   openingValue: number;
   purchaseValue: number;
   closingValue: number | null;
@@ -114,6 +107,7 @@ export type YearReport = {
   estimatedProfit: number | null;
   finishedCashCollected: number;
   scrapCashCollected: number;
+  customerReceivable?: number;
 };
 
 export type CustomerYearRow = {
@@ -187,14 +181,6 @@ export async function getYearCount(year: number) {
   return (await api.get<Envelope<YearCount>>(`/api/v1/factory/years/${year}/count`)).data.data;
 }
 
-export async function saveYearCount(year: number, input: YearCountInput) {
-  return (await api.put<Envelope<YearCount>>(`/api/v1/factory/years/${year}/count`, input)).data.data;
-}
-
-export async function closeYear(year: number) {
-  return (await api.post<Envelope<YearCount>>(`/api/v1/factory/years/${year}/close`)).data.data;
-}
-
 export async function listScrapSales(year: number) {
   return (await api.get<Envelope<ScrapSale[]>>(`/api/v1/factory/years/${year}/scrap-sales`)).data.data;
 }
@@ -223,10 +209,6 @@ export async function payScrapSale(id: number, input: {
 
 export async function voidScrapSale(id: number, reason: string) {
   return (await api.post<Envelope<ScrapSale>>(`/api/v1/factory/scrap-sales/${id}/void`, { reason })).data.data;
-}
-
-export async function getCustomerYear(customerId: number, year: number) {
-  return (await api.get<Envelope<CustomerYear>>(`/api/v1/factory/customers/${customerId}/years/${year}`)).data.data;
 }
 
 export async function getSettlement(year: number, monthKey?: string) {

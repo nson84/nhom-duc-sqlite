@@ -25,9 +25,6 @@ export function appButtonStyle(tone: AppButtonTone): CSSProperties {
   };
 }
 
-/** @deprecated Dùng appButtonStyle("edit") — giữ để tương thích code cũ. */
-export const appActionButtonStyle: CSSProperties = appButtonStyle("edit");
-
 export type AppButtonProps = Omit<ButtonProps, "icon" | "type" | "danger" | "ghost"> & {
   /** Bắt buộc — import từ @ant-design/icons. */
   icon: ReactNode;
@@ -54,18 +51,5 @@ export function AppActionButton({
     >
       {children}
     </Button>
-  );
-}
-
-export function AppDeleteButton({
-  children = "Xóa",
-  icon,
-  tone = "delete",
-  ...rest
-}: AppButtonProps) {
-  return (
-    <AppActionButton icon={icon} tone={tone} {...rest}>
-      {children}
-    </AppActionButton>
   );
 }

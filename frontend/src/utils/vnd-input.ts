@@ -12,12 +12,6 @@ export function toVndInteger(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Làm tròn về hàng nghìn (bội số 1.000 đ). */
-export function roundVndToThousand(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  return Math.round(value / 1000) * 1000;
-}
-
 export function formatVndInput(value: number | string | undefined): string {
   const n = toVndInteger(value);
   if (n == null) return "";
@@ -34,20 +28,6 @@ function isEmptyFormNumber(val: unknown): boolean {
 
 /** Chỉ kiểm tra khi blur / gửi form — không báo lỗi khi đang gõ. */
 export const documentFieldValidateTrigger = ["onBlur", "onSubmit"] as const;
-
-export const positiveIntegerRules: Rule[] = [
-  {
-    validator: async (_, val) => {
-      if (isEmptyFormNumber(val)) {
-        throw new Error("Nhập số lượng");
-      }
-      const n = typeof val === "number" ? val : Number(val);
-      if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) {
-        throw new Error("Chỉ nhập số nguyên dương");
-      }
-    },
-  },
-];
 
 /** Số lượng phiếu: thập phân được phép, phải > 0, không âm. */
 export const positiveDecimalRules: Rule[] = [

@@ -1,5 +1,7 @@
 package com.aluminum.manager.factory;
 
+import com.aluminum.manager.customer.CustomerService;
+
 import com.aluminum.manager.common.BusinessException;
 import com.aluminum.manager.common.ErrorCode;
 import com.aluminum.manager.common.SqlDialect;
@@ -52,15 +54,17 @@ public class FactoryService {
 	private final AuditService audit;
 	private final Clock clock;
 	private final YearEndBalanceService yearEndBalances;
+	private final CustomerService customerLedger;
 
 	public FactoryService(JdbcTemplate jdbc, ShopAccess shops, DocumentSequenceService sequences,
-			AuditService audit, Clock clock, YearEndBalanceService yearEndBalances) {
+			AuditService audit, Clock clock, YearEndBalanceService yearEndBalances, CustomerService customerLedger) {
 		this.jdbc = jdbc;
 		this.shops = shops;
 		this.sequences = sequences;
 		this.audit = audit;
 		this.clock = clock;
 		this.yearEndBalances = yearEndBalances;
+		this.customerLedger = customerLedger;
 	}
 
 	@Transactional(readOnly = true)
@@ -347,10 +351,10 @@ public class FactoryService {
 				JOIN stock_documents d ON d.id = i.document_id
 				JOIN stock_document_items sale ON sale.id = ? AND sale.category_id = i.category_id
 				WHERE i.buyback=0 AND d.is_internal=0 AND sale.buyback_lot_id IS NULL AND i.id = ? AND d.shop_id = ? AND d.document_type = 'PURCHASE'
-				  AND d.status = 'CONFIRMED' AND d.document_date <= ?
+				  AND d.status = 'CONFIRMED' AND d.document_date < ?
 				  AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id = d.id)
 				""", (rs, i) -> rs.getBigDecimal(1), saleItemId, purchaseItemId,
-				shops.currentId(), SqlDialect.bindDateTime(saleDate));
+				shops.currentId(), SqlDialect.bindDateTime(saleDate.toLocalDate().plusDays(1).atStartOfDay()));
 		if (costs.isEmpty()) throw invalid("Phiếu nhập không hợp lệ cho loại nhôm và ngày bán này");
 		jdbc.update("""
 				UPDATE stock_document_items
@@ -649,6 +653,11 @@ public class FactoryService {
 		BigDecimal closingValue = hasCount ? closingValue(count) : null;
 		BigDecimal loss = hasCount ? FactoryMath.estimatedLoss(count.openingKg(), purchasedKg,
 				finishedSoldKg, scrapSoldKg, closingKg) : null;
+		BigDecimal availableKg = count.openingKg().add(purchasedKg);
+		BigDecimal lossValue = loss == null || loss.signum() < 0 ? null : loss.signum() == 0 ? ZERO
+				: availableKg.signum() > 0
+						? loss.multiply(count.openingValue().add(purchaseValue)).divide(availableKg, 4, RoundingMode.HALF_UP)
+						: null;
 		BigDecimal materialCost = hasCount && loss.signum() >= 0 ? FactoryMath.materialCost(count.openingValue(),
 				purchaseValue, closingValue) : null;
 		var closedBalance = "CLOSED".equals(count.status()) ? yearEndBalances.get(year) : null;
@@ -663,7 +672,8 @@ public class FactoryService {
 		return new YearReportDto(year, count.status(), count.openingKg(), purchasedKg,
 				finishedSoldKg, scrapSoldKg, closingKg, initial, loss,
 				count.openingValue(), purchaseValue, closingValue, materialCost,
-				finishedRevenue, serviceRevenue, scrapRevenue, payrollCost, expenses, profit, finishedCash, scrapCash);
+				finishedRevenue, serviceRevenue, scrapRevenue, payrollCost, expenses, profit, finishedCash, scrapCash,
+				customerLedger.workshopReceivablesAt(count.periodTo()), lossValue);
 	}
 
 	@Transactional(readOnly = true)

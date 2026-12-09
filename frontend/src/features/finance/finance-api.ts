@@ -105,22 +105,6 @@ export type ProductSalesRow = {
   priceVariance: number | null;
 };
 
-/** Soát chênh lệch giữa giá nhập chuẩn và giá nhập thực tế đã ghi trên phiếu nhập. */
-export type PurchasePriceVarianceRow = {
-  productId: number;
-  productCode: string;
-  productName: string;
-  categoryName: string;
-  baseUnitName: string;
-  effectiveFrom: string | null;
-  standardPricePerBase: number;
-  actualQuantityBase: number;
-  actualPurchaseValue: number;
-  actualAverageCostPerBase: number;
-  varianceValue: number;
-  variancePercent: number | null;
-};
-
 export type InventoryReportRow = {
   productId: number;
   productCode: string;
@@ -228,36 +212,4 @@ export async function getInventoryReport(params: {
 
 export async function getPayrollReport(year?: number, scope?: "all", from?: string, to?: string): Promise<PayrollReportRow[]> {
   return (await api.get<Envelope<PayrollReportRow[]>>("/api/v1/reports/payroll", { params: { year, scope, from, to } })).data.data;
-}
-
-export async function getPriceVarianceReport(params: {
-  from: string;
-  to: string;
-  categoryId?: number;
-  scope?: "all";
-}): Promise<PurchasePriceVarianceRow[]> {
-  return (await api.get<Envelope<PurchasePriceVarianceRow[]>>("/api/v1/reports/price-variance", { params })).data.data;
-}
-
-export async function downloadReportCsv(params: {
-  type: "profit" | "sales-by-product" | "inventory" | "payroll" | "price-variance";
-  from?: string;
-  to?: string;
-  productId?: number;
-  categoryId?: number;
-  year?: number;
-  scope?: "all";
-}) {
-  const response = await api.get<Blob>("/api/v1/reports/export", {
-    params,
-    responseType: "blob",
-  });
-  const url = URL.createObjectURL(response.data);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `bao-cao-${params.type}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
 }

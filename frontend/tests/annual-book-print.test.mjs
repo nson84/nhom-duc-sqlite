@@ -49,17 +49,21 @@ function fixture(shopCode) {
 for (const shopCode of ['DISTRIBUTION', 'MANUFACTURING']) {
   test(`${shopCode}: paid and unpaid customers, all invoices, payment dates and safe names are printed`, () => {
     const html = buildAnnualBookHtml([fixture(shopCode)]);
-    for (let i = 1; i <= 40; i++) assert.ok(html.includes(`TEST-${String(i).padStart(3, '0')}`));
+    for (let i = 1; i <= 40; i++) assert.equal(html.includes(`TEST-${String(i).padStart(3, '0')}`), shopCode === 'DISTRIBUTION');
     assert.ok(html.includes('Nguyễn Hải &lt;script&gt;'));
     assert.ok(!html.includes('<script>'));
-    assert.ok(html.includes('21/2/2025') || html.includes('21/02/2025'));
     assert.ok(html.includes('4.000.000'));
     assert.ok(html.includes('3.000.000'));
     assert.ok(html.includes('1.000.000'));
-    assert.ok(html.indexOf('TEST-003') < html.indexOf('TEST-001'), 'Print latest invoice dates first, regardless of API ordering');
-    assert.ok(html.includes('Tiền mặt'), 'Use understandable payment method labels');
     assert.equal(html.includes('Thợ Nguyễn Văn Nam'), shopCode === 'MANUFACTURING');
     if (shopCode === 'DISTRIBUTION') {
+      assert.ok(html.indexOf('TEST-003') < html.indexOf('TEST-001'), 'Print latest invoice dates first, regardless of API ordering');
+      assert.ok(html.includes('Tiền mặt'), 'Use understandable payment method labels');
+      const debtTable = /<table class="customer-debt-summary">([\s\S]*?)<\/table>/.exec(html)?.[1];
+      assert.ok(debtTable);
+      assert.equal((debtTable.match(/<tr>/g) ?? []).length, 3);
+      assert.match(debtTable, /<td>Nguyễn Hải &lt;script&gt;<\/td><td>1\.000\.000 đ<\/td><td>500\.000 đ<\/td><td>500\.000 đ<\/td>/);
+      assert.match(html, /class="invoice-payment-table".*?<td>21\/02\/2025<\/td><td>[\d.]+ đ<\/td><td><span class="payment-method">Tiền mặt<\/span>/);
       assert.match(html, /CHUYEN-NOI-BO-001 · 20\/0?2\/2025 · Nội bộ/);
       assert.ok(!html.includes('Phiếu chưa gắn khách còn nợ đến lúc in <b>1.000.000'));
     }
@@ -83,11 +87,16 @@ test('workshop prints customer-ledger receipts and credits without assigning the
   book.sales = book.sales.map(sale => ({ ...sale, paidAsOf: 0, paidNow: 0 }));
   book.payments = [];
   book.customers[0] = { ...book.customers[0], receipts: 1_500_000, receivedNow: 2_100_000,
-    closingDebt: 500_000, currentDebt: -100_000 };
+    closingDebt: 500_000, currentDebt: -100_000,
+    payments: [{ date: '2025-02-21', amount: 1_500_000 }, { date: '2025-03-02', amount: 600_000 }] };
   book.customers[1] = { ...book.customers[1], receivedNow: 1_800_000, currentDebt: 200_000 };
   const html = buildAnnualBookHtml([book]);
   assert.match(html, /2\.100\.000 đ<\/td><td>Trả trước 100\.000 đ/);
   assert.match(html, /Khách còn nợ đến lúc in <b>200\.000 đ/);
   assert.match(html, /Nợ khách tại ngày chốt <b>1\.000\.000 đ/);
+  assert.match(html, /Khoản trả theo ngày/);
+  assert.match(html, /21\/02\/2025 · 1\.500\.000 đ/);
+  assert.match(html, /02\/03\/2025 · 600\.000 đ/);
+  assert.doesNotMatch(html, /TEST-001/);
   assert.doesNotMatch(html, /⚠ Chưa thanh toán/);
 });

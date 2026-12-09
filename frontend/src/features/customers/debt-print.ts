@@ -5,6 +5,7 @@ import { vndToWords } from "../../utils/vnd-words";
 import { bankName, buildVietQrPayload, toTransferNote, TRANSFER_NOTE_MAX, vietQrDataUrl } from "../../utils/vietqr";
 import type { BankAccount } from "../settings/bank-accounts-api";
 import type { ShopSettings } from "../settings/settings-api";
+import { KG_PER_TA, KG_PER_TON } from "../products/product-stock-unit";
 import type { DocumentItem, StockDocument } from "../stock/stock-api";
 import type { CustomerDocument, CustomerSummary } from "./customers-api";
 
@@ -33,10 +34,24 @@ function lineQty(item: DocumentItem): string {
   return `${formatQtyInput(item.quantityDocument)} ${item.unitName || ""}`.trim();
 }
 
+const priceKgFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
+
+function distributionUnitPrice(item: DocumentItem): string {
+  const kg = Number(item.quantityBase);
+  const price = Number(item.unitPrice);
+  const perKg = item.pricingBasis === "KG" ? price
+    : item.pricingBasis === "TA" ? price / KG_PER_TA
+    : item.pricingBasis === "TON" ? price / KG_PER_TON
+    : kg > 0 ? Number(item.lineTotal) / kg : NaN;
+  if (!Number.isFinite(perKg)) return "—";
+  const approximate = Number(perKg.toFixed(4)) !== perKg;
+  return `${approximate ? "≈ " : ""}${priceKgFormat.format(perKg)} đ/kg`;
+}
+
 function receiptDetail(doc: StockDocument): string {
   const payments = doc.payments ?? [];
   if (payments.length === 0) {
-    return `<div class="invoice-sum"><span>Đã thu: <b>${formatMoney(doc.paidAmount)}</b></span></div>`;
+    return `<div class="invoice-sum"><span>Đã thu: <b>${formatMoney((doc.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0))}</b></span></div>`;
   }
   const lines = payments
     .map((payment) => {
@@ -64,7 +79,7 @@ function receiptDetail(doc: StockDocument): string {
     </thead>
     <tbody>${lines}</tbody>
     <tfoot>
-      <tr><td colspan="4">Đã thu: <b>${formatMoney(doc.paidAmount)}</b></td></tr>
+      <tr><td colspan="4">Đã thu: <b>${formatMoney((doc.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0))}</b></td></tr>
     </tfoot>
   </table>`;
 }
@@ -108,6 +123,7 @@ export async function buildDebtListHtml(params: {
 }): Promise<string> {
   const { customer, docs, shop, bank, withQr } = params;
   const now = dayjs();
+  const distribution = customer.shopCode === "DISTRIBUTION";
   const total = docs.reduce(
     (sum, d) => sum + Math.max(0, Number(d.totalAmount) - Number(d.paidAmount)),
     0,
@@ -146,7 +162,7 @@ export async function buildDebtListHtml(params: {
             <td>${escapeHtml(item.productName)}</td>
             <td>${escapeHtml(item.categoryName) || "—"}</td>
             <td class="c">${escapeHtml(lineQty(item))}</td>
-            <td class="r">${formatMoney(item.unitPrice)}</td>
+            <td class="r">${distribution ? distributionUnitPrice(item) : formatMoney(item.unitPrice)}</td>
             <td class="r">${formatMoney(item.lineTotal)}</td>
           </tr>`,
         )
@@ -162,7 +178,7 @@ export async function buildDebtListHtml(params: {
         <table class="items">
           <thead>
             <tr>
-              <th>Sản phẩm</th><th>Loại nhôm</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th>
+              <th>Sản phẩm</th><th>Loại nhôm</th><th>Số lượng</th><th>${distribution ? "Đơn giá (đ/kg)" : "Đơn giá"}</th><th>Thành tiền</th>
             </tr>
           </thead>
           <tbody>

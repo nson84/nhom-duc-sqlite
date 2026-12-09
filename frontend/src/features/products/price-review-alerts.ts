@@ -42,14 +42,6 @@ export function removeStalePriceReviewAlerts(shop: ShopCode, categories: { id: n
   if (remaining.length !== alerts.length) writeAll(remaining);
 }
 
-export function addPriceReviewAlert(shop: ShopCode, categoryId: number, categoryName: string, pricePerKg: number) {
-  const id = `${shop}:${categoryId}`;
-  writeAll([
-    { id, shop, categoryId, categoryName, pricePerKg, createdAt: new Date().toISOString() },
-    ...readAll().filter((alert) => alert.id !== id),
-  ]);
-}
-
 export function dismissPriceReviewAlert(id: string) {
   writeAll(readAll().filter((alert) => alert.id !== id));
 }

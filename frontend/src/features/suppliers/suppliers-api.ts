@@ -26,8 +26,8 @@ export type SupplierPayment = {
   allocations: { documentId: number; documentCode: string; amount: number; discountAmount: number }[];
 };
 
-export async function listSuppliers() {
-  return (await api.get<Envelope<SupplierSummary[]>>("/api/v1/suppliers")).data.data;
+export async function listSuppliers(period?: { from: string; to: string }) {
+  return (await api.get<Envelope<SupplierSummary[]>>("/api/v1/suppliers", { params: period })).data.data;
 }
 
 export async function getSupplier(id: string) {

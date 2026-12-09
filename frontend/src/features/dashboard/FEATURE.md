@@ -4,7 +4,7 @@ Trạng thái mở hoặc khóa tháng cập nhật khi chọn kỳ khác trong 
 
 Thẻ **Tổng tiền hàng** bên Phân phối hiển thị tiền mua từ nhà cung cấp theo tháng hoặc từ đầu kỳ.
 
-Phân phối hiển thị **Tiền nhập hàng** kèm tháng đang xem hoặc khoảng ngày khi chọn **Từ đầu kỳ**. Xưởng hiển thị **Mua từ NCC** là chỉ số chính, kèm dòng phụ **Nhận nội bộ**. Khi quay lại trang, Tổng quan gọi lại API theo sổ và khoảng ngày đang chọn.
+Phân phối hiển thị **Tiền nhập hàng**. Xưởng hiển thị **Tổng tiền hàng nhập** tính theo tiền mua từ nhà cung cấp. Cả hai nhãn kèm tháng đang xem hoặc khoảng ngày khi chọn **Từ đầu kỳ**. Khi quay lại trang, Tổng quan gọi lại API theo sổ và khoảng ngày đang chọn.
 
 Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cập nhật cùng thay đổi. Xem [mục lục](../../../../docs/feature.md) và [quy tắc chung](../../../../docs/requirements.md).
 
@@ -30,7 +30,7 @@ Trong thẻ **Số dư chốt kỳ chuyển sang kỳ sau**, hai ô hàng dướ
 - Thẻ số dư chốt kỳ nhận diện bản chốt bằng khoảng ngày hiển thị.
 - Khi xem một kỳ đã chốt, nhãn cạnh bộ chọn tháng là **Kỳ đã chốt · Chỉ xem**. Kỳ đang làm việc hiển thị trạng thái mở hoặc khóa của tháng.
 - **Mở kỳ tiếp theo** từ kỳ mới nhất đã chốt gợi ý ngày ngay sau ngày chốt. Có thể lưu ngày kết thúc dự kiến ngay ở Tổng quan. Mã kỳ cũ vẫn dùng nội bộ để mở dữ liệu đã lưu.
-- Người dùng chọn ngày bắt đầu rồi bấm **Lưu ngày bắt đầu**. Ô ngày được xóa khi đổi năm để tránh mang ngày của năm khác; không cho chọn ngày tương lai. Từ đó Tổng quan, Thu chi và Báo cáo lọc từ ngày bắt đầu đến ngày hiện tại. Ngày kết thúc được chọn và lưu riêng bằng **Lưu ngày dự kiến**; chỉ sau bước này mới bật **Chốt năm**. Phân phối chốt tại /chot-nam; Xưởng mở đúng năm tại Quyết toán Xưởng để xác nhận. Có thể sửa ngày dự kiến khi kỳ đang làm việc. Mốc dự kiến không đổi phạm vi lọc và ghi phiếu. Có thể chốt kỳ ngắn hơn một năm sau khi khóa phần tháng cuối thuộc kỳ. Ngày kỳ đã chốt không sửa được. Kỳ sau bắt đầu sát ngày chốt kỳ trước.
+- Người dùng chọn ngày bắt đầu rồi bấm **Lưu ngày bắt đầu**. Ô ngày được xóa khi đổi năm để tránh mang ngày của năm khác; không cho chọn ngày tương lai. Từ đó Tổng quan, Thu chi và Báo cáo lọc từ ngày bắt đầu đến ngày hiện tại. Ngày kết thúc được chọn và lưu riêng bằng **Lưu ngày dự kiến**. Phân phối dùng ngày đã lưu để kiểm kê và chốt tại Tồn kho. Xưởng mở đúng năm tại Quyết toán Xưởng để xác nhận. Có thể sửa ngày dự kiến khi kỳ đang làm việc. Mốc dự kiến không đổi phạm vi lọc và ghi phiếu. Có thể chốt kỳ ngắn hơn một năm sau khi khóa phần tháng cuối thuộc kỳ. Ngày kỳ đã chốt không sửa được. Kỳ sau bắt đầu sát ngày chốt kỳ trước.
 - KPI chính: tổng tiền hàng nhập, tiền bán dự kiến, đã thu từ các phiếu bán lập trong kỳ, phần còn phải thu của chính các phiếu đó, doanh nghiệp còn nợ nhà cung cấp từ phiếu nhập trong kỳ, tổng khối lượng đã giao (kg quy đổi thành tấn). Tiền đã thu và công nợ phản ánh mọi lần thanh toán đã ghi cho phiếu trong kỳ, kể cả thanh toán sau kỳ; đây không phải bản chụp công nợ tại ngày chốt. Bản chụp tại ngày chốt ở Sổ cuối năm. Sổ Thu chi vẫn dùng ngày nhận/chi tiền thực tế.
 - Ô tổng khối lượng đã giao liệt kê thêm số tấn theo từng loại nhôm trong cùng kỳ; phiếu chuyển nội bộ vẫn nằm trong khối lượng giao Phân phối.
 - Tổng quan tự chọn tháng bắt đầu của kỳ năm và có nút **Mở tháng** / **Khóa tháng**. Chọn tháng lấy giao của tháng với khoảng đầu/cuối kỳ, ví dụ kỳ bắt đầu 18/02 thì tháng 02 chỉ tính từ ngày 18. Tháng sau chỉ mở khi tháng trước đã khóa; Xưởng cần chốt kỳ công trước khi khóa. Khóa tháng không tự chốt năm, không đổi tồn hay công nợ.
@@ -75,7 +75,9 @@ Nếu đã nhập kg vụn nhưng chưa có giá trị, endingValue và profit t
 Bảng Xưởng tách tồn đầu tháng khỏi kg nhập và giao trong tháng thuộc kỳ đang chọn. Giới hạn số cân dùng tồn đầu tháng cộng nhập và trừ giao.
 
 
-/chot-nam dùng cùng kỳ đang chọn. Lưu ngày kết thúc dự kiến, kiểm kê Phân phối tại Tồn kho và quay lại xác nhận sau khi đến ngày chốt. Xưởng mở trang riêng `/quyet-toan-xuong/chot-ky` để kiểm kê kỳ đang chọn. Chốt sổ tháng là tùy chọn.
+Phân phối lưu ngày kết thúc dự kiến ở Tổng quan, rồi nhập số cân và chốt ngay trong Tồn kho. Chốt sổ tháng là tùy chọn và mở trong Tồn kho. Xưởng mở trang riêng `/quyet-toan-xuong/chot-ky` để kiểm kê kỳ đang chọn.
+
+Khi tháng Phân phối bị chặn chốt, form vẫn nhận số cân và vụn để xem hao hụt tại chỗ. Nút chốt bị khóa và số nhập thử không được lưu.
 
 
 Trang Chốt năm có nút Xóa kỳ với hộp xác nhận hiện ngày bắt đầu. Kỳ đã mở tháng hoặc có dữ liệu bị từ chối.

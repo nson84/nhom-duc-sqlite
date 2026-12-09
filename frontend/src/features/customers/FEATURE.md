@@ -25,7 +25,7 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 **Chức năng**
 - Bốn ô tổng kg đã giao, tiền hàng phải thu, tiền đã thu từ các hóa đơn đã lọc tính đến nay và nợ còn lại cộng theo danh sách khách và khoảng ngày bán đang lọc; bảng khách hiện tiền hàng, tiền thu, kg giao và nợ. Tiền thu tính từ các hóa đơn thuộc khoảng ngày bán đã lọc, kể cả lần thanh toán sau khoảng đó.
 - Tổng kg đã giao ở danh sách khách và chi tiết từng khách hiển thị thêm số kg theo từng loại, cùng phạm vi khách/ngày đang xem.
-- Danh sách và chi tiết khách mặc định theo kỳ năm đang chọn ở Tổng quan; nếu đã chọn tháng thì chỉ lấy các phiếu trong phần giao của tháng và kỳ năm. Tổng tiền thu gắn với các phiếu đang lọc, kể cả lần thanh toán ghi sau ngày bán.
+- Danh sách Khách mua Phân phối mặc định xem cả kỳ ở Tổng quan. Có thể lọc theo khoảng ngày và xóa bộ lọc để trở về cả kỳ. Tổng tiền thu gắn với các phiếu đang lọc, kể cả lần thanh toán ghi sau ngày bán.
 - Chi tiết khách dùng kỳ và tháng từ Tổng quan cho danh sách hóa đơn. Sản lượng khi xem cả kỳ dùng đúng ngày đầu và cuối kỳ, kể cả kỳ đi qua hai năm.
 - **In hóa đơn đã lọc** dùng mẫu gọn như Sổ cuối năm: bảng hàng năm cột, từng lần trả có ngày và nhãn hình thức, dòng còn nợ. Tổng kết các phiếu đang lọc ghi tổng khối lượng và từng loại theo tấn, tổng tiền các phiếu, đã trả và còn nợ. Phiếu nội bộ chỉ cộng khối lượng.
 - Danh sách khách theo shop (Admin: gộp + cột cửa hàng); badge còn nợ; banner nhắc đến hạn
@@ -51,6 +51,9 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 3. Nếu đã khai TK ở Cài đặt: mặc định gắn QR VietQR (có thể bỏ tích).
 4. Xem trước trong modal → **In / Tải PDF**.
 
+Phân phối tải chi tiết từng phiếu để tạo bản xem trước, lần lượt theo thứ tự in. Khi một phiếu báo kho dữ liệu bận hoặc báo lỗi phiên nhưng phiên còn hiệu lực, form thử tải lại phiếu đó một lần.
+Danh sách nợ Phân phối in đơn giá theo đ/kg. Giá trọn dòng được chia cho khối lượng kg và đánh dấu xấp xỉ nếu phần lẻ cần rút gọn. Cột thành tiền giữ số đã lưu.
+
 File in: `features/customers/debt-print.ts`, QR: `utils/vietqr.ts`.
 
 ## Bổ sung theo code hiện tại
@@ -66,13 +69,38 @@ Xem `docs/audit-progress-20261119.md` để biết thay đổi và giới hạn 
 
 Trong chi tiết hóa đơn, app hiện nguồn phiếu, ngày và các lần đã trả. Nút Sửa cạnh ngày thanh toán có nền cam, dùng DD/MM/YYYY và không yêu cầu lý do. Bản in công nợ dùng ngày thanh toán đã lưu sau sửa.
 
-Trong chi tiết khách, **Chốt công nợ theo khoảng ngày** lọc phiếu bán ngoài đã xác nhận còn nợ theo ngày giao qua nhiều tháng. Tích phiếu để cộng kg, tiền hàng, đã trả và còn nợ, xem các lần đã trả theo ngày thực nhận, và mở form thu hết các phiếu đã chọn nếu có quyền ghi sổ.
+Trong chi tiết khách Phân phối, nút **Thu nợ** mở các phiếu còn nợ của khách qua nhiều tháng. Có thể chọn phiếu, nhập ngày thực nhận và số tiền khách trả. Tiền phân bổ theo ngày phiếu cũ đến mới và có thể thu một phần phiếu cuối. Bảng xem trước hiển thị số thu và nợ còn lại. Sau khi ghi nhận, hệ thống mở biên nhận.
+
+**Thêm lần thu** cho phép nhập tối đa 30 khoản trong một lượt, mỗi khoản có ngày thực nhận, số tiền, phương thức, giảm nợ và ghi chú riêng. Hệ thống phân bổ theo thứ tự ngày nhận tiền và chỉ phân bổ vào phiếu đã phát sinh tính đến ngày đó. Mỗi khoản hiển thị riêng trong lịch sử thu tiền.
+
+Mục **Giảm nợ / Ghi chú** mặc định thu gọn ở từng lần thu. Thu gọn lại vẫn giữ các giá trị đã nhập.
+
+Phần thực thu vượt số nợ có thể phân bổ được ghi thành **Khách trả trước** trên biên nhận và trừ vào số dư công nợ. Tiền trả trước chưa gắn với từng phiếu bán sau.
+Form **Thu nợ** hiện tổng công nợ dự kiến sau lần thu, đã tính số dư trả trước, bên dưới số còn lại của các phiếu đang chọn.
+
+Bảng **Thu nợ** giữ các phiếu còn nợ trong danh sách khi thay đổi ngày thực nhận. Các phiếu bán sau ngày nhận tiền vẫn hiện số nợ còn lại và chờ một lần thu có ngày phù hợp.
+
+Ô **Giảm nợ** nằm cùng hàng với Ghi chú. Số giảm trừ vào nợ của các phiếu được phân bổ và hiển thị riêng trong lịch sử, biên nhận. Thu chi ghi số tiền thực nhận.
+
+Lịch sử và chi tiết phiếu thu Phân phối hiển thị người trả đã lưu. Phiếu thu gắn hóa đơn cũ đọc lại tên người trả từ diễn giải giao dịch nếu có.
+
+Lịch sử thu tiền Phân phối gom số thực thu và giảm nợ của các phiếu được phân bổ trong cùng một đợt. Hai đợt khác nhau trong cùng ngày giữ hai dòng riêng. Chi tiết mỗi phiếu bán vẫn ghi số tiền được phân bổ cho phiếu đó.
+
+Biểu tượng ↻ cạnh ngày thực nhận cho sửa ngày của cả lần thu Phân phối. Các khoản phân bổ và dòng Thu chi liên quan dùng cùng ngày mới.
+
+Trong chi tiết lần thu Phân phối, **Xóa lần thu** yêu cầu xác nhận rồi hủy toàn bộ tiền và giảm nợ đã phân bổ. Công nợ các phiếu được tính lại. Lịch sử giữ dòng **Đã hủy** để đối chiếu.
+
+Lịch sử thanh toán trong chi tiết hóa đơn dùng biểu tượng ↻ màu vàng để mở sửa ngày thanh toán.
 
 Bảng chi tiết phiếu bán của khách hàng ẩn cột Loại nhôm.
 
 Số điện thoại hiển thị trong chi tiết khách hàng. Danh sách khách mua ẩn cột SĐT.
 
-Chi tiết khách mặc định xem cả kỳ đang chọn. Bộ chọn Tháng đang chọn lọc theo tháng ở Tổng quan. Việc xem gồm cả các tháng đã khóa. Khi thu nợ, khoản thu ghi theo ngày thực nhận và gắn với hóa đơn gốc.
+Chi tiết khách bên Phân phối mặc định xem tháng làm việc ở Tổng quan. Bộ lọc hóa đơn cho chọn **Cả kỳ** hoặc từng tháng thuộc kỳ đang xem, gồm tháng đã khóa. Khi thu nợ, khoản thu ghi theo ngày thực nhận và gắn với hóa đơn gốc.
+
+Chi tiết khách Phân phối dùng bố cục của Xưởng gồm thông tin khách, tổng công nợ cả kỳ, lịch sử thu tiền và bảng phiếu bán. Bảng có tổng khối lượng và tiền hàng, năm cột dùng chung với Xưởng, bộ lọc tháng và nút in theo khoảng đang xem. Nút Thu nợ ở đầu trang mở form chọn các phiếu còn nợ.
+
+Khi tải chi tiết phiếu để in bên Phân phối gặp lỗi xác thực, ứng dụng kiểm tra phiên hiện tại và thử tải lại một lần nếu phiên còn hợp lệ.
 
 Chi tiết khách ẩn dòng khối lượng theo loại khi chỉ có Nhôm chung, vì số này đã hiện trong tổng đã giao.
 
@@ -112,5 +140,7 @@ Khách Xưởng có In bảng kê nợ. Chọn đợt in để xem số dư trư
 Bản in bảng kê Xưởng Nhôm nhóm sản phẩm theo phiếu, liệt kê ngày giao, sản phẩm, khối lượng, đơn giá, thành tiền và tổng sau giảm nếu có. Các cột căn giữa.
 
 Bảng kê nợ tách các đợt có khoảng đối chiếu đã ghi và số dư đúng 0 xuống Lịch sử đã tất toán trong bản xem trước. Các phiếu và khoản đã cấn đủ được bỏ khỏi bản in chính. Khi dữ liệu chưa đủ để xác định đợt, phiếu vẫn hiện trên bảng kê.
+
+Bản in Xưởng đặt **Tóm tắt công nợ** trước chi tiết phiếu, với các dòng **Nợ đầu kỳ**, **Tiền hàng trong kỳ** và **Đã thu tiền hàng trong kỳ**. Dòng **Đã giảm nợ** chỉ hiện khi có số tiền giảm. Lịch sử thu và cấn trừ có ngày, hình thức và số tiền. **In phần còn nợ** in phần hiện tại. **In kèm lịch sử** in cùng phần hiện tại và các đợt đã tất toán trong khoảng chọn.
 
 Bản xem trước bảng kê nợ có hai nút In phần hiện tại và In lịch sử. Bản in lịch sử hiện đầy đủ phiếu và khoản đã thu theo đợt tất toán. Nút này khả dụng khi có đợt đã tất toán trong khoảng đã chọn.

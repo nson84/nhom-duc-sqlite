@@ -10,10 +10,11 @@ export type AnnualBook = {
   shopCode: ShopCode;
   shopName: string;
   customers: { id: number; name: string; phone: string | null; note: string | null;
-    openingDebt: Money; sales: Money; receipts: Money; closingDebt: Money; receivedNow?: Money | null; currentDebt?: Money | null }[];
+    openingDebt: Money; sales: Money; receipts: Money; closingDebt: Money; receivedNow?: Money | null; currentDebt?: Money | null;
+    payments?: { date: string; amount: Money }[] }[];
   sales: { id: number; customerId: number | null; customerName: string; code: string; date: string;
     seller: string | null; receiver: string | null; total: Money; paidAsOf: Money;
-    paidNow: Money; openingPaid: Money; notes: string | null }[];
+    paidNow: Money; openingPaid: Money; notes: string | null; discountAsOf?: Money; discountNow?: Money }[];
   saleItems: { documentId: number; product: string; category: string; quantity: number;
     unit: string; quantityKg: number; unitPrice: Money; amount: Money }[];
   payments: { documentId: number; date: string; amount: Money; method: string;

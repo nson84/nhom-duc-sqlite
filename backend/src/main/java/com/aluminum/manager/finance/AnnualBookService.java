@@ -37,10 +37,11 @@ public class AnnualBookService {
 
     public record Customer(long id, String name, String phone, String note, BigDecimal openingDebt,
                            BigDecimal sales, BigDecimal receipts, BigDecimal closingDebt,
-                           BigDecimal receivedNow, BigDecimal currentDebt) {}
+                           BigDecimal receivedNow, BigDecimal currentDebt, List<CustomerPayment> payments) {}
+    public record CustomerPayment(LocalDate date, BigDecimal amount) {}
     public record Sale(long id, Long customerId, String customerName, String code, LocalDateTime date,
                        String seller, String receiver, BigDecimal total, BigDecimal paidAsOf,
-                       BigDecimal paidNow, BigDecimal openingPaid, String notes) {}
+                       BigDecimal paidNow, BigDecimal openingPaid, String notes, BigDecimal discountAsOf, BigDecimal discountNow) {}
     public record SaleItem(long documentId, String product, String category, BigDecimal quantity,
                            String unit, BigDecimal quantityKg, BigDecimal unitPrice, BigDecimal amount) {}
     public record Purchase(long id, String supplier, String code, LocalDateTime date, BigDecimal total,
@@ -48,7 +49,7 @@ public class AnnualBookService {
     public record Transfer(long id, String code, LocalDateTime date, BigDecimal total) {}
     public record Payment(long documentId, LocalDateTime date, BigDecimal amount, String method,
                           String collector, String note) {}
-    public record DebtPayment(LocalDateTime date, BigDecimal amount) {}
+    public record DebtPayment(LocalDateTime date, BigDecimal amount, BigDecimal discountAmount) {}
     public record DebtInvoice(long id, String code, String type, String party, LocalDateTime date,
                               BigDecimal openingDebt, BigDecimal paidInPeriod, BigDecimal remainingDebt, BigDecimal currentDebt,
                               List<DebtPayment> payments) {}
@@ -73,24 +74,26 @@ public class AnnualBookService {
                     WHERE d.shop_id = ? AND d.document_date < ? AND d.status = 'CONFIRMED'
                       AND d.document_type IN ('SALE', 'PURCHASE') AND d.is_internal = 0
                 ), payments AS (
-                    SELECT p.document_id, p.payment_date AS paid_at, p.amount
+                    SELECT p.document_id, p.payment_date AS paid_at, p.amount, COALESCE(f.discount_vnd, 0) AS discount
                     FROM sales_payments p JOIN old_docs d ON d.id = p.document_id
+                    LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
                     WHERE d.document_type = 'SALE'
                     UNION ALL
-                    SELECT f.reference_id, f.transaction_date, decimal_add(f.amount, f.supplier_discount_amount)
+                    SELECT f.reference_id, f.transaction_date, decimal_add(f.amount, f.supplier_discount_amount), 0
                     FROM financial_transactions f JOIN old_docs d ON d.id = f.reference_id
                     WHERE d.document_type = 'PURCHASE' AND f.reference_type = 'STOCK_DOCUMENT'
                       AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
                 ), balances AS (
                     SELECT document_id,
-                           COALESCE(decimal_sum(CASE WHEN paid_at < ? THEN amount ELSE '0' END), '0') AS paid_before,
+                           COALESCE(decimal_sum(CASE WHEN paid_at < ? THEN decimal_add(amount, discount) ELSE '0' END), '0') AS paid_before,
                            COALESCE(decimal_sum(CASE WHEN paid_at >= ? AND paid_at < ? THEN amount ELSE '0' END), '0') AS paid_in_period,
-                           COALESCE(decimal_sum(amount), '0') AS paid_total
+                           COALESCE(decimal_sum(CASE WHEN paid_at >= ? AND paid_at < ? THEN discount ELSE '0' END), '0') AS discount_in_period,
+                           COALESCE(decimal_sum(decimal_add(amount, discount)), '0') AS paid_total
                     FROM payments GROUP BY document_id
                 )
                 SELECT d.*, decimal_subtract(d.total_amount, COALESCE(b.paid_before, '0')) AS opening_debt,
-                       COALESCE(b.paid_in_period, '0') AS paid_in_period,
-                       decimal_max(decimal_subtract(d.total_amount, COALESCE(b.paid_total, '0')), '0') AS current_debt, p.paid_at, p.amount
+                       COALESCE(b.paid_in_period, '0') AS paid_in_period, COALESCE(b.discount_in_period, '0') AS discount_in_period,
+                       decimal_max(decimal_subtract(d.total_amount, COALESCE(b.paid_total, '0')), '0') AS current_debt, p.paid_at, p.amount, p.discount
                 FROM old_docs d LEFT JOIN balances b ON b.document_id = d.id
                 LEFT JOIN payments p ON p.document_id = d.id
                 WHERE decimal_compare(d.total_amount, COALESCE(b.paid_before, '0')) > 0
@@ -103,12 +106,13 @@ public class AnnualBookService {
                 var paid = rs.getBigDecimal("paid_in_period");
                 invoice = new DebtInvoice(id, rs.getString("document_code"), rs.getString("document_type"),
                         rs.getString("party"), SqlDialect.readDateTime(rs, "document_date"),
-                        opening, paid, opening.subtract(paid).max(BigDecimal.ZERO), rs.getBigDecimal("current_debt"), new ArrayList<>());
+                        opening, paid, opening.subtract(paid).subtract(rs.getBigDecimal("discount_in_period")).max(BigDecimal.ZERO),
+                        rs.getBigDecimal("current_debt"), new ArrayList<>());
                 invoices.put(id, invoice);
             }
             var paidAt = SqlDialect.readDateTime(rs, "paid_at");
-            if (paidAt != null) invoice.payments().add(new DebtPayment(paidAt, rs.getBigDecimal("amount")));
-        }, shopId, start, start, start, end);
+            if (paidAt != null) invoice.payments().add(new DebtPayment(paidAt, rs.getBigDecimal("amount"), rs.getBigDecimal("discount")));
+        }, shopId, start, start, start, end, start, end);
         return new Carryover(period.periodFrom(), period.periodTo(), List.copyOf(invoices.values()));
     }
     public record Transaction(String code, LocalDateTime date, String category, BigDecimal amount,
@@ -149,7 +153,8 @@ public class AnnualBookService {
                   decimal_subtract(COALESCE((SELECT decimal_sum(d.total_amount) FROM stock_documents d
                     WHERE d.customer_id = c.id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
                       AND d.is_internal = 0 AND d.document_date < ?), '0'),
-                  COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p JOIN stock_documents d ON d.id = p.document_id
+                  COALESCE((SELECT decimal_sum(decimal_add(p.amount, COALESCE(f.discount_vnd, 0))) FROM sales_payments p JOIN stock_documents d ON d.id = p.document_id
+                    LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
                     WHERE d.customer_id = c.id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
                       AND d.is_internal = 0 AND d.document_date < ? AND p.payment_date < ?), '0')) AS opening_debt,
                   COALESCE((SELECT decimal_sum(d.total_amount) FROM stock_documents d
@@ -157,7 +162,11 @@ public class AnnualBookService {
                       AND d.is_internal = 0 AND d.document_date >= ? AND d.document_date < ?), '0') AS sales,
                   COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p JOIN stock_documents d ON d.id = p.document_id
                     WHERE d.customer_id = c.id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
-                      AND d.is_internal = 0 AND d.document_date < ? AND p.payment_date >= ? AND p.payment_date < ?), '0') AS receipts
+                      AND d.is_internal = 0 AND d.document_date < ? AND p.payment_date >= ? AND p.payment_date < ?), '0') AS receipts,
+                  COALESCE((SELECT decimal_sum(f.discount_vnd) FROM sales_payments p JOIN stock_documents d ON d.id = p.document_id
+                    JOIN financial_transactions f ON f.id = p.financial_transaction_id
+                    WHERE d.customer_id = c.id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
+                      AND d.is_internal = 0 AND d.document_date < ? AND p.payment_date >= ? AND p.payment_date < ?), '0') AS discounts
                 FROM customers c WHERE c.shop_id = ? AND EXISTS (
                     SELECT 1 FROM stock_documents d
                     WHERE d.customer_id = c.id AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
@@ -168,8 +177,8 @@ public class AnnualBookService {
             BigDecimal sales = rs.getBigDecimal("sales");
             BigDecimal receipts = rs.getBigDecimal("receipts");
             return new Customer(rs.getLong("id"), rs.getString("name"), rs.getString("phone"), rs.getString("note"),
-                    opening, sales, receipts, opening.add(sales).subtract(receipts), null, null);
-        }, start, start, start, start, end, end, start, end, shopId, end);
+                    opening, sales, receipts, opening.add(sales).subtract(receipts).subtract(rs.getBigDecimal("discounts")), null, null, List.of());
+        }, start, start, start, start, end, end, start, end, end, start, end, shopId, end);
 
         List<Sale> sales = jdbc.query("""
                 SELECT d.id, d.customer_id, COALESCE(c.name, d.counterparty_name, '') AS customer_name,
@@ -179,14 +188,21 @@ public class AnnualBookService {
                   COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p
                     WHERE p.document_id = d.id), '0') AS paid_now,
                   COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p
-                    WHERE p.document_id = d.id AND p.payment_date < ?), '0') AS opening_paid
+                    WHERE p.document_id = d.id AND p.payment_date < ?), '0') AS opening_paid,
+                  COALESCE((SELECT decimal_sum(f.discount_vnd) FROM sales_payments p
+                    JOIN financial_transactions f ON f.id = p.financial_transaction_id
+                    WHERE p.document_id = d.id AND p.payment_date < ?), '0') AS discount_as_of,
+                  COALESCE((SELECT decimal_sum(f.discount_vnd) FROM sales_payments p
+                    JOIN financial_transactions f ON f.id = p.financial_transaction_id
+                    WHERE p.document_id = d.id), '0') AS discount_now
                 FROM stock_documents d LEFT JOIN customers c ON c.id = d.customer_id
                 WHERE d.shop_id = ? AND d.document_type = 'SALE' AND d.status = 'CONFIRMED'
                   AND d.is_internal = 0 AND d.document_date < ?
                   AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
-                  AND (d.document_date >= ? OR decimal_compare(d.total_amount, COALESCE((SELECT decimal_sum(p.amount)
-                    FROM sales_payments p WHERE p.document_id = d.id AND p.payment_date < ?), '0')) > 0
+                  AND (d.document_date >= ? OR decimal_compare(d.total_amount, COALESCE((SELECT decimal_sum(decimal_add(p.amount, COALESCE(f.discount_vnd, 0)))
+                    FROM sales_payments p LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
+                    WHERE p.document_id = d.id AND p.payment_date < ?), '0')) > 0
                     OR EXISTS (SELECT 1 FROM sales_payments p WHERE p.document_id = d.id
                       AND p.payment_date >= ? AND p.payment_date < ?))
                 ORDER BY COALESCE(c.name, d.counterparty_name), d.document_date, d.id
@@ -194,7 +210,8 @@ public class AnnualBookService {
                 rs.getString("customer_name"), rs.getString("document_code"),
                 SqlDialect.readDateTime(rs, "document_date"), rs.getString("issued_by"),
                 rs.getString("received_by"), rs.getBigDecimal("total_amount"), rs.getBigDecimal("paid_as_of"),
-                rs.getBigDecimal("paid_now"), rs.getBigDecimal("opening_paid"), rs.getString("notes")), end, start, shopId, end, start, end, start, end);
+                rs.getBigDecimal("paid_now"), rs.getBigDecimal("opening_paid"), rs.getString("notes"),
+                rs.getBigDecimal("discount_as_of"), rs.getBigDecimal("discount_now")), end, start, end, shopId, end, start, end, start, end);
 
         List<SaleItem> items = jdbc.query("""
                 SELECT i.document_id, i.product_name_snapshot, COALESCE(i.category_name_snapshot, ''), i.quantity_document,
@@ -296,9 +313,15 @@ public class AnnualBookService {
                 """, (rs, index) -> {
             long id = rs.getLong("id");
             var totals = customerLedger.workshopBookTotals(id, from, to, today);
+            var payments = customerLedger.receipts(id).stream()
+                    .filter(receipt -> "CONFIRMED".equals(receipt.status()) && receipt.amount().signum() > 0)
+                    .map(receipt -> new CustomerPayment(LocalDate.parse(receipt.date().substring(0, 10)), receipt.amount()))
+                    .filter(payment -> !payment.date().isBefore(from) && !payment.date().isAfter(today))
+                    .sorted(java.util.Comparator.comparing(CustomerPayment::date))
+                    .toList();
             return new Customer(id, rs.getString("name"), rs.getString("phone"), rs.getString("note"),
                     totals.openingDebt(), totals.sales(), totals.receipts(), totals.closingDebt(),
-                    totals.receivedNow(), totals.currentDebt());
+                    totals.receivedNow(), totals.currentDebt(), payments);
         }, shopId, end, end, SqlDialect.bindDate(to), SqlDialect.bindDate(to));
     }
 

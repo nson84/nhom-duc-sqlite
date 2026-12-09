@@ -20,6 +20,7 @@ Màn hình chỉ xem và kiểm kê kỳ đang chọn ở Tổng quan. Tiêu đ�
 - Biểu mẫu kiểm kê cuối năm ghi nhôm nguyên liệu và phế liệu chưa bán. Có thể để trống phế liệu, khi lưu sẽ tính là 0. Khi lưu kiểm kê, hàng đang làm và thành phẩm chưa bán được tính là 0. Số đã chốt cuối năm chuyển làm đầu năm sau.
 - Khi chốt, lưu bản số dư năm gồm tồn nhôm, nợ khách, nợ nhà cung cấp và lãi; thẻ dưới báo cáo năm hiển thị bản đã chốt.
 - Chênh lệch ban đầu = đầu năm + nhập - thành phẩm bán. Hao hụt ước tính = chênh lệch ban đầu - phế liệu bán - nhôm còn cuối năm
+- Báo cáo ước tính chi phí hao hụt bằng kg hao hụt nhân giá bình quân của tồn đầu kỳ và hàng nhập. Giá trị này dùng để theo dõi phần hao hụt trong chi phí nhôm.
 - Lãi quản trị ước tính = doanh thu thành phẩm + phế liệu - (giá trị nhôm đầu năm + mua trong năm - giá trị nhôm cuối năm) - tiền công xưởng - chi phí khác đã ghi. Tiền thực thu báo riêng
 - Phiếu nhập và phiếu bán trước ngày bắt đầu không cộng vào tổng trong kỳ. Nếu tồn đầu kỳ đã lưu và số cân cuối kỳ chưa khớp với các phát sinh, cần đối chiếu trước khi tính lãi và chốt lại.
 - Kỳ đã chốt hiển thị lãi quản trị từ bản chốt. Nếu số cân vượt tồn tính theo sổ, thẻ ghi lượng vượt và nhắc đối chiếu thay cho nhãn hao hụt.
@@ -37,6 +38,8 @@ Màn hình chỉ xem và kiểm kê kỳ đang chọn ở Tổng quan. Tiêu đ�
 ## Bổ sung theo code hiện tại
 
 Bảng **Phiếu bán thành phẩm** hiển thị số lượng, đơn giá bán và thành tiền theo dữ liệu trên phiếu. Đơn giá dùng đúng đơn vị đã chọn trên dòng bán, chẳng hạn đồng mỗi tấn.
+
+Giá vật tư nguồn thường trên phiếu bán lấy từ phiếu nhập ngoài đã xác nhận gần nhất cùng loại nhôm, tính đến hết ngày giao. Nếu có nhiều phiếu nhập cùng ngày, lấy phiếu có ID mới nhất. Lãi gộp tháng cộng lãi của các phiếu bán trong tháng. Phiếu đã lưu giữ giá tham chiếu đã ghi.
 
 Nguyên liệu kiểm kê theo từng loại. Phân bổ kg vào các phiếu nhập xưởng đã xác nhận, chưa đảo, mới nhất trước; thiếu lấy tiếp phiếu cũ. Nếu lịch sử nhập không đủ thì từ chối tính, hiện chưa có màn nhập lớp tồn đầu kỳ theo loại. Phân bổ được lưu và tính lại khi chốt. Phiếu bán theo giá nhập tham chiếu lọc theo loại/giá; dòng cũ chưa gắn có thể gắn khi năm còn mở. Giá trị tham chiếu không được trừ thêm vào lãi năm. Công nợ kỳ được tính theo dữ liệu tại thời điểm xem, không phải bản chụp bất biến.
 

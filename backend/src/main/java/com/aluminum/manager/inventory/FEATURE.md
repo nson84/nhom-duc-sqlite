@@ -8,7 +8,17 @@ Lịch sử biến động lọc theo khoảng ngày được gửi từ màn T�
 
 Khi xác nhận thanh toán nợ cũ trong tháng đã khóa mà yêu cầu không gửi năm làm việc, xác định kỳ theo ngày thanh toán và kiểm tra phiếu gốc lập trước kỳ đó.
 
-`POST /stock-documents/payments/batch` thu hết số còn nợ của các phiếu bán ngoài đã chọn của một khách trong shop đăng nhập. Kiểm tra số dư sau khi khóa phiếu, lưu cả đợt trong một transaction, và dùng khóa đợt trên từng phiếu để gửi lại an toàn. Ngày nhận tiền phải thuộc tháng mở của kỳ đang làm việc.
+`POST /stock-documents/payments/batch` ghi thu các phiếu bán ngoài đã chọn của một khách trong shop đăng nhập. Dòng gửi `expectedDebt` có thể thu một phần nếu số nợ còn khớp. Dòng thiếu trường này tiếp tục thu hết khoản còn nợ. Cả đợt lưu trong một giao dịch và dùng khóa đợt trên từng phiếu để gửi lại an toàn. Ngày nhận tiền phải thuộc tháng mở của kỳ đang làm việc.
+
+`POST /stock-documents/payments/multiple` lưu nhiều lần thu của cùng một khách Phân phối trong một giao dịch. Hệ thống xử lý theo ngày thực nhận, giữ thứ tự nhập đối với các khoản cùng ngày và giữ mã biên nhận riêng cho từng khoản.
+
+`advanceAmount` ghi phần tiền trả trước cùng lần thu và ngày thực nhận. Có thể gửi lần thu chỉ gồm tiền trả trước. Tiền trả trước vào Thu chi và số dư công nợ của khách.
+
+Phân phối có thể gửi khoản giảm nợ theo từng phiếu trong đợt thu có thực nhận. Sổ thu chi ghi số thực nhận, khoản giảm lưu riêng và trừ số nợ của phiếu. Khi gửi lại, số thực thu và số giảm phải khớp giao dịch đã ghi.
+
+Sửa ngày từ lịch sử thu của khách Phân phối dùng mã một khoản phân bổ và ngày cũ để xác định đợt thu. Tất cả khoản phân bổ cùng đợt ở ngày cũ và các dòng Thu chi liên kết được đổi ngày trong cùng giao dịch.
+
+Hủy lần thu Phân phối dùng cùng phạm vi đợt thu, gỡ phân bổ khỏi phiếu và lưu giao dịch thu chi đã hủy. Mã chống ghi trùng được giữ để yêu cầu gửi lại không khôi phục khoản đã hủy.
 
 `StockDocumentService` quản lý nháp/xác nhận/đảo/thu chi, theo dõi tồn Phân phối theo số lượng và chuyển nội bộ. Phiếu bán xưởng không trừ tồn; có giá nhập tham chiếu riêng, không phải giá vốn hằng ngày.
 

@@ -12,7 +12,10 @@ Bản in lấy toàn bộ kỳ làm việc, kể cả khi Tổng quan đang ch�
 Mỗi sổ có trang bìa, tổng hợp khách, một mục bắt đầu trang mới cho từng khách với đầy đủ phiếu bán, dòng hàng, kg, các lần thanh toán và tổng kg/tiền/đã trả/còn nợ. Trang bìa không in danh sách khách dạng dòng. Sổ thu, sổ chi theo nhóm, phiếu nhập và nợ nhà cung cấp, công thợ Xưởng và tồn kho cuối năm in sau đó. Giao dịch thu/chi lấy theo ngày giao dịch trong năm. Nợ tại ngày chốt giữ nguyên mốc chốt; tình trạng đã trả/còn nợ trên từng phiếu và danh sách nợ hiện tại tính cả lần trả sau kỳ, có ghi chú khi hai mốc khác nhau. Phiếu cũ có thu/trả trong năm cũng được in. Phiếu chưa gắn khách hiện riêng.
 
 Khách được tạo hồ sơ sau kỳ nhưng có phiếu bán được nhập lùi ngày vào kỳ vẫn hiện trong bảng khách và mục chi tiết hóa đơn của kỳ đó.
-Chi tiết từng hóa đơn bán của Xưởng in sản phẩm, số lượng, đơn giá và thành tiền. Bản in Phân phối có thêm cột Loại nhôm. Bên dưới là tổng đã trả, danh sách các lần trả theo ngày với nhãn hình thức, rồi số còn nợ. Nếu số tại mốc chốt khác hiện tại thì ghi chú riêng.
+Xưởng in bảng tổng kết từng khách thay cho chi tiết hóa đơn đã gắn khách. Bảng kèm cột **Khoản trả theo ngày** từ đầu kỳ đến lúc in. Bản in Phân phối giữ chi tiết từng hóa đơn gồm sản phẩm, loại nhôm, số lượng, đơn giá, thành tiền, tổng đã trả, các lần trả và số còn nợ.
+Trong phiếu bán Phân phối, các lần thanh toán in thành bảng ba cột **Ngày thanh toán**, **Số tiền**, **Hình thức**. Ngày theo DD/MM/YYYY.
+Các bảng của Sổ cuối kỳ Phân phối căn giữa tiêu đề và dữ liệu theo cả chiều ngang và chiều dọc.
+Mục **Khách còn nợ đến lúc in** của Phân phối cộng các phiếu còn nợ thành một dòng mỗi khách. Tiền phiếu, tiền đã thu trên các phiếu đó và số còn nợ được cộng riêng. Chi tiết từng phiếu nằm trong mục của khách.
 Tổng kết từng khách in tổng khối lượng và khối lượng từng loại nhôm theo tấn, tổng tiền các phiếu, tổng đã trả và tổng còn nợ đến lúc in.
 
 Sổ chi nhóm riêng năm lựa chọn khoản chi mới của phiếu thủ công theo tên lưu trong nội dung; phiếu cũ vẫn theo nhóm kế toán hiện có. Bảng thu/chi không in cột Đối tác và Chứng từ.

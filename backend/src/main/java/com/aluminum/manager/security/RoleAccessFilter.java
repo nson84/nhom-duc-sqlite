@@ -42,10 +42,7 @@ public class RoleAccessFilter extends OncePerRequestFilter {
 			return;
 		}
 
-		if (role == UserRole.DISTRIBUTION && (isPayrollPath(path)
-				|| path.equals("/api/v1/reports/payroll")
-				|| (path.equals("/api/v1/reports/export")
-						&& "payroll".equalsIgnoreCase(request.getParameter("type"))))) {
+		if (role == UserRole.DISTRIBUTION && (isPayrollPath(path) || path.equals("/api/v1/reports/payroll"))) {
 			forbidden(response, "Tài khoản phân phối không dùng được mục nhân sự / chấm công");
 			return;
 		}

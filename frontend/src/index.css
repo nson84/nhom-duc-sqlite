@@ -424,7 +424,10 @@ body {
   flex: 0 0 auto;
 }
 
-/* Tồn kho có nhiều thẻ KPI: khung phải cao theo nội dung và ôm trọn bảng/phân trang. */
+.inventory-report-table .ant-table-thead > tr > th {
+  white-space: nowrap;
+}
+
 .app-content > .ant-card.stock-page-card:only-child {
   flex: 0 0 auto;
   min-height: 100%;
@@ -434,6 +437,48 @@ body {
   display: block;
   flex: 0 0 auto;
 }
+
+/* Bảng chính của Phân phối dùng hết khoảng trống dọc trước phân trang. */
+.distribution-content > .ant-card:only-child:has(> .ant-card-body > .app-pager,
+  > .ant-card-body > .ant-table-wrapper .ant-pagination, .ant-tabs-tabpane-active > .app-pager),
+.distribution-content > .ant-card:only-child > .ant-card-body:has(> .app-pager,
+  > .ant-table-wrapper .ant-pagination, .ant-tabs-tabpane-active > .app-pager),
+.distribution-content .report-page-card:has(.ant-tabs-tabpane-active > .app-pager)
+  :is(.ant-tabs, .ant-tabs-content-holder, .ant-tabs-content, .ant-tabs-tabpane-active),
+.distribution-content > .ant-card:only-child > .ant-card-body > .ant-table-wrapper:has(.ant-pagination)
+  :is(.ant-spin-nested-loading, .ant-spin-container),
+.distribution-content > .ant-card:only-child > .ant-card-body > .ant-table-wrapper:has(.ant-pagination) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.distribution-content > .ant-card:only-child > .ant-card-body:has(> .app-pager,
+  > .ant-table-wrapper .ant-pagination, .ant-tabs-tabpane-active > .app-pager) {
+  flex: 1 0 auto;
+  padding-bottom: 12px;
+}
+
+.distribution-content > .ant-space > .ant-space-item > .ant-card > .ant-card-body:has(> .app-pager) {
+  padding-bottom: 12px;
+}
+
+.distribution-content .report-page-card:has(.ant-tabs-tabpane-active > .app-pager)
+  :is(.ant-tabs, .ant-tabs-content-holder, .ant-tabs-content, .ant-tabs-tabpane-active),
+.distribution-content > .ant-card:only-child > .ant-card-body > .ant-table-wrapper:has(.ant-pagination)
+  :is(.ant-spin-nested-loading, .ant-spin-container),
+.distribution-content > .ant-card:only-child > .ant-card-body > .ant-table-wrapper:has(.ant-pagination) {
+  flex: 1 0 auto;
+}
+
+.distribution-content > .ant-card:only-child > .ant-card-body > .app-pager:last-of-type,
+.distribution-content .ant-tabs-tabpane-active > .app-pager:last-of-type,
+.distribution-content > .ant-card:only-child > .ant-card-body > .ant-table-wrapper .ant-pagination {
+  margin-top: auto;
+  margin-bottom: 0;
+  padding-top: 16px;
+}
+
 .app-content .ant-card.app-fill-card > .ant-card-body > .ant-table-wrapper,
 .app-content > .ant-card:only-child:not(.startup-card) > .ant-card-body > .ant-table-wrapper {
   flex: 1 1 auto;
@@ -1870,12 +1915,6 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
   height: 100%;
 }
 
-@media (min-width: 1200px) {
-  .distribution-profit-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 1199px) {
   .report-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1919,6 +1958,10 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.18fr) repeat(3, minmax(0, 1fr));
   column-gap: 12px;
+}
+
+.distribution-sale-edit-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.18fr) repeat(3, minmax(0, 1fr));
 }
 
 .ant-modal .document-editor-form .distribution-purchase-fields > .ant-form-item {
@@ -2121,4 +2164,12 @@ html[data-theme="light"] .chart-day-toggle > button.is-active {
   .workshop-purchase-day .workshop-purchase-dated-row.has-purchase-category {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.stock-closing-count-table .ant-table-cell {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.distribution-month-close-table .ant-table-tbody > tr:last-child > .ant-table-cell {
+  border-bottom: none;
 }

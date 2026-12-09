@@ -12,12 +12,18 @@ Trên màn hình có thanh menu bên trái, khối tên cửa hàng giữ chiề
 Menu tài khoản hiển thị bản frontend VITE_BUILD_REVISION, backend version/revision và schemaVersion từ ReadyGate. Thiếu SHA thì development/unversioned, không tự nhận bản mới nhất. Metadata không chứa mật khẩu, JWT hoặc R2 credentials.
 
 
-Xưởng và Phân phối có nhóm Kiểm kê & chốt sổ với hai mục Chốt sổ tháng và Chốt kỳ. Menu in sổ hiển thị tên Sổ cuối kỳ.
+Menu in sổ hiển thị tên Sổ cuối kỳ.
 
 Menu vận hành của Xưởng và Phân phối có mục Nhà cung cấp.
+
+Phân phối mở danh mục Sản phẩm từ Nhập kho. Xưởng vào Sản phẩm từ sidebar.
+
+Bảng danh sách chính của Phân phối đặt bộ phân trang cuối cùng ở đáy thẻ, cách mép dưới 12 px. Khi bảng dài, phân trang đi sau nội dung. Các báo cáo có nhiều bảng giữ bộ phân trang của từng bảng.
+
+Mục Công nợ trên sidebar chỉ hiển thị bên Xưởng.
 
 Thanh đầu trang có hai nút Quay lại và Tiến tới dùng lịch sử điều hướng giữa các trang. Nút bị vô hiệu hóa khi hết lịch sử tương ứng.
 
 Menu Xưởng gom Nhân viên, Chấm công và Tiền công vào nhóm Nhân sự. Nhóm mặc định thu gọn khi mở trang ngoài Nhân sự.
 
-Sidebar Xưởng gộp Chốt tháng và Chốt kỳ vào Quyết toán Xưởng. Sidebar Phân phối vẫn có nhóm Kiểm kê & chốt sổ.
+Sidebar Xưởng có mục Quyết toán Xưởng. Phân phối mở Chốt tháng và Chốt kỳ từ trang Tồn kho.

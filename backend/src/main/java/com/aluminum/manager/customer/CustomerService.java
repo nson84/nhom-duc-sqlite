@@ -12,6 +12,7 @@ import com.aluminum.manager.customer.CustomerDtos.ReminderDto;
 import com.aluminum.manager.customer.CustomerDtos.ReminderRequest;
 import com.aluminum.manager.security.CurrentAdmin;
 import com.aluminum.manager.shop.ShopAccess;
+import com.aluminum.manager.shop.ShopContext;
 import com.aluminum.manager.shop.ShopScope;
 import com.aluminum.manager.system.AuditService;
 import java.math.BigDecimal;
@@ -20,6 +21,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -94,7 +96,7 @@ public class CustomerService {
 		return jdbc.query(sql.toString(), (rs, i) -> {
 			long id = rs.getLong("id");
 			DebtTotals account = "MANUFACTURING".equals(rs.getString("shop_code"))
-					? workshopPeriodTotals(id, from, to) : debtTotals(id, from, to);
+					? workshopPeriodTotals(id, from, to) : distributionPeriodTotals(id, from, to);
 			return new CustomerDto(
 					id,
 					rs.getString("name"),
@@ -118,7 +120,7 @@ public class CustomerService {
 	public CustomerSummary get(long id, LocalDate from, LocalDate to) {
 		CustomerRow row = requireCustomer(id, true);
 		DebtTotals debt = "MANUFACTURING".equals(row.shopCode())
-				? workshopPeriodTotals(id, from, to) : debtTotals(id, from, to);
+				? workshopPeriodTotals(id, from, to) : distributionPeriodTotals(id, from, to);
 		var sales = jdbc.queryForObject("""
 				SELECT COUNT(*) AS sale_count, COALESCE(decimal_sum(CASE
 				  WHEN d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
@@ -194,6 +196,8 @@ public class CustomerService {
 		StringBuilder sql = new StringBuilder("""
 				SELECT d.id, d.document_code, d.document_date, d.status, d.total_amount, d.payment_status, d.is_internal,
 				       COALESCE((SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id), '0') AS paid_amount,
+				       COALESCE((SELECT decimal_sum(f.discount_vnd) FROM sales_payments p
+				                 JOIN financial_transactions f ON f.id = p.financial_transaction_id WHERE p.document_id = d.id), '0') AS payment_discount,
                        COALESCE((SELECT decimal_sum(i.quantity_base) FROM stock_document_items i WHERE i.document_id=d.id),'0') AS quantity_kg
 				FROM stock_documents d
 				WHERE d.customer_id = ? AND d.document_type = 'SALE'
@@ -218,7 +222,7 @@ public class CustomerService {
 			boolean internal = rs.getBoolean("is_internal");
 			BigDecimal total = internal ? scale(BigDecimal.ZERO) : scale(rs.getBigDecimal("total_amount"));
 			BigDecimal paid = internal ? scale(BigDecimal.ZERO) : scale(rs.getBigDecimal("paid_amount"));
-			BigDecimal remaining = total.subtract(paid).max(BigDecimal.ZERO);
+			BigDecimal remaining = internal ? BigDecimal.ZERO : total.subtract(paid).subtract(rs.getBigDecimal("payment_discount")).max(BigDecimal.ZERO);
 			return new CustomerDocumentRow(
 					rs.getLong("id"),
 					rs.getString("document_code"),
@@ -499,6 +503,14 @@ public class CustomerService {
                 closing.outstanding(), current.receivedAmount(), current.outstanding());
     }
 
+	@Transactional(readOnly = true)
+	public BigDecimal workshopReceivablesAt(LocalDate to) {
+		checkPaper(!shops.isDistribution(), "Chỉ áp dụng sổ khách của Xưởng");
+		var ids = jdbc.queryForList("SELECT id FROM customers WHERE shop_id = ?", Long.class, shops.currentId());
+		return ids.stream().map(id -> workshopPeriodTotals(id, to, to).outstanding().max(BigDecimal.ZERO))
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
+	}
+
 	private DebtTotals workshopPeriodTotals(long customerId, LocalDate from, LocalDate to) {
 		var opening = jdbc.query("""
 				SELECT amount,paper_date,action FROM customer_paper_ledger
@@ -544,6 +556,14 @@ public class CustomerService {
 		return debtTotals(customerId, null, null);
 	}
 
+	private DebtTotals distributionPeriodTotals(long customerId, LocalDate from, LocalDate to) {
+		var current = debtTotals(customerId, from, to);
+		if (from == null) return current;
+		var priorCredit = debtTotals(customerId, null, from.minusDays(1)).outstanding().min(BigDecimal.ZERO);
+		return new DebtTotals(current.totalSales(), current.outstanding().add(priorCredit), current.openCount(),
+				current.receivedAmount(), current.deliveredKg(), current.internalCount());
+	}
+
 	private DebtTotals debtTotals(long customerId, LocalDate from, LocalDate to) {
 		var start = from == null ? null : SqlDialect.bindDateTime(from.atStartOfDay());
 		var end = to == null ? null : SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay());
@@ -562,7 +582,9 @@ public class CustomerService {
 				  COALESCE(decimal_sum(CASE
 				      WHEN d.is_internal = 0 AND d.payment_status IN ('UNPAID', 'PARTIAL')
 				      THEN decimal_subtract(d.total_amount, COALESCE((
-				          SELECT decimal_sum(p.amount) FROM sales_payments p WHERE p.document_id = d.id
+				          SELECT decimal_sum(decimal_add(p.amount, COALESCE(f.discount_vnd, 0)))
+				          FROM sales_payments p LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
+				          WHERE p.document_id = d.id
 				      ), '0'))
 				      ELSE '0' END), '0') AS outstanding,
 				  COALESCE(SUM(CASE
@@ -621,18 +643,62 @@ public class CustomerService {
 	@Transactional(readOnly = true)
 	public List<ReceiptRow> receipts(long id) {
 		var customer = requireCustomer(id, true);
-		return jdbc.query("""
-				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer, receipt_receiver, id AS transaction_id, discount_vnd, settlement_from, settlement_to FROM financial_transactions
+		boolean distribution = ShopContext.DISTRIBUTION.equals(customer.shopCode());
+		var receipts = new LinkedHashMap<String, ReceiptRow>();
+		jdbc.query("""
+				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer,
+				       receipt_receiver, id AS transaction_id, discount_vnd, settlement_from, settlement_to,
+				       NULL AS legacy_description, idempotency_key AS payment_key
+				FROM financial_transactions
 				WHERE shop_id=? AND reference_type='CUSTOMER_RECEIPT' AND reference_id=?
 				UNION ALL
-                SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END, 'CONFIRMED', p.payment_method, NULL, p.collected_by_name, NULL, 0, NULL, NULL
+                SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END,
+                       'CONFIRMED', p.payment_method, f.receipt_payer, p.collected_by_name, NULL,
+                       COALESCE(f.discount_vnd, 0), NULL, NULL, f.description, p.idempotency_key
                 FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
+                LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
                 WHERE d.customer_id=? AND d.shop_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
                   AND d.is_internal=0 AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
+                UNION ALL
+                SELECT f.transaction_code, f.transaction_date, f.amount, d.document_code, f.status, f.receipt_method,
+                       f.receipt_payer, f.receipt_receiver, NULL, f.discount_vnd, NULL, NULL, f.description, f.idempotency_key
+                FROM financial_transactions f JOIN stock_documents d ON d.id = f.reference_id AND d.shop_id = f.shop_id
+                WHERE ? = 1 AND d.customer_id = ? AND d.shop_id = ? AND d.document_type = 'SALE'
+                  AND f.reference_type = 'STOCK_DOCUMENT' AND f.category = 'SALE_RECEIPT' AND f.status = 'VOID'
                 ORDER BY 2 DESC, 1 DESC
-				""", (rs, i) -> new ReceiptRow(rs.getString(1), rs.getString(2), rs.getBigDecimal(3),
-				rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), SqlDialect.readNullableLong(rs, "transaction_id"), rs.getLong(10), rs.getString(11), rs.getString(12)), customer.shopId(), id, id, customer.shopId());
+				""", rs -> {
+			String payer = rs.getString("receipt_payer");
+			if (payer == null && distribution) {
+				payer = legacyInvoicePayer(rs.getString("legacy_description"));
+			}
+			var row = new ReceiptRow(rs.getString(1), rs.getString(2), rs.getBigDecimal(3),
+					rs.getString(4), rs.getString(5), rs.getString(6), payer, rs.getString(8),
+					SqlDialect.readNullableLong(rs, "transaction_id"), rs.getLong(10), rs.getString(11), rs.getString(12));
+			String key = rs.getString("payment_key");
+			if (distribution && key != null && key.matches("batch-[0-9a-f-]{36}-(?:[0-9]+|advance)")) {
+				String batch = key.substring(0, key.lastIndexOf('-'));
+				receipts.merge(batch + "/" + row.date(), row, (first, next) -> new ReceiptRow(
+						first.code().startsWith("HD-") ? first.code() : next.code(),
+						first.date(), first.amount().add(next.amount()), first.description() + " / " + next.description(),
+						first.status(), first.method(), first.payer() == null ? next.payer() : first.payer(), first.receiver(),
+						null, first.discount() + next.discount(), null, null));
+			} else {
+				receipts.put(row.code(), row);
+			}
+		}, customer.shopId(), id, id, customer.shopId(), distribution ? 1 : 0, id, customer.shopId());
+		return List.copyOf(receipts.values());
+	}
+
+	private static String legacyInvoicePayer(String description) {
+		if (description == null) return null;
+		String payerLabel = ". Người trả: ";
+		int start = description.indexOf(payerLabel);
+		int note = description.indexOf(". Ghi chú: ");
+		if (start < 0 || (note >= 0 && start >= note)) return null;
+		start += payerLabel.length();
+		int end = description.indexOf(". Người thu: ", start);
+		return end < 0 || (note >= 0 && end > note) ? null : blank(description.substring(start, end));
 	}
 
 	public record ReceiptInput(java.util.UUID requestId, LocalDate date, BigDecimal amount, String method, String note, String payer, String receiver, Long discount, LocalDate settlementFrom, LocalDate settlementTo) {

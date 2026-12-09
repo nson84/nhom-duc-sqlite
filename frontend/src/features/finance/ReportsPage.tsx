@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Row, Segmented, Select, Space, Statistic, Tabs, Tag, message } from "antd";
+import { Alert, Card, Col, Row, Segmented, Select, Space, Statistic, Tabs, Tag, message } from "antd";
 import { PagedTable, ResponsiveTable as Table } from "../../components/PagedTable";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useMemo, useState } from "react";
@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { getDocument, listDocuments } from "../stock/stock-api";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
-import { kgToTon } from "../products/product-stock-unit";
+import { kgQuantityFormat } from "../products/product-stock-unit";
 import { useSession } from "../auth/auth-store";
 import { getYearReport, type YearReport } from "../factory/factory-api";
 import { getDistributionYearReport, getYearPeriod, type DistributionYearReport, type YearPeriod } from "../dashboard/dashboard-api";
@@ -16,7 +16,6 @@ import { CarryoverDebtReport } from "./CarryoverDebtReport";
 import { SHOP_LABELS, useShop } from "../shop/shop-store";
 import { listCategories, listProducts, type Category, type Product } from "../products/products-api";
 import {
-  downloadReportCsv,
   getInventoryReport,
   getInvoiceMargins,
   getMonthlyMargins,
@@ -36,51 +35,77 @@ import {
 
 const qtyFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
 
+type YearSummaryMetrics = {
+  sales: number; services?: number; scrap: number; collected?: number | null; receivable?: number | null;
+  openingValue: number; purchases: number; inventoryKg: number | null; inventoryValue: number | null;
+  materialCost: number | null; shrinkageKg?: number | null; shrinkageValue?: number | null; payroll: number; expenses: number;
+  profit: number | null; closed: boolean;
+};
+
+function YearSummaryCards({ metrics }: { metrics: YearSummaryMetrics }) {
+  const money = (value: number | null | undefined) => value == null ? "—" : formatMoney(value);
+  const kg = (value: number | null | undefined) => value == null ? "—" : `${kgQuantityFormat.format(value)} kg`;
+  const rows = [
+    ["Tổng doanh thu", money(metrics.sales + (metrics.services ?? 0) + metrics.scrap)],
+    ["Doanh thu bán hàng", money(metrics.sales)],
+    ["Doanh thu dịch vụ", money(metrics.services ?? 0)],
+    ["Doanh thu phế liệu", money(metrics.scrap)],
+    ["Tổng tiền thực thu trong kỳ", money(metrics.collected)],
+    ["Còn phải thu của khách", money(metrics.receivable)],
+    ["Giá trị tồn đầu kỳ", money(metrics.openingValue)],
+    ["Tiền hàng nhập trong kỳ", money(metrics.purchases)],
+    ["Khối lượng tồn kho", kg(metrics.inventoryKg)],
+    ["Giá trị tồn kho", money(metrics.inventoryValue)],
+    ["Chi phí nhôm", money(metrics.materialCost)],
+    ["Hao hụt kiểm kê (kg)", kg(metrics.shrinkageKg)],
+    ["Chi phí hao hụt kiểm kê", money(metrics.shrinkageValue)],
+    ["Chi phí nhân viên", money(metrics.payroll)],
+    ["Chi phí hoạt động", money(metrics.expenses)],
+    [metrics.closed ? "Lãi kỳ đã chốt" : "Lãi tạm tính (chưa chốt kỳ)", money(metrics.profit)],
+  ];
+  return <div className="report-stat-grid">
+    {rows.map(([label, value]) => <Card key={label} size="small"><Statistic title={label} value={value} /></Card>)}
+  </div>;
+}
+
 function DistributionProfitSummary({ year, reportTo }: { year: number; reportTo: string }) {
   const [report, setReport] = useState<DistributionYearReport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError(undefined);
     void getDistributionYearReport(year).then((value) => { if (active) setReport(value); })
-      .catch(() => { if (active) setReport(null); })
+      .catch(caught => { if (active) { setReport(null); setError(toApiError(caught).message); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [year]);
-  const money = (amount: number | null | undefined) => amount == null ? "—" : formatMoney(amount);
   const atSeparateCutoff = report != null && report.periodTo !== reportTo;
-  const metrics: [string, string][] = report ? [
-    [atSeparateCutoff ? "Doanh thu đến mốc quyết toán" : "Doanh thu bán hàng (cả kỳ)", money(report.revenue)],
-    ["Đã thu từ phiếu bán trong kỳ", money(report.cashCollected)],
-    ["Còn phải thu từ phiếu bán trong kỳ", money(report.customerDebt)],
-    ["Tiền hàng đã nhập trong kỳ", money(report.purchaseValue)],
-    [report.endingKg != null ? `Giá trị tồn cuối kỳ (${qtyFormat.format(Number(report.endingKg))} kg)` : "Giá trị tồn kho cuối kỳ (sau kiểm kê)", money(report.endingValue)],
-    ["Giá vốn hàng bán", money(report.materialCost == null || report.shrinkageValue == null
-      ? null : report.materialCost - report.shrinkageValue)],
-    ["Hao hụt (giá trị)", money(report.shrinkageValue)],
-    [atSeparateCutoff ? "Chi phí hoạt động đến mốc quyết toán" : "Chi phí hoạt động (cả kỳ)", money(report.operatingExpenses)],
-    [report.status === "CLOSED" ? "Lãi kỳ đã chốt" : atSeparateCutoff ? "Lãi đến mốc quyết toán" : "Lãi cả kỳ (sau kiểm kê)", money(report.profit)],
-  ] : [];
+  const closed = report?.status === "CLOSED";
   return <Card size="small" loading={loading} style={{ marginBottom: 16 }}>
     <Space wrap style={{ marginBottom: 12 }}>
-      <strong>{atSeparateCutoff ? "Quyết toán lợi nhuận theo mốc kiểm kê" : "Quyết toán lợi nhuận cả kỳ"}</strong>
+      <strong>{closed ? "Quyết toán lợi nhuận cả kỳ" : "Lợi nhuận đến ngày xem"}</strong>
       {report && <Tag color={report.status === "CLOSED" ? "green" : report.status === "COUNTED" ? "blue" : "orange"}>
         {report.status === "CLOSED" ? "Đã chốt kỳ" : report.status === "COUNTED" ? "Đã kiểm kê đủ — sẵn sàng chốt kỳ" : "Tạm tính theo tồn sổ (chưa kiểm kê đủ)"}
       </Tag>}
-      {report && <span>Kỳ {dayjs(report.periodFrom).format("DD/MM/YYYY")} – {dayjs(report.periodTo).format("DD/MM/YYYY")}</span>}
-      <Link to="/ton-kho">Mở Tồn kho / Kiểm kê</Link>
-      <Link to="/chot-nam">Mở Chốt năm</Link>
+      {report && <span>{atSeparateCutoff ? "Mốc quyết toán" : "Kỳ"} {dayjs(report.periodFrom).format("DD/MM/YYYY")} – {dayjs(report.periodTo).format("DD/MM/YYYY")}</span>}
+      <Link to="/ton-kho">Mở Tồn kho để kiểm kê và chốt</Link>
     </Space>
+    {error && <Alert type="error" showIcon message={error} />}
     {report && report.status !== "CLOSED" && report.uncountedItems > 0 && (
       <Alert type="warning" showIcon style={{ marginBottom: 12 }}
         message={`Còn ${report.uncountedItems} dòng sản phẩm/loại nhôm chưa kiểm kê hoặc có biến động sau kiểm kê`}
-        description="Số lãi bên dưới đang tạm tính theo tồn sổ hiện tại. Vào Tồn kho → Kiểm kê / Hao hụt để cân đủ thực tế, hoặc vào Chốt năm để chốt kỳ." />
+        description="Số lãi bên dưới đang tạm tính theo tồn sổ hiện tại. Vào Tồn kho → Chốt kỳ để nhập số cân và chốt." />
     )}
-    <div className="report-stat-grid distribution-profit-grid">
-      {metrics.map(([label, value]) => (
-        <Card key={label} size="small"><Statistic title={label} value={value} /></Card>
-      ))}
-    </div>
+    {report && <YearSummaryCards metrics={{
+      sales: report.revenue, scrap: report.scrapRevenue ?? 0, collected: report.actualCashCollected,
+      receivable: report.customerDebt, openingValue: report.openingValue, purchases: report.purchaseValue,
+      inventoryKg: report.endingKg, inventoryValue: report.endingValue, materialCost: report.materialCost,
+      shrinkageKg: report.shrinkageKg, shrinkageValue: report.shrinkageValue,
+      payroll: 0, expenses: report.operatingExpenses, profit: report.profit, closed,
+    }} />}
+    {report && <p className="muted">Còn phải thu theo phiếu bán của kỳ hoặc số dư tại ngày chốt nếu kỳ đã chốt.</p>}
   </Card>;
 }
 
@@ -100,18 +125,6 @@ function FactoryProfitSummary({ year }: { year: number }) {
     return () => { active = false; };
   }, [year]);
 
-  const money = (amount: number | null) => amount == null ? "—" : formatMoney(amount);
-  const metrics: [string, number | null][] = report ? [
-    ["Tổng doanh thu", report.finishedRevenue + report.scrapRevenue],
-    ["Doanh thu thành phẩm", report.finishedRevenue],
-    ["Doanh thu phế liệu", report.scrapRevenue],
-    ["Tổng tiền thực thu", report.finishedCashCollected + report.scrapCashCollected],
-    ["Chi phí nhôm", report.materialCost],
-    ["Chi phí nhân viên", report.payrollCost],
-    ["Chi phí khác", report.otherExpenses],
-    [report.countStatus === "CLOSED" ? "Lãi quản trị đã chốt" : "Lãi quản trị ước tính", report.estimatedProfit],
-  ] : [];
-
   return (
     <>
       <Space wrap style={{ marginBottom: 16 }}>
@@ -126,11 +139,16 @@ function FactoryProfitSummary({ year }: { year: number }) {
       {report?.estimatedProfit == null && report && <Alert type="info" showIcon style={{ marginBottom: 16 }}
         message={report.countStatus === "MISSING" ? "Lợi nhuận sẽ hiển thị khi có số kiểm kê của kỳ."
           : "Cần đối chiếu tồn đầu kỳ và số kiểm kê cuối kỳ trước khi tính lợi nhuận."} />}
-      <div className="report-stat-grid">
-        {metrics.map(([label, value]) => (
-          <Card key={label} size="small"><Statistic title={label} value={money(value)} /></Card>
-        ))}
-      </div>
+      {report && <YearSummaryCards metrics={{
+        sales: report.finishedRevenue, services: report.serviceRevenue, scrap: report.scrapRevenue,
+        collected: report.finishedCashCollected + report.scrapCashCollected, receivable: report.customerReceivable,
+        openingValue: report.openingValue, purchases: report.purchaseValue, inventoryKg: report.closingKg,
+        inventoryValue: report.closingValue, materialCost: report.materialCost, shrinkageKg: report.estimatedLossKg,
+        shrinkageValue: report.estimatedLossValue,
+        payroll: report.payrollCost, expenses: report.otherExpenses, profit: report.estimatedProfit, closed: report.countStatus === "CLOSED",
+      }} />}
+      {report?.estimatedLossValue != null && <p className="muted">Chi phí hao hụt kiểm kê của Xưởng ước tính theo giá bình quân nhôm có trong kỳ, đã nằm trong chi phí nhôm.</p>}
+      {report && <p className="muted">Còn phải thu theo sổ công nợ từng khách đến mốc báo cáo, gồm nợ chuyển sang.</p>}
     </>
   );
 }
@@ -141,9 +159,9 @@ export function ReportsPage() {
   const workingYear = useWorkingYear(shop);
   const [book, setBook] = useState<"shop" | "all">("shop");
   const canViewPayroll = session?.role !== "DISTRIBUTION" && (shop === "MANUFACTURING" || book === "all");
-  const asTon = shop === "DISTRIBUTION" && book === "shop";
-  const unitLabel = asTon ? "tấn" : "kg";
-  const showQty = (kg: number) => qtyFormat.format(asTon ? kgToTon(kg) : kg);
+  const distributionBook = shop === "DISTRIBUTION" && book === "shop";
+  const unitLabel = "kg";
+  const showQty = (kg: number) => (distributionBook ? kgQuantityFormat : qtyFormat).format(kg);
   const scope = book === "all" ? "all" as const : undefined;
   const [activeTab, setActiveTab] = useState<"profit" | "invoice-margins" | "sales-by-product" | "inventory" | "shrinkage" | "payroll" | "carryover-debt">(
     "profit",
@@ -329,24 +347,6 @@ export function ReportsPage() {
           )}
           {activeTab === "carryover-debt" ? <span>Công nợ theo cả kỳ</span>
             : period && <span>{monthView ? `Tháng ${dayjs(`${workingYear.month}-01`).format("MM/YYYY")}` : periodInfo.name}: {period.started ? `${dayjs(period.periodFrom).format("DD/MM/YYYY")} – ${dayjs(period.periodTo).format("DD/MM/YYYY")}${period.closed ? " (đã chốt)" : ""}` : "chưa bắt đầu"}</span>}
-          <Button
-            type="primary"
-            disabled={!period?.started || activeTab === "carryover-debt" || activeTab === "shrinkage" || activeTab === "invoice-margins" || ((shop === "MANUFACTURING" || book === "all") && activeTab === "profit")}
-            onClick={() => {
-              if (!period?.started || activeTab === "carryover-debt" || activeTab === "shrinkage" || activeTab === "invoice-margins") return;
-              void downloadReportCsv({
-                type: activeTab,
-                scope,
-                from: fromStr,
-                to: toStr,
-                productId,
-                categoryId,
-                year,
-              });
-            }}
-          >
-            Xuất file CSV (Excel)
-          </Button>
         </Space>
       }
     >
@@ -369,7 +369,9 @@ export function ReportsPage() {
             children: <>
               <Alert type="info" showIcon style={{ marginBottom: 16 }}
                 message="Lãi hóa đơn và lãi tháng là số tạm tính"
-                description="Giá vốn dùng giá đã nhập trên dòng hàng hoặc giá nhập tham chiếu nếu để trống. Lãi tháng sau chi phí trừ các khoản đã ghi nhận. Phiếu nội bộ không cộng vào doanh thu/lãi tháng. Lãi quyết toán còn phụ thuộc kiểm kê cuối kỳ."
+                description={distributionBook
+                  ? "Giá vật tư lấy từ phiếu nhập đã xác nhận gần nhất của cùng sản phẩm và loại nhôm, tính đến hết ngày giao. Lãi tháng sau chi phí trừ các khoản đã ghi nhận."
+                  : "Giá vốn dùng giá đã nhập trên dòng hàng hoặc giá nhập tham chiếu nếu để trống. Lãi tháng sau chi phí trừ các khoản đã ghi nhận. Phiếu nội bộ không cộng vào doanh thu/lãi tháng. Lãi quyết toán còn phụ thuộc kiểm kê cuối kỳ."}
               />
               <h3>{canViewPayroll ? "Lãi gộp trước chi phí hoạt động và tiền công" : "Lãi gộp trước chi phí hoạt động"}</h3>
               <Segmented aria-label="Nhóm lãi gộp hóa đơn" value={invoiceGrouping} onChange={setInvoiceGrouping}
@@ -463,7 +465,7 @@ export function ReportsPage() {
                 </Row> : <DistributionProfitSummary year={year} reportTo={toStr} />}
 
                 <Alert type="info" showIcon style={{ marginBottom: 12 }}
-                  message="Số phiếu bán gồm cả phiếu chuyển nội bộ sang Xưởng. Doanh thu và đã thu chỉ tính phiếu bán cho khách; cột đã thu cộng cả lần khách trả sau ngày bán." />
+                  message="Cột đã thu cộng cả những lần khách trả sau ngày bán." />
                 <PagedTable<DailyRevenueRow>
                   rowKey="day"
                   loading={loading}
@@ -552,6 +554,7 @@ export function ReportsPage() {
                   </span>
                 </Space>
                 <PagedTable<InventoryReportRow>
+                  className={distributionBook ? "inventory-report-table" : undefined}
                   rowKey={(row) => `${row.productId}-${row.categoryName}`}
                   loading={loading}
                   dataSource={inventoryRows}
@@ -598,12 +601,12 @@ export function ReportsPage() {
               <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
                 <Col xs={24} sm={12}>
                   <Card size="small" style={{ height: "100%" }}>
-                    <Statistic title="Hao hụt" value={kgToTon(shrinkageRows.reduce((sum, row) => sum + row.shortageKg, 0))} suffix="tấn" precision={3} />
+                    <Statistic title="Hao hụt" value={showQty(shrinkageRows.reduce((sum, row) => sum + row.shortageKg, 0))} suffix="kg" />
                   </Card>
                 </Col>
                 <Col xs={24} sm={12}>
                   <Card size="small" style={{ height: "100%" }}>
-                    <Statistic title="Thừa kiểm kê" value={kgToTon(shrinkageRows.reduce((sum, row) => sum + row.surplusKg, 0))} suffix="tấn" precision={3} />
+                    <Statistic title="Thừa kiểm kê" value={showQty(shrinkageRows.reduce((sum, row) => sum + row.surplusKg, 0))} suffix="kg" />
                   </Card>
                 </Col>
               </Row>
@@ -612,8 +615,8 @@ export function ReportsPage() {
                 { title: "Phiếu điều chỉnh", dataIndex: "code", align: "center" },
                 { title: "Sản phẩm", dataIndex: "product", align: "center" },
                 { title: "Loại nhôm", dataIndex: "category", align: "center" },
-                { title: "Hao hụt (kg)", dataIndex: "shortageKg", align: "center", render: (v: number) => qtyFormat.format(v) },
-                { title: "Thừa (kg)", dataIndex: "surplusKg", align: "center", render: (v: number) => qtyFormat.format(v) },
+                { title: "Hao hụt (kg)", dataIndex: "shortageKg", align: "center", render: (v: number) => showQty(v) },
+                { title: "Thừa (kg)", dataIndex: "surplusKg", align: "center", render: (v: number) => showQty(v) },
               ]} />
             </>,
           }] : []),

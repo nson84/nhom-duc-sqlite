@@ -412,6 +412,130 @@ class StockLifecycleSqliteTest {
 	}
 
 	@Test
+	void recordsCustomerOverpaymentAndCarriesItIntoLaterPeriod() {
+		confirm("PURCHASE", "10", "75000000");
+		var sale = confirm("SALE", "1", "76000000");
+		var request = new StockDtos.BatchCollectionRequest(customer, day, "TRANSFER", "Hải", UUID.randomUUID(),
+				List.of(new StockDtos.BatchCollectionLine(sale.id(), sale.totalAmount(), sale.totalAmount())),
+				"Khách mua", null, new BigDecimal("20000000"));
+		transaction(() -> service.collectMultiple(List.of(request)));
+		transaction(() -> service.collectMultiple(List.of(request)));
+		var accounts = new com.aluminum.manager.customer.CustomerService(jdbc, mock(AuditService.class), shops);
+		var history = accounts.receipts(customer);
+		assertEquals(1, history.size());
+		assertEquals(0, new BigDecimal("96000000").compareTo(history.get(0).amount()));
+		assertTrue(jdbc.queryForObject("""
+				SELECT transaction_code FROM financial_transactions
+				WHERE reference_type='CUSTOMER_RECEIPT' AND reference_id=?
+				""", String.class, customer).matches("PP-PT-202502-[0-9]{4}"));
+		assertEquals("PAID", service.get(sale.id()).paymentStatus());
+		assertEquals(0, new BigDecimal("-20000000").compareTo(accounts.get(customer).outstandingDebt()));
+		jdbc.update("UPDATE stock_documents SET document_date=? WHERE id=?", "2025-03-01T00:00:00",
+				confirm("SALE", "1", "77000000").id());
+		var nextMonth = java.time.LocalDate.of(2025, 3, 1);
+		assertEquals(0, new BigDecimal("57000000").compareTo(accounts.get(customer, nextMonth, nextMonth).outstandingDebt()));
+	}
+
+	@Test
+	void collectsMultipleCustomerPaymentsAtomicallyInDateOrder() {
+		confirm("PURCHASE", "10", "75000000");
+		var first = confirm("SALE", "1", "76000000");
+		var second = confirm("SALE", "1", "77000000");
+		var transfer = new StockDtos.BatchCollectionRequest(customer, day, "TRANSFER", "Hải", UUID.randomUUID(),
+				List.of(new StockDtos.BatchCollectionLine(first.id(), new BigDecimal("20000000"), first.totalAmount())));
+		var cashId = UUID.randomUUID();
+		var clearsFirst = new StockDtos.BatchCollectionLine(first.id(), new BigDecimal("56000000"), new BigDecimal("56000000"));
+		var stale = new StockDtos.BatchCollectionRequest(customer, day.plusDays(1), "CASH", "Hải", cashId,
+				List.of(clearsFirst, new StockDtos.BatchCollectionLine(second.id(), new BigDecimal("44000000"), new BigDecimal("78000000"))));
+		assertThrows(RuntimeException.class, () -> transaction(() -> service.collectMultiple(List.of(stale, transfer))));
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_payments", Integer.class));
+		var cash = new StockDtos.BatchCollectionRequest(customer, day.plusDays(1), "CASH", "Hải", cashId,
+				List.of(clearsFirst, new StockDtos.BatchCollectionLine(second.id(), new BigDecimal("44000000"), second.totalAmount())));
+		var requests = List.of(cash, transfer);
+		assertEquals(List.of(1, 2), transaction(() -> service.collectMultiple(requests)).stream().map(List::size).toList());
+		transaction(() -> service.collectMultiple(requests));
+		assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_payments", Integer.class));
+		assertEquals("PAID", service.get(first.id()).paymentStatus());
+		assertEquals("PARTIAL", service.get(second.id()).paymentStatus());
+		var history = new com.aluminum.manager.customer.CustomerService(jdbc, mock(AuditService.class), shops).receipts(customer);
+		assertEquals(2, history.size());
+		assertTrue(history.stream().anyMatch(row -> row.amount().compareTo(new BigDecimal("20000000")) == 0));
+		assertTrue(history.stream().anyMatch(row -> row.amount().compareTo(new BigDecimal("100000000")) == 0));
+	}
+
+	@Test
+	void collectsPartialAmountAcrossSelectedInvoicesWithoutDuplicatingReceipts() {
+		confirm("PURCHASE", "10", "75000000");
+		var first = confirm("SALE", "1", "76000000");
+		var second = confirm("SALE", "1", "77000000");
+		var request = new StockDtos.BatchCollectionRequest(customer, day, "TRANSFER", "Hải", UUID.randomUUID(),
+				List.of(new StockDtos.BatchCollectionLine(first.id(), first.totalAmount(), first.totalAmount()),
+						new StockDtos.BatchCollectionLine(second.id(), new BigDecimal("24000000"), second.totalAmount(), 100000L)),
+				"Khách mua", "Chuyển khoản đợt một");
+		assertEquals(2, transaction(() -> service.collectBatch(request)).size());
+		assertEquals(2, transaction(() -> service.collectBatch(request)).size());
+		assertEquals("PAID", service.get(first.id()).paymentStatus());
+		assertEquals("PARTIAL", service.get(second.id()).paymentStatus());
+		assertEquals(0, new BigDecimal("24100000").compareTo(service.get(second.id()).paidAmount()));
+		assertEquals(0, new BigDecimal("24000000").compareTo(service.get(second.id()).payments().get(0).amount()));
+		assertEquals(100000L, service.get(second.id()).payments().get(0).customerDiscountAmount());
+		assertEquals(0, new BigDecimal("24000000").compareTo(decimalQuery(
+				"SELECT amount FROM financial_transactions WHERE reference_id = ? AND category = 'SALE_RECEIPT'", second.id())));
+		assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sales_payments", Integer.class));
+		transaction(() -> service.collectBatch(new StockDtos.BatchCollectionRequest(customer, day, "TRANSFER", "Hải",
+				UUID.randomUUID(), List.of(new StockDtos.BatchCollectionLine(second.id(), new BigDecimal("40000000"),
+						new BigDecimal("52900000"))))));
+		var accounts = new com.aluminum.manager.customer.CustomerService(jdbc, mock(AuditService.class), shops);
+		var history = accounts.receipts(customer);
+		assertEquals(2, history.size());
+		assertTrue(history.stream().anyMatch(row -> row.amount().compareTo(new BigDecimal("100000000")) == 0
+				&& row.discount() == 100000L));
+		assertTrue(history.stream().anyMatch(row -> row.amount().compareTo(new BigDecimal("40000000")) == 0));
+		long paymentId = service.get(first.id()).payments().get(0).id();
+		var correctedDay = day.toLocalDate().plusDays(1);
+		transaction(() -> {
+			service.editCustomerPaymentDate(customer, paymentId, day.toLocalDate(), correctedDay);
+			return null;
+		});
+		assertEquals(correctedDay, service.get(first.id()).payments().get(0).paymentDate().toLocalDate());
+		assertEquals(1, service.get(second.id()).payments().stream()
+				.filter(payment -> payment.paymentDate().toLocalDate().equals(correctedDay)).count());
+		assertEquals(2, jdbc.queryForObject("""
+				SELECT COUNT(*) FROM financial_transactions
+				WHERE category = 'SALE_RECEIPT' AND DATE(transaction_date) = ?
+				""", Integer.class, correctedDay.toString()));
+		assertEquals(2, accounts.receipts(customer).size());
+		transaction(() -> {
+			service.voidCustomerPayment(customer, paymentId, correctedDay);
+			return null;
+		});
+		assertEquals("UNPAID", service.get(first.id()).paymentStatus());
+		assertEquals(0, new BigDecimal("40000000").compareTo(service.get(second.id()).paidAmount()));
+		assertEquals(2, jdbc.queryForObject("""
+				SELECT COUNT(*) FROM financial_transactions
+				WHERE category = 'SALE_RECEIPT' AND status = 'VOID'
+				""", Integer.class));
+		assertEquals(1, accounts.receipts(customer).stream().filter(row -> "VOID".equals(row.status())
+				&& row.amount().compareTo(new BigDecimal("100000000")) == 0 && row.discount() == 100000L).count());
+		assertThrows(BusinessException.class, () -> transaction(() -> service.collectBatch(request)));
+	}
+
+	@Test
+	void distributionReceiptHistoryReadsNewAndLegacyPayerNames() {
+		confirm("PURCHASE", "5", "75000000");
+		var first = confirm("SALE", "1", "76000000");
+		var second = confirm("SALE", "1", "77000000");
+		transaction(() -> service.collectBatch(new StockDtos.BatchCollectionRequest(customer, day, "CASH", "Hải",
+				UUID.randomUUID(), List.of(new StockDtos.BatchCollectionLine(first.id(), first.totalAmount())), "Người trả A", null)));
+		transaction(() -> service.collectBatch(new StockDtos.BatchCollectionRequest(customer, day, "CASH", "Hải",
+				UUID.randomUUID(), List.of(new StockDtos.BatchCollectionLine(second.id(), second.totalAmount())), "Người trả B", null)));
+		jdbc.update("UPDATE financial_transactions SET receipt_payer = NULL WHERE category = 'SALE_RECEIPT' AND reference_id = ?", second.id());
+		var accounts = new com.aluminum.manager.customer.CustomerService(jdbc, mock(AuditService.class), shops);
+		assertEquals(List.of("Người trả A", "Người trả B"),
+				accounts.receipts(customer).stream().map(row -> row.payer()).sorted().toList());
+	}
+
+	@Test
 	void manualExpenseEditKeepsCodeAndRejectsLockedMonth() {
 		var finance = new FinanceService(jdbc, new DocumentSequenceService(jdbc), mock(AuditService.class), clock, shops, periods);
 		var original = new FinanceDtos.CreateTransactionRequest(
@@ -829,8 +953,8 @@ class StockLifecycleSqliteTest {
 				""", shops.currentId());
 		var finance = new FinanceService(jdbc, new DocumentSequenceService(jdbc), mock(AuditService.class), clock, shops, periods);
 		var month = finance.monthlyMargins(day.toLocalDate(), day.toLocalDate().withDayOfMonth(28)).get(0);
-		assertEquals(0, new BigDecimal("10000000").compareTo(month.grossProfit()));
-		assertEquals(0, new BigDecimal("8000000").compareTo(month.profitAfterExpenses()));
+		assertEquals(0, new BigDecimal("15000000").compareTo(month.grossProfit()));
+		assertEquals(0, new BigDecimal("13000000").compareTo(month.profitAfterExpenses()));
 	}
 
 	@Test
@@ -948,6 +1072,42 @@ class StockLifecycleSqliteTest {
 		assertEquals(0, new BigDecimal("8000").compareTo(decimalQuery(
 				"SELECT quantity_base FROM stock_balances WHERE product_id = ? AND category_id = ?", product, category)));
 		assertEquals(0, new BigDecimal("50000000").compareTo(service.get(sale.id()).paidAmount()));
+	}
+
+	@Test
+	void distributionInvoiceAndMonthlyMarginReadActualPurchasePrices() {
+		confirm("PURCHASE", "10", "50000000");
+		var sale = confirm("SALE", "1", "76000000");
+		var sameDay = lotRequest("PURCHASE", "10", "60000000", false, null, null, day.plusHours(5));
+		var later = lotRequest("PURCHASE", "10", "65000000", false, null, null, day.plusDays(1));
+		transaction(() -> service.confirm(service.createDraft(sameDay).id()));
+		transaction(() -> service.confirm(service.createDraft(later).id()));
+		var finance = new FinanceService(jdbc, new DocumentSequenceService(jdbc), mock(AuditService.class), clock, shops, periods);
+		var date = day.toLocalDate();
+		var invoice = finance.invoiceGrossMargins(date, date).get(0);
+		assertEquals(sale.id(), invoice.documentId());
+		assertEquals(0, new BigDecimal("16000000").compareTo(invoice.estimatedGrossProfit()));
+		assertEquals(0, new BigDecimal("16000000").compareTo(finance.monthlyMargins(date, date).get(0).grossProfit()));
+	}
+
+	@Test
+	void factoryInvoiceAndMonthlyMarginUseLatestConfirmedPurchaseByDay() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		unit = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id=? AND unit_name='kg'", Long.class, product);
+		var saleTime = day.plusDays(1);
+		var previous = lotRequest("PURCHASE", "10", "50000", false, null, null, day);
+		var sameDay = lotRequest("PURCHASE", "10", "60000", false, null, null, saleTime.plusHours(5));
+		var later = lotRequest("PURCHASE", "10", "65000", false, null, null, saleTime.plusDays(1));
+		transaction(() -> service.confirm(service.createDraft(previous).id()));
+		transaction(() -> service.confirm(service.createDraft(sameDay).id()));
+		transaction(() -> service.confirm(service.createDraft(later).id()));
+		var saleRequest = lotRequest("SALE", "2", "95000", false, null, null, saleTime);
+		var sale = transaction(() -> service.confirm(service.createDraft(saleRequest).id()));
+		assertEquals(0, new BigDecimal("60000").compareTo(sale.items().get(0).factoryReferenceCostPerKg()));
+		var finance = new FinanceService(jdbc, new DocumentSequenceService(jdbc), mock(AuditService.class), clock, shops, periods);
+		var date = saleTime.toLocalDate();
+		assertEquals(0, new BigDecimal("70000").compareTo(finance.invoiceGrossMargins(date, date).get(0).estimatedGrossProfit()));
+		assertEquals(0, new BigDecimal("70000").compareTo(finance.monthlyMargins(date, date).get(0).grossProfit()));
 	}
 
 	@Test

@@ -52,8 +52,6 @@ const ALL_ITEMS = [
   { key: "/tien-cong", icon: <DollarOutlined />, label: "Tiền công" },
   { key: "/thu-chi", icon: <AccountBookOutlined />, label: "Thu chi" },
   { key: "/cong-no", icon: <DollarOutlined />, label: "Công nợ" },
-  { key: "/chot-so-thang", icon: <CalendarOutlined />, label: "Chốt sổ tháng" },
-  { key: "/chot-nam", icon: <CalendarOutlined />, label: "Chốt kỳ" },
   { key: "/bao-cao", icon: <BarChartOutlined />, label: "Báo cáo" },
   { key: "/so-cuoi-nam", icon: <DatabaseOutlined />, label: "Sổ cuối kỳ" },
   { key: "/sao-luu", icon: <CloudUploadOutlined />, label: "Sao lưu" },
@@ -153,8 +151,7 @@ export function AppShell() {
       if (ADMIN_ONLY_PATHS.has(item.key)) {
         return false;
       }
-      if (shop === "MANUFACTURING" && (item.key === "/chot-so-thang" || item.key === "/chot-nam")) return false;
-      if (item.key === "/quyet-toan-xuong" && shop === "DISTRIBUTION") {
+      if (shop === "DISTRIBUTION" && (item.key === "/quyet-toan-xuong" || item.key === "/cong-no" || item.key === "/san-pham")) {
         return false;
       }
       return true;
@@ -162,6 +159,8 @@ export function AppShell() {
   }, [role, shop]);
 
   const selected =
+    shop === "DISTRIBUTION" && location.pathname === "/san-pham" ? "/nhap-kho" :
+    shop === "DISTRIBUTION" && (location.pathname === "/chot-so-thang" || location.pathname === "/chot-nam") ? "/ton-kho" :
     location.pathname === "/quyet-toan-xuong/chot-ky" ? "/quyet-toan-xuong" :
     location.pathname.startsWith("/nha-cung-cap") ? "/nha-cung-cap" : location.pathname.startsWith("/khach-mua")
         ? "/khach-mua"
@@ -175,17 +174,13 @@ export function AppShell() {
       theme={dark ? "dark" : "light"}
       mode="inline"
       selectedKeys={[selected]}
-      defaultOpenKeys={PAYROLL_PATHS.has(selected) ? ["closing", "personnel"] : ["closing"]}
+      defaultOpenKeys={PAYROLL_PATHS.has(selected) ? ["personnel"] : []}
       items={menuItems.flatMap((item) => {
         if (item.key === "/nhan-vien") {
           return [{ key: "personnel", icon: <TeamOutlined />, label: "Nhân sự",
             children: menuItems.filter((entry) => PAYROLL_PATHS.has(entry.key)) }];
         }
-        if (item.key === "/chot-so-thang") {
-          return [{ key: "closing", icon: <CalendarOutlined />, label: "Kiểm kê & chốt sổ",
-            children: menuItems.filter((entry) => entry.key === "/chot-so-thang" || entry.key === "/chot-nam") }];
-        }
-        if (PAYROLL_PATHS.has(item.key) || item.key === "/chot-nam") return [];
+        if (PAYROLL_PATHS.has(item.key)) return [];
         return [item];
       })}
       onClick={({ key }) => navigate(key)}
@@ -374,7 +369,7 @@ export function AppShell() {
             </div>
           </div>
         </Header>
-        <Content className="app-content">
+        <Content className={shop === "DISTRIBUTION" ? "app-content distribution-content" : "app-content"}>
           <Outlet key={`${role}-${shop}`} />
           <MonthlyBookReminder />
         </Content>

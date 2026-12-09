@@ -119,8 +119,17 @@ public final class StockDtos {
 
 	public record BatchCollectionLine(
 			@NotNull Long documentId,
-			@NotNull @DecimalMin(value = "0", inclusive = false) BigDecimal amount
-	) {}
+			@NotNull @DecimalMin(value = "0", inclusive = false) BigDecimal amount,
+			@DecimalMin(value = "0", inclusive = false) BigDecimal expectedDebt,
+			@jakarta.validation.constraints.Min(0) Long discountAmount
+	) {
+		public BatchCollectionLine(Long documentId, BigDecimal amount) {
+			this(documentId, amount, null, null);
+		}
+		public BatchCollectionLine(Long documentId, BigDecimal amount, BigDecimal expectedDebt) {
+			this(documentId, amount, expectedDebt, null);
+		}
+	}
 
 	public record BatchCollectionRequest(
 			@NotNull Long customerId,
@@ -128,10 +137,24 @@ public final class StockDtos {
 			@NotBlank @Size(max = 30) String paymentMethod,
 			@NotBlank @Size(max = 80) String collectedBy,
 			@NotNull java.util.UUID receiptId,
-			@NotEmpty @Size(max = 500) List<@NotNull @Valid BatchCollectionLine> invoices
-	) {}
+			@NotNull @Size(max = 500) List<@NotNull @Valid BatchCollectionLine> invoices,
+			@Size(max = 80) String paidBy,
+			@Size(max = 500) String note,
+			@DecimalMin("0") @jakarta.validation.constraints.Digits(integer = 15, fraction = 4) BigDecimal advanceAmount
+	) {
+		public BatchCollectionRequest(Long customerId, LocalDateTime paymentDate, String paymentMethod,
+				String collectedBy, java.util.UUID receiptId, List<BatchCollectionLine> invoices) {
+			this(customerId, paymentDate, paymentMethod, collectedBy, receiptId, invoices, null, null, null);
+		}
 
-	public record BatchCollectionItem(long documentId, String documentCode, LocalDateTime documentDate, BigDecimal amount) {}
+		public BatchCollectionRequest(Long customerId, LocalDateTime paymentDate, String paymentMethod,
+				String collectedBy, java.util.UUID receiptId, List<BatchCollectionLine> invoices, String paidBy, String note) {
+			this(customerId, paymentDate, paymentMethod, collectedBy, receiptId, invoices, paidBy, note, null);
+		}
+	}
+
+	public record BatchCollectionItem(long documentId, String documentCode, LocalDateTime documentDate,
+			BigDecimal amount, long discountAmount) {}
 
 
 	public record ItemDto(
@@ -174,7 +197,8 @@ public final class StockDtos {
 			/** Tài khoản đang đăng nhập lúc ghi thu. Null với phiếu chi hoặc lần thu cũ không ghép được nhật ký. */
 			String collectedBy,
 			BigDecimal supplierDiscountAmount,
-			BigDecimal supplierPaymentTotal
+			BigDecimal supplierPaymentTotal,
+			long customerDiscountAmount
 	) {
 	}
 

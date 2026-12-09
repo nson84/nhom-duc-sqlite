@@ -1,15 +1,23 @@
 package com.aluminum.manager.dashboard;
 
 import com.aluminum.manager.common.ApiResponse;
+import com.aluminum.manager.inventory.StockDocumentService;
+import com.aluminum.manager.inventory.StockDtos.InventoryCountItemRequest;
 import com.aluminum.manager.security.CurrentAdmin;
 import com.aluminum.manager.system.AuditService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -21,11 +29,16 @@ public class DashboardController {
 	private final DashboardService dashboardService;
 	private final YearEndBalanceService yearEndBalances;
 	private final AuditService audit;
+	private final StockDocumentService stockDocuments;
+	private final Clock clock;
 
-	public DashboardController(DashboardService dashboardService, YearEndBalanceService yearEndBalances, AuditService audit) {
+	public DashboardController(DashboardService dashboardService, YearEndBalanceService yearEndBalances, AuditService audit,
+			StockDocumentService stockDocuments, Clock clock) {
 		this.dashboardService = dashboardService;
 		this.yearEndBalances = yearEndBalances;
 		this.audit = audit;
+		this.stockDocuments = stockDocuments;
+		this.clock = clock;
 	}
 
 	@PostMapping("/year-reopen")
@@ -112,6 +125,19 @@ public class DashboardController {
 		return ApiResponse.ok(dashboardService.closeDistribution(from, to, annual, year), "Đã chốt hạch toán Phân phối");
 	}
 
+	@PostMapping("/distribution-close/reconcile")
+	@Transactional
+	public ApiResponse<DashboardSummary.Closing> reconcileDistributionClosing(@RequestParam LocalDate from,
+			@RequestParam LocalDate to, @RequestParam int year, @Valid @RequestBody DistributionClosingCount count) {
+		if (!count.items().isEmpty()) {
+			LocalDateTime now = LocalDateTime.now(clock);
+			stockDocuments.applyPhysicalCount(count.items(),
+					to.equals(now.toLocalDate()) ? now : to.atTime(LocalTime.of(23, 59, 59)));
+		}
+		return ApiResponse.ok(dashboardService.closeDistribution(from, to, true, year), "Đã chốt hạch toán Phân phối");
+	}
+
+	public record DistributionClosingCount(@NotNull List<@NotNull @Valid InventoryCountItemRequest> items) {}
 	@GetMapping("/charts")
 	public ApiResponse<List<DashboardPoint>> charts(
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

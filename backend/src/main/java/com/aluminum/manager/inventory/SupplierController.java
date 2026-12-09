@@ -89,10 +89,24 @@ public class SupplierController {
     public record LinkRequest(@jakarta.validation.constraints.NotNull Long documentId) {}
 
     @GetMapping
-    public ApiResponse<List<Summary>> list() {
+    public ApiResponse<List<Summary>> list(
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to) {
+        var args = new java.util.ArrayList<Object>();
+        args.add(shops.currentId());
+        StringBuilder periodFilter = new StringBuilder();
+        if (shops.isDistribution() && from != null) {
+            periodFilter.append(" AND d.document_date >= ?");
+            args.add(SqlDialect.bindDateTime(from.atStartOfDay()));
+        }
+        if (shops.isDistribution() && to != null) {
+            periodFilter.append(" AND d.document_date < ?");
+            args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
+        }
+        args.add(shops.currentId());
         return ApiResponse.ok(jdbc.query("""
                 WITH purchases AS (
-                """ + PURCHASES + """
+                """ + PURCHASES + periodFilter + """
                 )
                 SELECT s.id, s.name, s.phone, COALESCE(decimal_sum(p.total_amount), '0') AS total,
                        COALESCE(decimal_sum(p.paid), '0') AS paid,
@@ -103,7 +117,11 @@ public class SupplierController {
                 GROUP BY s.id ORDER BY s.name, s.id
                 """, (rs, i) -> new Summary(rs.getLong("id"), rs.getString("name"), rs.getString("phone"),
                 rs.getBigDecimal("total"), rs.getBigDecimal("paid"), rs.getBigDecimal("debt")),
-                shops.currentId(), shops.currentId()), null);
+                args.toArray()), null);
+    }
+
+    public ApiResponse<List<Summary>> list() {
+        return list(null, null);
     }
 
     @GetMapping("/{id}")

@@ -36,13 +36,15 @@ export function CustomersPage() {
   const [due, setDue] = useState<CustomerReminder[]>([]);
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [fullRange, setFullRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [periodReady, setPeriodReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const scope = isAdmin ? ("all" as const) : undefined;
 
-  const filterMonth = shop === "MANUFACTURING" ? undefined : workingYear.month;
+  const filterMonth = isAdmin ? workingYear.month : undefined;
+  const salesLabel = shop === "MANUFACTURING" || shop === "DISTRIBUTION" ? "Tiền hàng trong kỳ" : "Tiền hàng phải thu";
 
   useEffect(() => {
     let active = true;
@@ -50,7 +52,9 @@ export function CustomersPage() {
     getYearPeriod(workingYear.year).then((value) => {
       if (!active) return;
       const shown = visiblePeriod(value, filterMonth);
-      setRange(shown?.started ? [dayjs(shown.periodFrom), dayjs(shown.periodTo)] : null);
+      const next: [Dayjs, Dayjs] | null = shown?.started ? [dayjs(shown.periodFrom), dayjs(shown.periodTo)] : null;
+      setFullRange(next);
+      setRange(next);
       setPeriodReady(true);
     }).catch(() => { if (active) setPeriodReady(true); });
     return () => { active = false; };
@@ -125,10 +129,10 @@ export function CustomersPage() {
           onSearch={setQuery}
         />
         <RangePicker
-          disabled={shop === "MANUFACTURING" || !!workingYear.month}
+          disabled={shop === "MANUFACTURING" || (isAdmin && !!workingYear.month) || !fullRange}
           format="DD/MM/YYYY"
           value={range}
-          onChange={(value) => setRange(value as [Dayjs, Dayjs] | null)}
+          onChange={(value) => setRange((value as [Dayjs, Dayjs] | null) ?? (shop === "DISTRIBUTION" && !isAdmin ? fullRange : null))}
           placeholder={["Từ ngày bán", "Đến ngày"]}
           allowClear
         />
@@ -139,7 +143,7 @@ export function CustomersPage() {
           <DeliveredByCategory hideCommonOnly from={range?.[0]?.format("YYYY-MM-DD")} to={range?.[1]?.format("YYYY-MM-DD")}
             customerIds={rows.map((row) => row.id)} scope={scope} shopKey={scope} />
         </Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title={shop === "MANUFACTURING" ? "Tiền hàng trong kỳ" : "Tiền hàng phải thu"} value={formatMoney(rows.reduce((sum, row) => sum + row.totalSales, 0))} /></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title={salesLabel} value={formatMoney(rows.reduce((sum, row) => sum + row.totalSales, 0))} /></Card></Col>
         <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title={shop === "MANUFACTURING" ? "Đã thu trong kỳ" : "Đã thu đến nay"} value={formatMoney(rows.reduce((sum, row) => sum + (row.receivedAmount ?? 0), 0))} /></Card></Col>
         <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Khách còn nợ" value={formatMoney(rows.reduce((sum, row) => sum + Math.max(0, row.outstandingDebt), 0))} /></Card></Col>
       </Row>
@@ -164,7 +168,7 @@ export function CustomersPage() {
             : []),
           { title: "Tên khách", dataIndex: "name", align: "center", render: (name: string, row) => <><span style={{ position: "relative", display: "inline-block", maxWidth: "100%" }}>{name}{row.paperPending && <Tag color="gold" style={{ position: "absolute", bottom: "100%", insetInlineEnd: 0, transform: "translateX(25%)", margin: 0, paddingInline: 3, fontSize: 10, lineHeight: "13px", whiteSpace: "nowrap" }}>Chờ đối chiếu</Tag>}</span> {row.internalTransfer && <Tag color="blue">Nội bộ</Tag>}</> },
           {
-            title: shop === "MANUFACTURING" ? "Tiền hàng trong kỳ" : "Tiền hàng phải thu",
+            title: salesLabel,
             dataIndex: "totalSales",
             align: "center",
             render: (v: number) => formatMoney(v),
@@ -178,7 +182,7 @@ export function CustomersPage() {
             render: (v: number, r) =>
               v > 0 ? (
                 <Tag color="red">
-                  {formatMoney(v)}{r.shopCode !== "MANUFACTURING" && ` (${r.openInvoiceCount})`}
+                  {formatMoney(v)}{isAdmin && r.shopCode !== "MANUFACTURING" && ` (${r.openInvoiceCount})`}
                 </Tag>
               ) : (
                 <Tag color="green">{v < 0 ? `Trả trước ${formatMoney(-v)}` : "0 đ"}</Tag>

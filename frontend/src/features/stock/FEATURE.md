@@ -64,7 +64,7 @@ Trong chi tiết phiếu nhập Phân phối, dòng thanh toán được phân b
 **Chức năng**
 - Danh sách: nhãn **Nội bộ** / **Khách hàng** trên số phiếu; lọc mặc định **Chưa thanh toán**; Thùng rác cho phiếu **đã hủy / đã đảo**
 - Khách hàng: **dropdown tìm kiếm** sổ khách; gõ tên mới được; sau lưu phiếu nếu chưa gắn khách → hỏi **Lưu khách hàng?**
-- Ô **Người xuất** trên phiếu bán của cả Phân phối và Xưởng gợi ý Hải, Thuấn; vẫn nhập được tên khác.
+- Ô **Người giao** trên phiếu bán mới của Phân phối và Xưởng mặc định là Hải. Có thể chọn Thuấn hoặc nhập tên khác. Form sửa lấy người giao đã lưu trên phiếu.
 - Phân phối ghi khối lượng kg của từng cục và chọn đơn giá chung đ/kg, đ/tạ hoặc đ/tấn. Xưởng chọn từng thành phẩm, ghi khối lượng và chọn Tính theo từng sản phẩm (giá trọn dòng) hoặc Tính tổng khối lượng (đơn giá chung). Phiếu bán lưu ngày, người giao và người nhận. Người nhận mặc định theo tên khách và sửa được.
 - Xưởng ghi khối lượng nhôm trong thành phẩm để quyết toán và Phân phối trừ tồn khi xác nhận bán. Chi tiết phiếu cũ giữ loại đã ghi, kể cả khi mở lại để xem hoặc in.
 - Xưởng phải gắn khách mua trước khi xác nhận để cộng sản lượng và công nợ theo người. Phiếu xác nhận là hàng đã giao, không tạo đơn đặt hàng hoặc số còn phải giao
@@ -92,8 +92,8 @@ Xưởng hiển thị tổng tiền hàng đã nhập tích lũy, gồm giá tr�
 - Bảng tồn theo **SP + loại nhôm** + giá trị tồn
 - Thẻ Phân phối hiện tổng tiền hàng đã nhập từ phiếu còn hiệu lực, kg nhập/giao, tồn sổ và kết quả vụn/hao hụt kiểm kê gần nhất. Thẻ Xưởng hiện tiền và kg nhập trong kỳ chọn, kg giao, tổng vụn đã bán cộng vụn còn theo kiểm kê, hao hụt và giá trị cuối kỳ. Tiền hàng đã nhập không được gọi là giá trị tồn.
 - Xưởng hiện thêm tổng kg đã nhập kho tích lũy (gồm nội bộ và nhập ngoài) và tồn sổ hiện tại, độc lập với ngày đầu kỳ kiểm kê. Thẻ “nhập trong kỳ” chỉ cộng phiếu có ngày thuộc kỳ; phiếu nội bộ trước kỳ vẫn có trong tồn sổ hiện tại. Lịch sử biến động gắn nhãn **Nội bộ** trên phiếu chuyển.
-- Phân phối hiển thị tấn. Xưởng dùng trang Quyết toán xưởng và kiểm kê cuối năm
-- Phân phối có **Kiểm kê / Hao hụt**: nhập kg nguyên liệu còn trong kho và kg vụn theo từng SP + loại. Popup liệt kê cả cặp hiện tồn 0 để có thể ghi nhận lần cân cho mọi cặp từng phát sinh kho. Khi lưu, chỉ các dòng đã nhập được điều chỉnh để tồn sổ khớp số cân; hao hụt thuần là phần thiếu trừ vụn.
+- Tồn kho Phân phối hiển thị kg ở thẻ tổng, bảng tồn và lịch sử biến động, giữ tới 6 chữ số thập phân theo độ chính xác lưu kho. Giá vốn trên biến động hiển thị theo kg. Xưởng dùng trang Quyết toán xưởng và kiểm kê cuối năm.
+- Phân phối kiểm kê trong **Chốt tháng** hoặc **Chốt kỳ**: nhập kg nguyên liệu còn trong kho và kg vụn theo từng sản phẩm và loại. Form chốt kỳ liệt kê cả cặp hiện tồn 0, hiển thị toàn bộ dòng trong cùng bảng và tính hao hụt thuần bằng phần thiếu trừ vụn.
 - Click dòng → biến động tồn
 
 ### Luồng phiếu kho (nháp / hủy / đảo → thùng rác)
@@ -144,11 +144,13 @@ Khi kiểm kê Phân phối, người vận hành có thể khai số kg vụn n
 
 Xưởng: trang Tồn kho mặc định dùng năm làm việc đang chọn, có thể đổi năm để xem báo cáo kiểm kê; đồng thời hiển thị bảng tồn sổ hiện tại theo từng sản phẩm/loại nhôm (bao gồm hàng nhập nội bộ). Bảng tồn sổ không lọc theo năm; hàng giao khách không tự trừ tồn. Vụn đã bán, vụn chưa bán, tồn cuối kỳ và hao hụt lấy từ báo cáo/kiểm kê Xưởng theo năm được chọn.
 
-Kiểm kê Phân phối cho chọn trực tiếp **Ngày kiểm kê** ngay trong popup (mặc định theo ngày kết thúc dự kiến nếu đã đặt ở Chốt năm, ngược lại lấy ngày cuối tháng đang chọn hoặc hôm nay). Ô **Còn trong kho (kg)** và **Vụn nhôm** format dấu phẩy nghìn và chặn nhập vượt `tồn sổ − vụn nhôm` (không tạo tồn thừa). Backend cho phép kiểm kê trong cả tháng đang mở và tháng đã khóa (vẫn chặn tháng chưa mở, kỳ đã chốt và khi kho đã phát sinh biến động sau ngày kiểm kê).
+Kiểm kê chốt kỳ Phân phối dùng ngày kết thúc đã lưu ở Tổng quan. Ô **Còn trong kho (kg)** và **Vụn nhôm** dùng dấu phẩy hàng nghìn, với tổng hai ô tối đa bằng tồn sổ. Backend chặn kiểm kê khi tháng chưa mở, kỳ đã chốt hoặc kho có biến động sau ngày kiểm kê. Khi chốt kỳ, các tháng thuộc phạm vi cần khóa theo quy tắc hiện có.
 
 ## Tồn cuối chuyển sang đầu kỳ theo từng loại
 
 GET /api/v1/dashboard/opening-inventory?year=...&month=... trả nguyên liệu đầu kỳ theo từng loại, ngày bắt đầu và ngày chốt nguồn. Bỏ month để xem đầu kỳ năm. Tồn đầu kỳ là bản đọc của lần chốt kết thúc ngay ngày trước đó; không tạo phiếu nhập, không ghi stock movement và không cộng kho lại khi reload. Nếu cùng ngày có bản chốt tháng và năm, lấy bản năm một lần. Bản tháng còn giữ vụn theo loại; vụn năm vẫn theo tổng kiểm kê hiện có, không tự chia vào loại.
+
+Tồn kho Phân phối mở hai form **Chốt tháng** và **Chốt kỳ**. Form hiển thị số dư đầu kỳ chuyển tiếp, nhận số cân thực tế và vụn, rồi tính hao hụt thuần theo tồn sổ. Chốt kỳ dùng ngày kết thúc đã lưu ở Tổng quan. Lưu số cân và chốt chạy cùng giao dịch; nếu một bước lỗi, cả hai được hoàn tác.
 
 V42 thêm year_end_inventory_categories, lưu kg và tên từng loại nguyên liệu trong cùng transaction chốt năm. Bản chốt cũ chỉ dùng chi tiết/historical movements khi tổng khớp; thiếu dữ liệu phải hiện thông báo cần đối chiếu, không tự chia tổng kg hoặc coi thiếu dữ liệu là 0. Không tự chạy migration vào database thật để test.
 
@@ -182,7 +184,7 @@ Bảng dòng hàng trong chi tiết phiếu nhập hiển thị sản phẩm, đ
 
 Khi vào ô Khối lượng, app chọn sẵn giá trị để nhập đè. Sau khi rời ô, số nguyên như 12287 hiển thị thành 12,287 kg.
 
-Phiếu bán Xưởng mới theo ngày nhập kg và giá bán đ/kg của từng sản phẩm. Thành tiền bằng số kg nhân đơn giá. Phiếu cũ lưu giá trọn dòng vẫn dùng giá trọn dòng khi sửa. Phiếu bán Phân phối theo ngày dùng đơn giá chung đ/kg. Phiếu cũ giữ cách tính giá/đơn vị đã lưu khi sửa.
+Phiếu bán Xưởng mới theo ngày nhập kg và giá bán đ/kg của từng sản phẩm. Thành tiền bằng số kg nhân đơn giá. Phiếu Xưởng cũ lưu giá trọn dòng vẫn dùng giá trọn dòng khi sửa. Form sửa phiếu bán nhôm chung bên Phân phối mở với khối lượng thực giao và tổng tiền đã lưu. Có thể nhập giá bán đ/kg để tính lại tổng tiền, hoặc nhập tổng tiền để xem giá bán quy đổi.
 
 Chế độ giá mặc định của phiếu mới được hiển thị ngay khi mở. Phiếu nháp đã lưu khôi phục chế độ giá đã chọn.
 
@@ -242,10 +244,13 @@ Dropdown trên phiếu bán hiện lô đúng loại và đã đến ngày nhậ
 
 Phiếu nhập mới ở Phân phối nhập một dòng cho mỗi phiếu theo ngày, mặc định nguyên liệu Nhôm chung. Các ô cùng hàng giữ thẳng hàng khi nhãn xuống dòng hoặc khi thêm ngày nhập. Tổng cân gồm nhôm và dây. Khối lượng thực nhận bằng tổng cân trừ tổng kg dây của dòng và phải lớn hơn 0. Nhập giá nhôm để tính tổng tiền hoặc nhập tổng tiền để tính ngược giá theo kg thực nhận. Phiếu lưu theo giá hoặc tổng tiền nhập sau cùng. Cước vận chuyển vẫn ghi riêng. Phiếu nhập lưu nháp để xác nhận sau. Khi mở bản nháp nhập theo từng cục, form cộng các khối lượng cũ vào tổng cân của dòng.
 
-Phiếu bán mới bên Phân phối dùng một dòng mỗi ngày giao, gồm sản phẩm Nhôm, tổng cân, khối lượng dây, khối lượng thực giao, giá bán/kg và tổng tiền. Tiền hàng tính theo kg thực giao hoặc giữ đúng tổng tiền nhập tay. Ghi chú giao nhận và giảm giá vẫn mở theo từng ngày. Bản nháp cũ theo từng cục được cộng dồn vào tổng cân.
+Phiếu bán mới bên Phân phối dùng một dòng mỗi ngày giao, gồm sản phẩm Nhôm, tổng cân, khối lượng dây, khối lượng thực giao, giá bán/kg và tổng tiền. Ô tổng cân giữ nguyên khi để trống hoặc nhập 0 rồi rời ô. Khi tạo phiếu, tổng cân phải lớn hơn 0. Tiền hàng tính theo kg thực giao hoặc giữ đúng tổng tiền nhập tay. Ghi chú giao nhận và giảm giá vẫn mở theo từng ngày. Bản nháp cũ theo từng cục được cộng dồn vào tổng cân.
+
+Ô **Ngày giao** trên phiếu bán theo tháng bên Phân phối nhận số ngày. Khi rời ô, form ghép với tháng giao hàng để hiển thị đủ ngày, tháng, năm. Ngày phải có trong tháng đã chọn và thuộc kỳ đang mở.
 
 Phiếu bán theo tháng của Phân phối giữ các ô kg theo từng cục và đơn giá chung theo nhóm ngày. Phiếu bán xác nhận khi lưu.
 
 Form nhập Phân phối hiển thị khối lượng với dấu phẩy tách hàng nghìn. Đơn giá lẻ hiển thị xấp xỉ khi ô không được chọn, ví dụ **≈ 72,000**, và hiện đủ phần thập phân khi chọn ô. Giá hiển thị xấp xỉ chỉ dùng cho giao diện; phiếu dùng giá nhập với tối đa bốn chữ số thập phân hoặc tổng tiền nhập tay để tính và lưu.
 
 Form phiếu nhập mới ở Xưởng hiển thị tháng làm việc đã chọn ở Tổng quan. Mỗi dòng nằm trong một khung riêng, có nút xóa ở góc trên bên phải khi có nhiều dòng. Nút dưới ngày nhập sao chép ngày, nguyên liệu và đơn giá. Khối lượng, thành tiền nhập tay và cước để trống trên dòng sao chép. Các dòng cùng ngày được lưu chung một phiếu và cước trên các dòng được cộng vào phiếu ngày đó. Phiếu nhập lưu nháp. Form sửa tiếp tục dùng ngày của phiếu đã lập.
+Phân phối có nút **Sản phẩm** ở đầu trang Nhập kho để mở danh mục của sổ, với viền và khoảng cách 12 px tới nút lập phiếu.

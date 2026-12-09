@@ -5,6 +5,7 @@ export type StatementReceipt = {
   date: string;
   amount: number;
   status: string;
+  method?: string | null;
   discount?: number;
   transactionId?: number | null;
   settlementFrom?: string;

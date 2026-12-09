@@ -9,7 +9,7 @@ import {
 } from "@ant-design/icons";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../services/api-client";
-import { type LandingContent } from "./landing-api";
+import { type LandingContent } from "./landing-content";
 
 const { Title, Paragraph, Text } = Typography;
 

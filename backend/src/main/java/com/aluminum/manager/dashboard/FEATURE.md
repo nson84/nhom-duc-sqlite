@@ -1,5 +1,7 @@
 # Tổng quan
 
+Báo cáo cả kỳ Phân phối trả thêm tổng tiền thực thu theo ngày giao dịch và khối lượng hao hụt kiểm kê theo kg.
+
 Đọc tài liệu này trước khi sửa code trong thư mục; cập nhật cùng thay đổi.
 
 ## Chức năng hiện có
@@ -77,6 +79,10 @@ Nếu nhập ngày đầu kỳ không sát kỳ trước, thông báo trả rõ 
 Sửa riêng ngày thanh toán cho phép ngày trong tháng đã mở hoặc đã khóa của kỳ năm còn mở. Thao tác giữ khóa kiểm tra kỳ, không mở lại tháng và không sửa ngày lập phiếu.
 
 POST /api/v1/dashboard/monthly-book/reconcile dùng cho Phân phối, nhận số cân theo cặp sản phẩm và loại nhôm. Tháng đã mở hoặc đã khóa trong kỳ năm chưa chốt đều dùng được miễn kho không có biến động sau ngày cuối tháng. Dùng cùng giao dịch để điều chỉnh kho rồi lưu bản chốt. Kiểm kê còn hiệu lực và khớp số cân giữ nguyên chứng cứ hao hụt, không tạo điều chỉnh lần nữa. API bản chốt cũ vẫn lưu snapshot riêng. Chốt năm không yêu cầu bản chốt tháng.
+
+POST /api/v1/dashboard/distribution-close/reconcile nhận `items` kiểm kê theo cặp sản phẩm và loại nhôm. Số cân được ghi theo ngày chốt và nằm cùng giao dịch với bản chốt.
+
+Lãi kỳ Phân phối cộng doanh thu bán hàng và doanh thu phế liệu xác nhận ghi riêng của chính sổ, trừ giá vật tư theo tồn đầu/cuối kỳ, tiền mua và chi phí hoạt động. Chi phí công thợ không tham gia công thức. Phiếu phế liệu đã ghi như phiếu bán thuộc doanh thu bán hàng. Khoản thu khác không tự chuyển thành doanh thu phế liệu.
 
 
 DELETE /api/v1/dashboard/year-period xóa mốc đầu và cuối dự kiến của kỳ chưa sử dụng thuộc sổ hiện tại. Kiểm tra ngày đầu đã xác nhận, tháng, chứng từ, thu chi và kiểm kê trước khi xóa. Kỳ đã chốt bị từ chối.
