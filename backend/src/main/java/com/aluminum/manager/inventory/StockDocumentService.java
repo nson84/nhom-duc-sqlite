@@ -674,9 +674,6 @@ public class StockDocumentService {
 
 	@Transactional
 	public int confirmPurchases(List<Long> ids) {
-		if (!shops.isDistribution()) {
-			throw new BusinessException(ErrorCode.FORBIDDEN, "Xác nhận hàng loạt phiếu nhập dành cho Phân phối", null);
-		}
 		return confirmDrafts(ids, "PURCHASE", "nhập");
 	}
 

@@ -210,14 +210,15 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const [listFilter, setListFilter] = useState<DocumentListFilter>("all");
   const [selectedDraftIds, setSelectedDraftIds] = useState<number[]>([]);
   const [confirmingDrafts, setConfirmingDrafts] = useState(false);
-  const canConfirmDrafts = (kind === "SALE" || shop === "DISTRIBUTION") &&
-    canWrite && listFilter === "draft" && monthStatus === "OPEN" && !workingPeriod?.closed;
   const isConfirmableDraft = (row: DocumentSummary) => row.status === "DRAFT" && !row.internal &&
     ((kind === "SALE" && !distributionSales) || row.documentDate.slice(0, 7) === workingYear.month);
   const confirmableDrafts = rows.filter(isConfirmableDraft);
+  const workshopPurchases = kind === "PURCHASE" && shop === "MANUFACTURING";
+  const canConfirmDrafts = canWrite && monthStatus === "OPEN" && !workingPeriod?.closed &&
+    (listFilter === "draft" || (workshopPurchases && listFilter === "all" && confirmableDrafts.length > 0));
   const selectedDrafts = confirmableDrafts.filter(row => selectedDraftIds.includes(row.id));
   const draftLabel = kind === "PURCHASE" ? "phiếu nhập" : "phiếu bán";
-  useEffect(() => { setSelectedDraftIds([]); }, [shop, kind, query, listFilter, workingPeriod, selectedListMonth]);
+  useEffect(() => { setSelectedDraftIds([]); }, [shop, kind, query, listFilter, purchaseSource, workingPeriod, selectedListMonth]);
   const [editing, setEditing] = useState<StockDocument | "new" | "buyback" | null>(null);
   const salePeriodKey = `${draftKey}:${workingYear.year}:${workingPeriod?.periodFrom}`;
   const [lastCreatedSale, setLastCreatedSale] = useState<{ periodKey: string; date: string }>();

@@ -212,6 +212,24 @@ class StockLifecycleSqliteTest {
 	}
 
 	@Test
+	void workshopPurchaseBatchConfirmsAllDraftsOrRollsBack() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		var first = transaction(() -> service.createDraft(request("PURCHASE", "1", "75000000")));
+		var second = transaction(() -> service.createDraft(request("PURCHASE", "2", "75000000")));
+
+		assertThrows(BusinessException.class,
+				() -> transaction(() -> service.confirmPurchases(List.of(first.id(), Long.MAX_VALUE))));
+		assertEquals("DRAFT", service.get(first.id()).status());
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements", Integer.class));
+
+		assertEquals(2, transaction(() -> service.confirmPurchases(List.of(first.id(), second.id()))));
+		assertEquals("CONFIRMED", service.get(first.id()).status());
+		assertEquals("CONFIRMED", service.get(second.id()).status());
+		assertEquals(0, new BigDecimal("3000").compareTo(decimalQuery(
+				"SELECT quantity_base FROM stock_balances WHERE product_id = ? AND category_id = ?", product, category)));
+	}
+
+	@Test
 	void distributionSalesListIncludesAllRowsOfSelectedPeriodAcrossMonths() {
 		jdbc.update("""
 				WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 502)

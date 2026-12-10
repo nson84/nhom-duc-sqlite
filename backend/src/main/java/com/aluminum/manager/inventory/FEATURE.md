@@ -105,7 +105,7 @@ API nhập bán theo tháng lưu tất cả dòng trong một giao dịch. Các 
 
 API nhập kho theo tháng lưu cả đợt trong một giao dịch. Phiếu nhập ngoài lưu nháp ở cả hai cửa hàng và giữ ngày nhập, từng dòng khối lượng và cước của từng phiếu. Xưởng có thể gửi cả đợt nhập nội bộ. Mỗi phiếu nhập nội bộ xác nhận cùng phiếu xuất đối ứng ở Phân phối.
 
-Xác nhận hàng loạt phiếu nhập nháp dành cho Phân phối. Thao tác dùng cùng nghiệp vụ xác nhận từng phiếu để cập nhật tồn kho và ghi cước theo phiếu. Cả đợt nằm trong một giao dịch và được hoàn tác nếu bất kỳ phiếu nào lỗi.
+Xưởng và Phân phối có thể xác nhận hàng loạt phiếu nhập nháp. Thao tác dùng cùng nghiệp vụ xác nhận từng phiếu để cập nhật tồn kho và ghi cước theo phiếu. Cả đợt nằm trong một giao dịch và được hoàn tác nếu bất kỳ phiếu nào lỗi.
 
 Phiếu bán ngoài Xưởng dùng đơn vị giá KG có thể nhập đơn giá riêng từng dòng. Thành tiền tính theo kg của dòng nhân đơn giá đã nhập.
 

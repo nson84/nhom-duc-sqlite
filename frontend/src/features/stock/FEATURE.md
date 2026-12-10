@@ -166,6 +166,8 @@ Nhập kho có bộ lọc theo tháng hoặc cả kỳ, mặc định theo thán
 
 Danh sách phiếu Bán hàng bên Phân phối mặc định xem tháng làm việc ở Tổng quan. Có thể chọn **Cả kỳ** hoặc tháng khác trong kỳ và tìm kiếm trong khoảng đang xem. Bảng phân trang toàn bộ kết quả trong khoảng này, với phiếu đã chuyển vào thùng rác xem ở bộ lọc riêng. Chọn tháng xem không đổi tháng làm việc. Khi xác nhận hàng loạt, chỉ chọn được phiếu nháp của tháng làm việc đang mở. Bán hàng bên Xưởng tiếp tục hiển thị chứng từ trong phần giao giữa tháng và kỳ đã chọn.
 
+Trong **Nhập kho** bên Xưởng, có thể tích từng phiếu nhập nháp hoặc chọn tất cả phiếu nháp hợp lệ trong kết quả đang lọc. Nút **Xác nhận phiếu đã chọn** mở hộp thoại kiểm tra số phiếu và tổng tiền trước khi xác nhận. Mỗi lần xác nhận tối đa 500 phiếu của tháng làm việc đang mở.
+
 Phiếu nhập nhà cung cấp có ô cước vận chuyển. Khi xác nhận, hệ thống tự lập khoản chi cùng ngày, liên kết phiếu nhập. Tổng tiền hàng, công nợ và thanh toán nhà cung cấp tính riêng.
 
 Ô Nhà cung cấp gợi ý tên trong danh mục. Khi lưu phiếu có tên mới, app mời lưu hồ sơ cùng số điện thoại và ghi chú rồi gắn hồ sơ với phiếu.

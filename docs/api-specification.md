@@ -212,7 +212,7 @@ Kiểm kê Xưởng theo kỳ và chốt sổ tháng hỗ trợ trường đơn 
 
 Xác nhận nhiều phiếu bán nháp qua `POST /api/v1/stock-documents/sales/confirm-batch`, gửi `{ids: number[]}` tối đa 500 mã và nhận số phiếu được xác nhận.
 
-Phân phối xác nhận nhiều phiếu nhập nháp qua `POST /api/v1/stock-documents/purchases/confirm-batch` với cùng cấu trúc. Cả đợt được xác nhận trong một giao dịch và từng phiếu phải thuộc tháng làm việc đang mở.
+Xưởng và Phân phối xác nhận nhiều phiếu nhập nháp qua `POST /api/v1/stock-documents/purchases/confirm-batch` với cùng cấu trúc. Cả đợt được xác nhận trong một giao dịch và từng phiếu phải thuộc tháng làm việc đang mở.
 
 `POST /api/v1/suppliers/{id}/payments` dành cho Phân phối. Nhận `paymentId` (UUID), `paymentDate` (ngày thực trả), `amount`, `paymentMethod`, `paidBy`, `receivedBy`, `note` tùy chọn và `targets` gồm tối đa 500 cặp `documentId` với `debt` đã xem trước. Trả số tiền đã ghi cùng chi tiết phân bổ; trả lại kết quả trước nếu gửi lại cùng mã. Dư nợ thay đổi hoặc vượt tổng nợ sẽ chặn cả lần trả. `GET /api/v1/suppliers/{id}` trả thêm `payments` với lịch sử đã gom theo lần trả.
 
