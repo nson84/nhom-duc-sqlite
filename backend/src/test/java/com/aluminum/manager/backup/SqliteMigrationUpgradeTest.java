@@ -76,6 +76,8 @@ class SqliteMigrationUpgradeTest {
 		jdbc.update("INSERT INTO customers (id, shop_id, name, phone) VALUES (10, ?, 'Công ty An Khang', '0901234567')", dist);
 		jdbc.update("INSERT INTO customers (id, shop_id, name, phone) VALUES (11, ?, 'Công ty An Khang', '0909888777')", mfg);
 		jdbc.update("INSERT INTO stock_documents (id, shop_id, customer_id, document_code, document_type, status, document_date, subtotal, total_amount) VALUES (10, ?, 10, 'XB-20250218-0001', 'SALE', 'CONFIRMED', '2025-02-18 09:00:00', '15000000.0000', '15000000.0000')", dist);
+		jdbc.update("INSERT INTO stock_documents (id, shop_id, document_code, document_type, document_date) VALUES (11, ?, 'DC-20250218-0001', 'ADJUSTMENT_OUT', '2025-02-18 09:00:00')", dist);
+		assertEquals(0, jdbc.queryForObject("SELECT paper_source FROM stock_documents WHERE id = 10", Integer.class));
 		jdbc.update("INSERT INTO employees (id, shop_id, employee_code, full_name) VALUES (10, ?, 'NV-01', 'Nguyễn Văn A')", mfg);
 		jdbc.update("INSERT INTO payroll_periods (id, period_year, period_month, status) VALUES (10, 2025, 2, 'OPEN')");
 		jdbc.update("INSERT INTO payroll_details (id, payroll_period_id, employee_id, base_pay, overtime_pay, bonus_pay, allowances, deductions, advance_amount, total_pay) VALUES (10, 10, 10, '400000.0000', '50000.0000', '0.0000', '0.0000', '0.0000', '50000.0000', '400000.0000')");
@@ -92,6 +94,7 @@ class SqliteMigrationUpgradeTest {
 					(rs, i) -> rs.getInt("hidden") == 0 ? rs.getString("name") : null)
 					.stream().filter(java.util.Objects::nonNull).toList();
 			if ("products".equals(table)) names = names.stream().filter(name -> !"product_code".equals(name)).toList();
+			if ("stock_documents".equals(table)) names = names.stream().filter(name -> !"paper_source".equals(name)).toList();
 			columns.put(table, names);
 			before.put(table, rows(jdbc, table, names));
 		}
@@ -105,6 +108,8 @@ class SqliteMigrationUpgradeTest {
 					"Business history changed in " + table);
 		}
 		assertEquals("SP-0001", jdbc.queryForObject("SELECT product_code FROM products WHERE id = 10", String.class));
+		assertEquals(1, jdbc.queryForObject("SELECT paper_source FROM stock_documents WHERE id = 10", Integer.class));
+		assertEquals(0, jdbc.queryForObject("SELECT paper_source FROM stock_documents WHERE id = 11", Integer.class));
 		assertEquals("ok", jdbc.queryForObject("PRAGMA integrity_check", String.class));
 		assertTrue(jdbc.queryForList("PRAGMA foreign_key_check").isEmpty());
 		assertEquals(0, flyway.migrate().migrationsExecuted, "A second upgrade must be idempotent");
