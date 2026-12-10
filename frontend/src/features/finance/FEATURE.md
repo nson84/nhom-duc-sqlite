@@ -16,7 +16,7 @@ Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cậ
 
 Kết quả quyết toán lợi nhuận cả kỳ của Phân phối nằm trong Báo cáo. Kiểm kê và chốt thực hiện tại Tồn kho.
 Quyết toán cả kỳ của hai bên dùng cùng thứ tự và nhãn cho doanh thu, thực thu, phải thu, tiền nhập, tồn, hao hụt, chi phí và lãi. Thực thu lọc theo ngày nhận tiền. Phải thu Xưởng theo sổ khách, còn Phân phối theo phiếu bán của kỳ hoặc bản chốt. Khối lượng hao hụt và chi phí hao hụt hiện trên hai thẻ riêng. Xưởng ước tính tiền hao hụt theo giá bình quân nhôm có trong kỳ. Chi phí hao hụt đã nằm trong chi phí nhôm khi tính lãi.
-Khi kỳ Phân phối còn mở, Báo cáo ghi rõ **Lãi tạm tính (chưa chốt kỳ)** và ghi giá trị tồn theo sổ hoặc theo số đã kiểm kê. Kỳ đã chốt hiển thị **Lãi kỳ đã chốt**.
+Thẻ tổng kết cả kỳ của Xưởng và Phân phối hiển thị **Lãi kỳ (chưa chốt)** với giá trị **-** cho tới khi chốt. Khi kỳ đã chốt, thẻ hiển thị **Lãi kỳ** và số tiền đã quyết toán. Giá trị tồn Phân phối trong kỳ còn mở vẫn theo tồn sổ hoặc số đã kiểm kê.
 
 Báo cáo, Thu chi và Công nợ dùng kỳ đang chọn ở Tổng quan. Bộ lọc tháng trong Báo cáo chỉ thu hẹp phạm vi trong kỳ. Công nợ chuyển kỳ dùng toàn kỳ.
 

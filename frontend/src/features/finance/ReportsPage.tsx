@@ -61,7 +61,7 @@ function YearSummaryCards({ metrics }: { metrics: YearSummaryMetrics }) {
     ["Chi phí hao hụt kiểm kê", money(metrics.shrinkageValue)],
     ["Chi phí nhân viên", money(metrics.payroll)],
     ["Chi phí hoạt động", money(metrics.expenses)],
-    [metrics.closed ? "Lãi kỳ đã chốt" : "Lãi tạm tính (chưa chốt kỳ)", money(metrics.profit)],
+    [metrics.closed ? "Lãi kỳ" : "Lãi kỳ (chưa chốt)", metrics.closed ? money(metrics.profit) : "-"],
   ];
   return <div className="report-stat-grid">
     {rows.map(([label, value]) => <Card key={label} size="small"><Statistic title={label} value={value} /></Card>)}
@@ -85,7 +85,7 @@ function DistributionProfitSummary({ year, reportTo }: { year: number; reportTo:
   const closed = report?.status === "CLOSED";
   return <Card size="small" loading={loading} style={{ marginBottom: 16 }}>
     <Space wrap style={{ marginBottom: 12 }}>
-      <strong>{closed ? "Quyết toán lợi nhuận cả kỳ" : "Lợi nhuận đến ngày xem"}</strong>
+      <strong>Quyết toán lợi nhuận cả kỳ</strong>
       {report && <Tag color={report.status === "CLOSED" ? "green" : report.status === "COUNTED" ? "blue" : "orange"}>
         {report.status === "CLOSED" ? "Đã chốt kỳ" : report.status === "COUNTED" ? "Đã kiểm kê đủ — sẵn sàng chốt kỳ" : "Tạm tính theo tồn sổ (chưa kiểm kê đủ)"}
       </Tag>}
@@ -96,7 +96,7 @@ function DistributionProfitSummary({ year, reportTo }: { year: number; reportTo:
     {report && report.status !== "CLOSED" && report.uncountedItems > 0 && (
       <Alert type="warning" showIcon style={{ marginBottom: 12 }}
         message={`Còn ${report.uncountedItems} dòng sản phẩm/loại nhôm chưa kiểm kê hoặc có biến động sau kiểm kê`}
-        description="Số lãi bên dưới đang tạm tính theo tồn sổ hiện tại. Vào Tồn kho → Chốt kỳ để nhập số cân và chốt." />
+        description="Vào Tồn kho → Chốt kỳ để nhập số cân và chốt. Lãi kỳ sẽ hiển thị sau khi chốt." />
     )}
     {report && <YearSummaryCards metrics={{
       sales: report.revenue, scrap: report.scrapRevenue ?? 0, collected: report.actualCashCollected,
@@ -137,7 +137,7 @@ function FactoryProfitSummary({ year }: { year: number }) {
       {error && <Alert type="error" showIcon message={error} />}
       {!report && !error && <Card loading />}
       {report?.estimatedProfit == null && report && <Alert type="info" showIcon style={{ marginBottom: 16 }}
-        message={report.countStatus === "MISSING" ? "Lợi nhuận sẽ hiển thị khi có số kiểm kê của kỳ."
+        message={report.countStatus === "MISSING" ? "Lưu số kiểm kê và chốt kỳ để xem lãi kỳ."
           : "Cần đối chiếu tồn đầu kỳ và số kiểm kê cuối kỳ trước khi tính lợi nhuận."} />}
       {report && <YearSummaryCards metrics={{
         sales: report.finishedRevenue, services: report.serviceRevenue, scrap: report.scrapRevenue,
