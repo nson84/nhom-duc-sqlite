@@ -26,7 +26,7 @@ import { AppActionButton, appButtonStyle } from "../../components/AppButtons";
 import { PagedTable, ResponsiveTable as Table } from "../../components/PagedTable";
 import { LiveSearch } from "../../components/LiveSearch";
 import { ApiError, toApiError } from "../../services/error-handler";
-import { formatMoney } from "../../utils/money";
+import { formatMoney, halfThousandRoundingDiscount } from "../../utils/money";
 import {
   bindDraftUnloadGuard,
   clearSessionDraft,
@@ -1312,7 +1312,7 @@ function EditorModal({
   const saleLineTotal = (item: EditorValues["items"][number]) => {
     if (distributionSaleWeight) return item?.purchaseAmount ?? Math.round(Math.max(0, netPurchaseKg(item)) * (item?.unitPrice ?? 0));
     if (monthly || dailyProductPrice) {
-      return lineKg(item) * Math.round(Number((useSharedKgPrice ? saleKgSharedPrice : item?.unitPrice) ?? 0));
+      return Math.max(0, lineKg(item) * Math.round(Number((useSharedKgPrice ? saleKgSharedPrice : item?.unitPrice) ?? 0)) - (item?.lineDiscount ?? 0));
     }
     if (!manualSalePrice) return purchaseLineTotal(item);
     if (pricingBasis === "LINE") return Number(item?.unitPrice ?? 0);
@@ -1322,6 +1322,11 @@ function EditorModal({
   const subtotal = items.reduce((sum, item) =>
     sum + (kind === "PURCHASE" ? purchaseLineTotal(item) : saleLineTotal(item)), 0);
   const discount = kind === "SALE" ? monthly ? items.reduce((sum, item) => sum + (item.saleDiscount ?? 0), 0) : saleDiscount : document?.discountAmount ?? 0;
+  const workshopPayable = (item: EditorValues["items"][number]) =>
+    Math.max(0, Number((saleLineTotal(item) - (item.saleDiscount ?? 0)).toFixed(4)));
+  const workshopRounding = (saleItems: EditorValues["items"]) =>
+    workshopMonthlySale ? halfThousandRoundingDiscount(saleItems.reduce((sum, item) => sum + workshopPayable(item), 0)) : 0;
+  const roundingTotal = workshopRounding(items);
   const totalKg = items.reduce((sum, item) => sum + (distributionMonthlyWeight ? Math.max(0, netPurchaseKg(item)) : lineKg(item)), 0);
 
   const finishMonthlySupplier = () => {
@@ -1614,6 +1619,13 @@ function EditorModal({
               return;
             }
             if (monthly) {
+              const roundingByItem = new Map<number, number>();
+              let remainingRounding = workshopRounding(values.items);
+              for (let index = values.items.length - 1; index >= 0 && remainingRounding > 0; index--) {
+                const allocated = Math.min(remainingRounding, workshopPayable(values.items[index]));
+                roundingByItem.set(index, allocated);
+                remainingRounding = Number((remainingRounding - allocated).toFixed(4));
+              }
               const documents = values.items.map((item, index) => {
                 const first = { ...item, weightInputUnit: "kg" as const, quantityDocument: distributionMonthlyWeight ? netPurchaseKg(item) : lineKg(item) };
                 const exactSaleTotal = distributionMonthlySale ? saleLineTotal(item) : undefined;
@@ -1623,7 +1635,8 @@ function EditorModal({
                 if (!deliveryDay) throw new ApiError("Nhập ngày giao hợp lệ cho từng dòng.");
                 return buildDocumentInput({
                   ...values, documentDate: deliveryDay, pricingBasis: exactSaleTotal != null ? "LINE" : "KG",
-                  discountAmount: item.saleDiscount ?? 0, sharedPrice: item.unitPrice, freightAmount: item.groupFreight,
+                  discountAmount: Number(((item.saleDiscount ?? 0) + (roundingByItem.get(index) ?? 0)).toFixed(4)),
+                  sharedPrice: item.unitPrice, freightAmount: item.groupFreight,
                   items: [{ ...first, unitPrice: exactSaleTotal ?? first.unitPrice }],
                 }, idempotencyKey + "-" + index);
               });
@@ -2312,7 +2325,9 @@ function EditorModal({
                         />}
 
                       </Space>
-                      <div className="sale-line-total">{formatMoney(monthly ? Math.max(0, lineTotal - (current?.saleDiscount ?? 0)) : lineTotal)}</div>
+                      <div className="sale-line-total">{formatMoney(monthly
+                        ? Math.max(0, lineTotal - (current?.saleDiscount ?? 0))
+                        : lineTotal)}</div>
                     </div>
 
                     <Form.Item name={[field.name, "billingUnit"]} hidden initialValue="kg">
@@ -2379,13 +2394,17 @@ function EditorModal({
               <InputNumber {...vndInputNumberProps} placeholder="0" />
               </Form.Item>
             </details>}
-            {discount > 0 && <div style={{textAlign:"center"}}>Tiền hàng {formatMoney(subtotal)} · Giảm giá {formatMoney(discount)}</div>}
+            {(discount > 0 || roundingTotal > 0) && <div style={{textAlign:"center"}}>
+              Tiền hàng {formatMoney(subtotal)}
+              {discount > 0 && <> · Giảm giá {formatMoney(discount)}</>}
+              {roundingTotal > 0 && <> · Giảm do làm tròn {formatMoney(roundingTotal)}</>}
+            </div>}
           </>
         )}
         {(kind === "SALE" && commonAluminum || monthlyPurchase) && <div>Tổng khối lượng: <b>{monthlyPurchase
           ? distributionPurchaseKgFormat.format(totalKg) : formatQtyInput(totalKg)} kg</b></div>}
         <div style={{ textAlign: "center", fontSize: 16, marginTop: 16 }}>
-        {kind === "PURCHASE" ? "Tổng tiền hàng" : "Tổng thanh toán"}: <b>{formatMoney(Math.max(0, subtotal - discount))}</b>
+        {kind === "PURCHASE" ? "Tổng tiền hàng" : "Tổng thanh toán"}: <b>{formatMoney(Math.max(0, subtotal - discount - roundingTotal))}</b>
         </div>
       </Form>
     </Modal>

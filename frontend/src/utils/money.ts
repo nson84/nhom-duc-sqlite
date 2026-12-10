@@ -10,3 +10,8 @@ export function formatMoney(value: number | string | null | undefined): string {
   const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return `${sign}${digits} đ`;
 }
+
+/** Phần giảm khi số tiền còn đúng 500 đồng lẻ sau hàng nghìn. */
+export function halfThousandRoundingDiscount(total: number): number {
+  return Number(total.toFixed(4)) % 1_000 === 500 ? 500 : 0;
+}
