@@ -162,7 +162,7 @@ POST /api/v1/backups/{id}/prepare (không cần body) và POST /api/v1/backups/c
 
 ## Chuyển sổ giấy
 
-- Stock document request nhận paperSource và items[].enteredCostPerKg. Chi tiết phiếu trả các trường này.
+- Chi tiết chứng từ trả `paperSource` và `items[].enteredCostPerKg`. Phiếu nhập/bán ngoài luôn lưu `paperSource = true` kể cả khi client cũ gửi giá trị khác.
 - PUT /api/v1/stock-documents/{id}/payments/{paymentId}/date nhận date dạng YYYY-MM-DD, trả phiếu đã cập nhật.
 - POST /api/v1/stock-documents/{id}/payments nhận `confirmLockedCarryoverMonth` để ghi khoản thanh toán phiếu nợ chuyển kỳ trong tháng đã khóa. Màn Công nợ chỉ gửi `workingMonth` theo ngày thanh toán. Khi thiếu `workingYear`, backend dùng kỳ theo ngày thanh toán. Kỳ thanh toán phải còn mở và phiếu gốc phải lập trước ngày đầu kỳ với xác nhận qua khóa tháng.
 - GET /api/v1/reports/carryover-debt trả `remainingDebt` tại cuối kỳ, `currentDebt` theo toàn bộ các khoản đã ghi và `payments` gồm lịch sử trước, trong và sau kỳ.

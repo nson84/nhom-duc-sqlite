@@ -643,7 +643,6 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
 type EditorValues = {
   entryMode?: "daily" | "monthly";
   freightAmount?: number;
-  paperSource?: boolean;
   pricingBasis?: PricingBasis;
   sharedPrice?: number;
   saleKgPriceMode?: "line" | "shared";
@@ -856,7 +855,6 @@ function EditorModal({
     const input: DocumentInput = {
       documentType: kind,
       freightAmount: kind === "PURCHASE" ? values.freightAmount ?? 0 : undefined,
-      paperSource: values.paperSource ?? false,
       documentDate: values.documentDate.startOf("day").format("YYYY-MM-DD[T]HH:mm:ss"),
       counterpartyName: values.counterpartyName,
       customerId: kind === "SALE" ? values.customerId ?? null : undefined,
@@ -903,7 +901,7 @@ function EditorModal({
           buybackKg: sellByKg && i.buybackLotId ? i.buybackKg : undefined,
           lineNote: kind === "SALE" ? i.lineNote : undefined,
           billingUnit: "kg",
-          enteredCostPerKg: kind === "SALE" && values.paperSource ? i.enteredCostPerKg : undefined,
+          enteredCostPerKg: kind === "SALE" ? i.enteredCostPerKg : undefined,
         };
       }),
     };
@@ -1427,7 +1425,6 @@ function EditorModal({
                 receivedBy: document.receivedBy ?? undefined,
                 notes: document.notes ?? undefined,
                 discountAmount: document.discountAmount,
-                paperSource: document.paperSource ?? false,
                 freightAmount: document.freightAmount,
                 pricingBasis: distributionSaleEdit ? undefined : document.items[0]?.pricingBasis ?? (sellByKg ? "LINE" : "TON"),
                 sharedPrice: document.items[0]?.pricingBasis && document.items[0].pricingBasis !== "LINE" ? document.items[0].unitPrice : undefined,
@@ -1448,6 +1445,7 @@ function EditorModal({
                       lineDiscount: i.lineDiscount,
                       lineNote: i.lineNote ?? undefined, buyback:i.buyback, buybackLotId:i.buybackLotId ?? undefined, buybackKg:i.buybackKg ?? undefined,
                       suggestedPrice: undefined,
+                      enteredCostPerKg: i.enteredCostPerKg ?? undefined,
                       weightInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                       priceInputUnit: kind === "PURCHASE" || sellByKg || rawLines ? "kg" : "tấn",
                     };
@@ -1662,10 +1660,6 @@ function EditorModal({
         </Form.Item>
         {(distributionDraft || workshopMonthlySale) && <Form.Item name="entryMode" hidden><Input /></Form.Item>}
         <Space className="doc-form-meta-row" align="start" wrap size={[16, 32]}>
-          <Form.Item name="paperSource" label="Nguồn phiếu" initialValue={false}>
-            <Select style={{ width: 136 }}
-              options={[{ value: false, label: "Ghi từ app" }, { value: true, label: "Ghi từ sổ" }]} />
-          </Form.Item>
           {workshopPurchaseDraft && <Form.Item label="Tháng nhập">
             <Input value={(periodStart ?? defaultDocumentDate).format("MM/YYYY")} readOnly style={{ width: 108 }} />
           </Form.Item>}

@@ -216,6 +216,8 @@ class StockLifecycleSqliteTest {
 		useFixtureShop(ShopContext.MANUFACTURING);
 		var first = transaction(() -> service.createDraft(request("PURCHASE", "1", "75000000")));
 		var second = transaction(() -> service.createDraft(request("PURCHASE", "2", "75000000")));
+		assertTrue(first.paperSource());
+		assertTrue(second.paperSource());
 
 		assertThrows(BusinessException.class,
 				() -> transaction(() -> service.confirmPurchases(List.of(first.id(), Long.MAX_VALUE))));
@@ -964,7 +966,7 @@ class StockLifecycleSqliteTest {
 				new BigDecimal("90000000"), BigDecimal.ZERO, "kg", null, null, null, null, new BigDecimal("80000"));
 		var paper = new StockDtos.DocumentRequest(original.documentType(), day, original.counterpartyName(),
 				customer, original.issuedBy(), original.receivedBy(), original.reason(), BigDecimal.ZERO,
-				null, null, original.idempotencyKey(), List.of(line), false, true);
+				null, null, original.idempotencyKey(), List.of(line), false, false);
 		var sale = transaction(() -> service.confirm(service.createDraft(paper).id()));
 		assertTrue(sale.paperSource());
 		assertEquals(0, new BigDecimal("80000").compareTo(sale.items().get(0).enteredCostPerKg()));

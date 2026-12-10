@@ -60,7 +60,7 @@ Audit b290e3c bổ sung ca MySQL: thanh toán đủ rồi retry không nhân đ�
 Pair ID được đọc hiện hành bằng FOR UPDATE và so với tập phiếu đã khóa. Nếu snapshot cũ thấy nháp chưa ghép cặp nhưng giao dịch khác vừa xác nhận nội bộ, trả lỗi yêu cầu tải lại trước khi ghi, không đảo riêng một đầu.
 
 
-V45 lưu nguồn Ghi từ sổ trên phiếu và giá vốn nhập tay theo kg ở dòng bán ngoài. Endpoint PUT /api/v1/stock-documents/{id}/payments/{paymentId}/date sửa ngày theo phạm vi sổ, cập nhật thanh toán và thu chi trong một giao dịch, ghi nhật ký ngày cũ/mới và tác giả. Không thay số tiền. Chỉ sửa khoản còn hiệu lực trong kỳ năm chưa chốt.
+V69 chuẩn hóa nguồn phiếu nhập/bán ngoài về **Ghi từ sổ**, gồm phiếu cũ của Xưởng và Phân phối. Migration chỉ cập nhật cờ nguồn, giữ nguyên dòng hàng và giá vốn nhập tay đã có. Endpoint PUT /api/v1/stock-documents/{id}/payments/{paymentId}/date sửa ngày theo phạm vi sổ, cập nhật thanh toán và thu chi trong một giao dịch, ghi nhật ký ngày cũ/mới và tác giả. Không thay số tiền. Chỉ sửa khoản còn hiệu lực trong kỳ năm chưa chốt.
 
 Phân phối sửa ngày thực trả qua `PUT /api/v1/suppliers/{id}/payments/{paymentId}/date`. Cập nhật ngày trên toàn bộ dòng chi của cùng lần trả trong một giao dịch và ghi nhật ký ngày cũ, ngày mới. Kiểm tra ngày phiếu nhập, ngày hiện tại, tháng đã mở, bản chốt tháng và bản chốt kỳ ở hai ngày. Giữ nguyên số tiền và phân bổ.
 

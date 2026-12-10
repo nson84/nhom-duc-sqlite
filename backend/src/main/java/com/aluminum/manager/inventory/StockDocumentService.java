@@ -471,7 +471,7 @@ public class StockDocumentService {
 				counterparty, customerId, blank(request.issuedBy()), blank(request.receivedBy()),
 				blank(request.reason()), totals.subtotal(), totals.discount(), totals.total(),
 				blank(request.paymentMethod()), blank(request.idempotencyKey()), blank(request.notes()),
-				shops.currentId(), Boolean.TRUE.equals(request.paperSource()),
+				shops.currentId(), usesPaperSourceByDefault(request.documentType()) || Boolean.TRUE.equals(request.paperSource()),
 				java.util.Objects.requireNonNullElse(freightFor(request), BigDecimal.ZERO),
 				supplierFor(request, counterparty));
 		insertLines(id, lines);
@@ -507,7 +507,8 @@ public class StockDocumentService {
 				UPDATE stock_documents
 				SET document_date = ?, counterparty_name = ?, customer_id = ?, issued_by = ?, received_by = ?, reason = ?,
 				    subtotal = ?, discount_amount = ?, total_amount = ?, payment_method = ?, notes = ?,
-				    paper_source = COALESCE(?, paper_source), freight_amount = COALESCE(?, freight_amount),
+				    paper_source = CASE WHEN document_type IN ('PURCHASE', 'SALE') THEN 1 ELSE COALESCE(?, paper_source) END,
+				    freight_amount = COALESCE(?, freight_amount),
 				    supplier_id = CASE WHEN document_type = 'PURCHASE' AND counterparty_name IS ?
 				        THEN COALESCE(supplier_id, ?) ELSE ? END
 				WHERE id = ?
@@ -526,6 +527,10 @@ public class StockDocumentService {
 	private Long supplierFor(DocumentRequest request, String counterparty) {
 		return "PURCHASE".equals(request.documentType())
 				? SupplierController.findByName(jdbc, shops.currentId(), counterparty) : null;
+	}
+
+	private static boolean usesPaperSourceByDefault(String type) {
+		return "PURCHASE".equals(type) || "SALE".equals(type);
 	}
 
 	private BigDecimal freightFor(DocumentRequest request) {

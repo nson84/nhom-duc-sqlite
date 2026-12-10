@@ -43,6 +43,7 @@ Phiếu mới dùng Nhôm chung. Phiếu nhập và bán Phân phối tự dùng
 - Trong danh mục, nhập hoặc sửa giá nhập chuẩn theo tấn và giá bán kg, tạ, tấn ở form loại nhôm. Lịch sử lưu cả bốn mức khi tạo loại hoặc đổi giá. Có thể áp dụng lại bộ giá đã lưu đầy đủ kể từ hôm nay.
 - Nhập tay đơn giá thực tế trên phiếu nhập theo kg, tạ hoặc tấn. Giá được lưu trên phiếu.
 - Mỗi phiếu nhập là một đợt; phiếu bán xưởng ghi khối lượng thành phẩm thực giao và khách mua. Báo cáo năm cộng kg theo khách và toàn xưởng; phiếu bán xưởng mới không trừ tồn kho theo ngày.
+- Phiếu nhập ngoài và phiếu bán tự ghi nguồn **Ghi từ sổ** ở cả hai sổ. Ngày giao dịch được nhập riêng trên phiếu.
 - Cuối năm cân nguyên liệu theo loại nhôm. Giá trị nguyên liệu được phân bổ vào các dòng nhập đã xác nhận, chưa đảo, theo thứ tự mới nhất trước; thiếu thì lấy tiếp dòng cũ. Nếu lịch sử nhập không đủ kg, hiện hệ thống báo lỗi và chưa có màn nhập lớp tồn đầu kỳ theo loại. Các nhóm phế liệu chưa bán, hàng đang làm, thành phẩm chưa bán lưu kg và giá trị riêng.
 - Hao hụt ước tính = kg đầu năm + kg nhập − kg thành phẩm bán − kg phế liệu bán − kg cuối năm. Vụn chưa được ghi bán hoặc kiểm kê có thể nằm trong phần chênh lệch này.
 - Lãi quản trị xưởng ước tính = doanh thu thành phẩm + doanh thu phế liệu − (giá trị đầu năm + tiền nhập − giá trị cuối năm) − lương xưởng − chi phí khác. Doanh thu và tiền thực thu được hiển thị riêng; chuyển nội bộ không cộng vào doanh thu ngoài trong báo cáo gộp.

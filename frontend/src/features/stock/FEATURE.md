@@ -159,7 +159,7 @@ V42 thêm year_end_inventory_categories, lưu kg và tên từng loại nguyên 
 
 ## Chép phiếu từ sổ giấy
 
-Phiếu nhập/bán mới mặc định Ghi từ app. Chọn Ghi từ sổ để nhập lại phiếu giấy. App vẫn tạo mã phiếu. Ngày phiếu và ngày thanh toán dùng DD/MM/YYYY. Form phiếu bán ẩn ô giá vốn. Khi sửa phiếu ghi từ sổ, giá vốn nhập tay đã lưu vẫn được giữ. Phiếu ghi từ app dùng giá nhập tham chiếu khi có dữ liệu. Giá vốn nhập tay không sửa kho hoặc công thức chốt năm. Trong chi tiết phiếu, Sửa ngày cập nhật cùng khoản thanh toán, không yêu cầu lý do.
+Phiếu nhập ngoài và phiếu bán mặc định **Ghi từ sổ** ở Xưởng và Phân phối. Nguồn hiển thị trong chi tiết phiếu, còn form tạo và sửa tự điền nguồn. App vẫn tạo mã phiếu. Ngày phiếu và ngày thanh toán dùng DD/MM/YYYY. Form phiếu bán ẩn ô giá vốn và giữ giá vốn nhập tay đã lưu khi sửa. Trong chi tiết phiếu, Sửa ngày cập nhật cùng khoản thanh toán, không yêu cầu lý do.
 
 Khi chốt sổ tháng Phân phối qua màn Chốt sổ tháng, cùng số cân cập nhật tồn dùng để bán và được gom theo loại trong bản chốt. Số tồn dùng để bán được chuyển tiếp theo biến động kho.
 
