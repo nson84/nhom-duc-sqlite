@@ -216,6 +216,13 @@ public class StockController {
 		return ApiResponse.ok(null, "Đã sửa ngày thực nhận");
 	}
 
+	@PutMapping("/stock-documents/customer-payments/{customerId}/{paymentId}")
+	public ApiResponse<Void> editCustomerPayment(@PathVariable long customerId, @PathVariable long paymentId,
+			@Valid @RequestBody StockDtos.CustomerPaymentEdit request) {
+		service.editCustomerPayment(customerId, paymentId, request);
+		return ApiResponse.ok(null, "Đã sửa phiếu thu");
+	}
+
 	@PostMapping("/stock-documents/customer-payments/{customerId}/{paymentId}/void")
 	public ApiResponse<Void> voidCustomerPayment(@PathVariable long customerId, @PathVariable long paymentId,
 			@RequestParam LocalDate previousDate) {

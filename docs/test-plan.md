@@ -323,3 +323,5 @@ Sổ cũ: kiểm tra thêm, sửa, xóa số dư, ngày hiệu lực, gửi lặ
 SqliteBusinessLifecycleTest đối chiếu 96,646,000 đ tiền hàng với 96,500,000 đ thực thu và 146,000 đ giảm, thử gửi lại, sửa, hủy hiệu lực và từ chối vượt nợ.
 
 StockLifecycleSqliteTest kiểm tra lô mua lại, giá tham chiếu thường, xuất 6 kg lô cùng 4 kg nguồn thường, tranh chấp hai phiếu, đảo phiếu và đối chiếu tồn lô lịch sử.
+
+Ca thu nợ nhiều hóa đơn kiểm tra sửa thông tin đồng loạt, từ chối đổi tổng tiền của lần thu đã phân bổ và giữ số tiền phân bổ khi sửa.

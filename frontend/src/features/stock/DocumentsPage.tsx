@@ -1504,6 +1504,7 @@ function EditorModal({
             : {
                 documentDate: defaultDocumentDate,
                 issuedBy: kind === "SALE" ? "Hải" : undefined,
+                receivedBy: workshopPurchaseDraft ? "Hải" : undefined,
                 entryMode: distributionDraft || workshopMonthlySale || workshopPurchaseDraft ? "monthly" : undefined,
                 workshopBuyback: buybackEntry,
                 pricingBasis: kind === "SALE" ? "KG" : undefined,

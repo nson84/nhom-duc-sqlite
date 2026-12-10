@@ -31,22 +31,21 @@ type StatementData = {
   paperEntries: PaperEntry[];
 };
 
+const formatKg = (kg: number) => Number(kg).toLocaleString("en-US", { maximumFractionDigits: 6 });
+
 function invoiceRows(doc: CustomerDocument, items: StatementItem[]) {
-  const date = printDate(doc.documentDate.slice(0, 10));
   const rows = items.map(item => `<tr>
-    <td style="text-align:center">${date}</td>
-    <td style="text-align:center">${printEscape(item.productName)}${item.lineNote ? `<div class="muted">${printEscape(item.lineNote)}</div>` : ""}</td>
-    <td style="text-align:center">${Number(item.quantityBase).toLocaleString("en-US", { maximumFractionDigits: 6 })} kg</td>
-    <td style="text-align:center">${printEscape(item.pricingBasis === "LINE" ? `${printMoney(Number(item.unitPrice))} / dòng`
+    <td>${printEscape(doc.documentCode)}</td>
+    <td>${printEscape(item.productName)}${item.lineNote ? `<div class="muted">${printEscape(item.lineNote)}</div>` : ""}</td>
+    <td>${formatKg(item.quantityBase)} kg</td>
+    <td>${printEscape(item.pricingBasis === "LINE" ? `${printMoney(Number(item.unitPrice))} / dòng`
       : formatStockItemPrice(item, { documentType: "SALE", internal: false }))}</td>
-    <td style="text-align:center">${printMoney(Number(item.lineTotal))}</td>
+    <td>${printMoney(Number(item.lineTotal))}</td>
   </tr>`).join("");
   const discount = items.reduce((total, item) => total + Number(item.lineTotal), 0) - Number(doc.totalAmount);
-  const total = items.length > 1 || discount > 0.0001
-    ? `<tr class="total"><td style="text-align:center" colspan="4">Tổng phiếu${discount > 0.0001
-      ? ` sau giảm ${printMoney(discount)}` : ""}</td><td style="text-align:center">${printMoney(Number(doc.totalAmount))}</td></tr>`
-    : "";
-  return `<tbody style="border-top:2px solid #64748b">${rows}${total}</tbody>`;
+  return rows + (discount > 0.0001
+    ? `<tr><td>${printEscape(doc.documentCode)}</td><td colspan="3">Giảm giá trên phiếu</td><td>-${printMoney(discount)}</td></tr>`
+    : "");
 }
 
 export function CustomerDebtStatementModal({ customer, scope, from, to, onClose }: {
@@ -91,11 +90,27 @@ export function CustomerDebtStatementModal({ customer, scope, from, to, onClose 
         group.push(item);
         itemsByDocument.set(item.documentId, group);
       }
-      const renderProducts = (rows: CustomerDocument[]) => rows.map(doc => {
-        const group = itemsByDocument.get(doc.id);
-        if (!group?.length) throw new DebtStatementMismatch("Một phiếu bán thiếu chi tiết sản phẩm.");
-        return invoiceRows(doc, group);
-      }).join("");
+      const renderProducts = (rows: CustomerDocument[]) => {
+        if (!rows.length) return "<p>Không có phiếu bán trong phần này</p>";
+        const days = new Map<string, { lines: string[]; kg: number; amount: number }>();
+        for (const doc of rows) {
+          const items = itemsByDocument.get(doc.id);
+          if (!items?.length) throw new DebtStatementMismatch("Một phiếu bán thiếu chi tiết sản phẩm.");
+          const date = doc.documentDate.slice(0, 10);
+          const day = days.get(date) ?? { lines: [], kg: 0, amount: 0 };
+          day.lines.push(invoiceRows(doc, items));
+          day.kg += items.reduce((total, item) => total + Number(item.quantityBase), 0);
+          day.amount += Number(doc.totalAmount);
+          days.set(date, day);
+        }
+        return [...days].map(([date, day]) => `<section><h3>${printDate(date)}</h3>
+          <table class="sales-print-table"><thead><tr>
+          <th style="width:23%">Số phiếu</th><th style="width:24%">Sản phẩm</th>
+          <th style="width:14%">Khối lượng</th><th style="width:21%">Đơn giá / đơn vị</th>
+          <th style="width:18%">Thành tiền</th></tr></thead><tbody>${day.lines.join("")}
+          <tr class="total"><td colspan="2">Tổng trong ngày</td><td>${formatKg(day.kg)} kg</td>
+          <td></td><td>${printMoney(day.amount)}</td></tr></tbody></table></section>`).join("");
+      };
       const tableRow = (label: string, amount: number) => `<tr><td style="text-align:center">${printEscape(label)}</td><td style="text-align:center">${printMoney(amount)}</td></tr>`;
       const receiptsByCode = new Map(receipts.map(row => [row.code, row]));
       const receiptTable = (rows: { date: string; label: string; amount: number; method?: string | null }[]) =>
@@ -117,15 +132,11 @@ export function CustomerDebtStatementModal({ customer, scope, from, to, onClose 
       const transferredCredit = statement.carried.reduce((total, row) => total + row.amount, statement.remainingCarry);
       const balanceLabel = statement.closing < 0 ? "Tiền khách trả trước còn dư" : "Khách còn phải trả";
 
-      const productHeader = `<thead><tr>
-        <th style="text-align:center;width:17%">Ngày giao</th><th style="text-align:center;width:27%">Sản phẩm</th>
-        <th style="text-align:center;width:15%">Khối lượng</th><th style="text-align:center;width:21%">Đơn giá / đơn vị</th>
-        <th style="text-align:center;width:20%">Thành tiền</th></tr></thead>`;
       const customerHeading = `<p style="text-align:center"><strong>Xưởng Nhôm</strong> · Khách hàng ${printEscape(customer.name)}</p>`;
       const settledRounds = statement.settled.map(round => {
         const label = `Đã tất toán ${printDate(round.from)} – ${printDate(round.to)} · ${printMoney(round.total)}`;
         const content = `
-        <table>${productHeader}${renderProducts(round.documents)}</table>
+        ${renderProducts(round.documents)}
         ${receiptTable(round.receipts.flatMap(row => [
           { ...row, label: "Đã thu", amount: Number(row.amount) },
           ...(Number(row.discount) > 0 ? [{ ...row, label: "Giảm nợ", amount: Number(row.discount), method: null }] : []),
@@ -147,8 +158,8 @@ export function CustomerDebtStatementModal({ customer, scope, from, to, onClose 
         ${transferredCredit > 0 ? tableRow("Đã cấn tiền trả trước", -transferredCredit) : ""}
         ${statement.unusedCarry > 0 ? tableRow("Tiền trả trước chuyển sang chưa dùng", -statement.unusedCarry) : ""}
         <tr class="total"><td style="text-align:center">${balanceLabel}</td><td style="text-align:center">${printMoney(Math.abs(statement.closing))}</td></tr></tbody></table>
-        <h2>Chi tiết phiếu bán</h2><table>${productHeader}
-        ${productRows || '<tbody><tr><td style="text-align:center" colspan="5">Không có phiếu bán trong phần này</td></tr></tbody>'}</table>
+        <h2>Chi tiết phiếu bán</h2>
+        ${productRows}
         <h2>Lịch sử thu tiền và cấn trừ</h2>
         ${receiptTable([...creditRows, ...statement.carried.map(row => ({
           ...row, label: "Cấn tiền trả trước từ lần nhận này", method: receiptsByCode.get(row.code)?.method,

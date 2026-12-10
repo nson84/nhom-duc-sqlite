@@ -3,7 +3,7 @@ import { PagedTable, ResponsiveTable as Table } from "../../components/PagedTabl
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { getDocument, listDocuments } from "../stock/stock-api";
+import { loadDocumentsForPrint, listDocuments } from "../stock/stock-api";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney } from "../../utils/money";
 import { kgQuantityFormat } from "../products/product-stock-unit";
@@ -211,7 +211,7 @@ export function ReportsPage() {
       listDocuments({ type: "ADJUSTMENT_OUT", from, to }),
       listDocuments({ type: "ADJUSTMENT_IN", from, to }),
     ]).then(async ([out, incoming]) => {
-      const details = await Promise.all([...out, ...incoming].map((doc) => getDocument(doc.id)));
+      const details = await loadDocumentsForPrint([...out, ...incoming]);
       if (cancelled) return;
       setShrinkageRows(details
         .filter((doc) => doc.status === "CONFIRMED" && doc.reason === "Kiểm kê tồn kho Phân phối")

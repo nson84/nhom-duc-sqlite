@@ -1,4 +1,5 @@
-import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Table, message } from "antd";
+import { DownOutlined, RightOutlined } from "@ant-design/icons";
+import { Badge, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Table, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../services/api-client";
@@ -14,6 +15,7 @@ export function ServiceCharges({ id, writable, from, to, reload }: {
 }) {
   const url = `/api/v1/customers/${id}/service-charges`;
   const [rows, setRows] = useState<Charge[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const [requestId, setRequestId] = useState<string>();
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
@@ -47,17 +49,28 @@ export function ServiceCharges({ id, writable, from, to, reload }: {
     }
   }
 
-  return <Card title="Phí dịch vụ" extra={writable && <Button onClick={() => {
+  const visibleRows = rows.filter(row => row.date >= from && row.date <= to);
+  const tableId = "service-charges-" + id;
+  return <Card styles={expanded ? undefined : { body: { display: "none" } }}
+    title={<Button type="text" aria-expanded={expanded} aria-controls={tableId}
+      icon={expanded ? <DownOutlined /> : <RightOutlined />}
+      onClick={() => setExpanded(current => !current)}>
+      Phí dịch vụ
+      <Badge count={visibleRows.length} showZero overflowCount={Number.MAX_SAFE_INTEGER}
+        color={visibleRows.length ? "blue" : "gray"} title={visibleRows.length + " dòng"} />
+    </Button>} extra={writable && <Button onClick={() => {
     form.resetFields();
     setRequestId(crypto.randomUUID());
   }}>Ghi phí dịch vụ</Button>}>
-    <Table size="small" rowKey="code" pagination={{ pageSize: 5 }}
-      dataSource={rows.filter(row => row.date >= from && row.date <= to)}
+    <div id={tableId} hidden={!expanded}>
+      {expanded && <Table size="small" rowKey="code" pagination={{ pageSize: 5 }}
+      dataSource={visibleRows}
       columns={[
         { title: "Ngày ghi phí", dataIndex: "date", render: (date: string) => dayjs(date).format("DD/MM/YYYY") },
         { title: "Nội dung dịch vụ", dataIndex: "description" },
         { title: "Số tiền", dataIndex: "amount", render: formatMoney },
-      ]} />
+      ]} />}
+    </div>
     <Modal title="Ghi phí dịch vụ" open={!!requestId} onCancel={() => { if (!saving) setRequestId(undefined); }}
       onOk={() => form.submit()} confirmLoading={saving} okText="Ghi phí" cancelText="Đóng">
       <Form form={form} layout="vertical" onFinish={save}>

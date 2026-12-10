@@ -41,7 +41,7 @@ import { SHOP_LABELS, useShop } from "../shop/shop-store";
 import { useWorkingYear } from "../dashboard/working-year";
 import { getYearPeriod } from "../dashboard/dashboard-api";
 import { visiblePeriod } from "../dashboard/working-period";
-import { addPayment, collectCustomerPayments, editCustomerPaymentDate, getDocument, voidCustomerPayment, type StockDocument } from "../stock/stock-api";
+import { addPayment, collectCustomerPayments, editCustomerPayment, editCustomerPaymentDate, getDocument, loadDocumentsForPrint, voidCustomerPayment, type StockDocument } from "../stock/stock-api";
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 import { bankName } from "../../utils/vietqr";
 import { buildDebtListHtml, hasBankAccount, openDebtDocuments } from "./debt-print";
@@ -94,6 +94,8 @@ async function defaultReceivingAccount() {
   return accounts.find(account => account.isDefault && hasBankAccount(account)) ?? accounts.find(hasBankAccount);
 }
 
+type CustomerReceiptRow = {code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string; discount?:number; settlementFrom?:string; settlementTo?:string; transactionId?:number | null; note?: string; amountEditable?: boolean};
+
 export function CustomerDetailPage() {
   const shop = useShop();
   const workingYear = useWorkingYear(shop);
@@ -108,8 +110,9 @@ export function CustomerDetailPage() {
   const [summary, setSummary] = useState<CustomerSummary | null>(null);
   const [paper,setPaper]=useState<PaperEntry[]>([]);
   const [account, setAccount] = useState<CustomerSummary>();
-  const [receipts, setReceipts] = useState<{code:string; date:string; amount:number; description:string; method?:string; payer?:string; receiver?:string; status:string; discount?:number; settlementFrom?:string; settlementTo?:string; transactionId?:number | null}[]>([]);
+  const [receipts, setReceipts] = useState<CustomerReceiptRow[]>([]);
   const [detailReceipt, setDetailReceipt] = useState<(typeof receipts)[number]>();
+  const [editingDistributionReceipt, setEditingDistributionReceipt] = useState<CustomerReceiptRow>();
   const [editingReceiptDate, setEditingReceiptDate] = useState<{ code: string; date: string }>();
   const [editingCode, setEditingCode] = useState<string>();
   const [receiptKey, setReceiptKey] = useState<string>();
@@ -147,7 +150,7 @@ export function CustomerDetailPage() {
   const printHistory = async () => {
     setPrintingHistory(true);
     try {
-      const [full, bank] = await Promise.all([Promise.all(docs.map((row) => getDocument(row.id))), defaultReceivingAccount()]);
+      const [full, bank] = await Promise.all([loadDocumentsForPrint(docs), defaultReceivingAccount()]);
       setHistoryHtml(buildCustomerHistoryHtml(summary!, docs, full, selectedRange, await receivingAccountQr(bank)));
     } catch (error) {
       message.error(toApiError(error).message);
@@ -277,26 +280,33 @@ export function CustomerDetailPage() {
     if (!summary || !rangeFrom || !rangeTo) return;
     setPrintingHistory(true);
     try {
-      const documents: StockDocument[] = [];
-      const rows = [...confirmed].reverse();
-      for (let i = 0; i < rows.length; i += 8) {
-        const batch = rows.slice(i, i + 8);
-        const loadBatch = () => Promise.all(batch.map(row => getDocument(row.id)));
-        try {
-          documents.push(...await loadBatch());
-        } catch (error) {
-          if (!distributionLayout || toApiError(error).status !== 401) throw error;
-          // Retry read-only print requests once if the current session is still valid.
-          await api.get("/api/v1/auth/me");
-          documents.push(...await loadBatch());
-        }
-      }
+      const documents = await loadDocumentsForPrint([...confirmed].reverse());
       const printMonth = month || selectedDistributionMonth;
       const title = "Phiếu bán hàng" + (printMonth ? " tháng " + dayjs(printMonth + "-01").format("MM/YYYY") : "");
-      const body = documents.map(doc => `<section><h2>${printEscape(doc.documentCode)} · ${printDate(doc.documentDate.slice(0,10))}</h2>
-        <table><thead><tr><th>Sản phẩm</th><th>Khối lượng (kg)</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>
-        ${doc.items.map(item => `<tr><td>${printEscape(item.productName)}</td><td>${deliveredWeightFormat.format(item.quantityBase)}</td><td>${printMoney(item.unitPrice)}</td><td>${printMoney(item.lineTotal)}</td></tr>`).join("")}
-        </tbody></table><p>Tiền hàng: ${printMoney(doc.totalAmount)}</p></section>`).join("");
+      const quantityById = new Map(confirmed.map(row => [row.id, Number(row.quantityKg ?? 0)]));
+      const byDate = new Map<string, StockDocument[]>();
+      for (const doc of documents) {
+        const date = doc.documentDate.slice(0, 10);
+        const daily = byDate.get(date);
+        if (daily) daily.push(doc);
+        else byDate.set(date, [doc]);
+      }
+      const body = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, daily]) => {
+        const kg = daily.reduce((sum, doc) => sum + (quantityById.get(doc.id) ?? 0), 0);
+        const money = daily.reduce((sum, doc) => sum + Number(doc.totalAmount), 0);
+        const lineTotal = daily.reduce((sum, doc) => sum + doc.items.reduce((subtotal, item) => subtotal + Number(item.lineTotal), 0), 0);
+        const discount = Math.round(lineTotal - money);
+        const lines = daily.flatMap(doc => doc.items.map(item => `<tr><td>${printEscape(doc.documentCode)}</td><td>${printEscape(item.productName)}</td>
+          <td class="payment-amount">${deliveredWeightFormat.format(item.quantityBase)}</td><td class="payment-amount">${printMoney(item.unitPrice)}</td>
+          <td class="payment-amount">${printMoney(item.lineTotal)}</td></tr>`)).join("");
+        return `<section><h2>${printDate(date)}</h2>
+          <table class="sales-print-table"><colgroup><col style="width:25%"><col style="width:26%"><col style="width:15%"><col style="width:16%"><col style="width:18%"></colgroup>
+          <thead><tr><th>Số phiếu</th><th>Sản phẩm</th><th>Khối lượng (kg)</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead>
+          <tbody>${lines}
+          ${discount > 0 ? `<tr><td colspan="4">Giảm giá trên phiếu</td><td class="payment-amount">${printMoney(discount)}</td></tr>` : ""}
+          <tr class="total"><td colspan="2">Tổng trong ngày</td><td class="payment-amount">${deliveredWeightFormat.format(kg)}</td>
+          <td></td><td class="payment-amount">${printMoney(money)}</td></tr></tbody></table></section>`;
+      }).join("");
       setHistoryHtml(printPage(title, `<h1>${title}</h1><p>${printEscape(summary.shopName)} · Khách hàng: ${printEscape(summary.name)}</p>
         <p>${printDate(rangeFrom)} – ${printDate(rangeTo)}</p>${body}
         <p><strong>Tổng đã giao: ${deliveredWeightFormat.format(totalKg)} kg · Tổng tiền hàng: ${printMoney(totalMoney)}</strong></p>`));
@@ -313,9 +323,9 @@ export function CustomerDetailPage() {
       <Card
         title={
           <Space wrap>
-            <AppActionButton tone="secondary" icon={<ArrowLeftOutlined />} onClick={() => navigate("/khach-mua")}>
+            {!workshop && <AppActionButton tone="secondary" icon={<ArrowLeftOutlined />} onClick={() => navigate("/khach-mua")}>
               Danh sách
-            </AppActionButton>
+            </AppActionButton>}
             <span>{summary.name}</span>
             {summary.internalTransfer && <Tag color="blue">Có phiếu nội bộ</Tag>}
           </Space>
@@ -384,10 +394,10 @@ export function CustomerDetailPage() {
             <AppActionButton tone="pay" icon={<DollarOutlined />} onClick={() => {
               setEditingCode(undefined);
               receiptForm.resetFields();
-              receiptForm.setFieldValue("payer", summary.name);
+              receiptForm.setFieldsValue({ payer: summary.name, receiver: "Hải" });
               setReceiptKey(crypto.randomUUID());
             }}>Ghi nhận khách trả tiền</AppActionButton>}>
-        <Table size="small" rowKey="code" dataSource={receipts.filter(row => row.date.slice(0,10) >=
+        <Table size="small" rowKey="code" dataSource={receipts.filter(row => (!workshop || row.status !== "VOID") && row.date.slice(0,10) >=
           (distributionLayout ? accountStart ?? selectedRange[0] : selectedRange[0]) && row.date.slice(0,10) <= (accountEnd ?? selectedRange[1]))}
           onRow={row => ({className:"app-row-clickable", tabIndex:0, onClick:()=>setDetailReceipt(row), onKeyDown:e=>{if(e.key==="Enter")setDetailReceipt(row)}})} pagination={{pageSize:5}}
           locale={{emptyText:"Chưa có khoản thu của khách"}} columns={[
@@ -409,6 +419,9 @@ export function CustomerDetailPage() {
       </Card></>}
       {editingReceiptDate && <CustomerPaymentDateModal customerId={customerId} receipt={editingReceiptDate}
         onClose={() => setEditingReceiptDate(undefined)} onSaved={() => { setEditingReceiptDate(undefined); void load(); }} />}
+      {editingDistributionReceipt && <DistributionReceiptEditor customerId={customerId}
+        receipt={editingDistributionReceipt} onClose={() => setEditingDistributionReceipt(undefined)}
+        onSaved={() => { setEditingDistributionReceipt(undefined); void load(); }} />}
       <Modal open={!!detailReceipt} title="Chi tiết phiếu thu" styles={{ footer: { borderTop: 0 } }} onCancel={()=>setDetailReceipt(undefined)}
         footer={<Space><AppActionButton tone="secondary" icon={<CloseOutlined />} onClick={()=>setDetailReceipt(undefined)}>Đóng</AppActionButton>
           {canWrite && shop===summary.shopCode && detailReceipt?.status==="CONFIRMED" && detailReceipt.code.startsWith("PT-KH-") &&
@@ -421,6 +434,11 @@ export function CustomerDetailPage() {
               payer:r.payer || summary.name,receiver:r.receiver || "",note:r.description.split(" · ").slice(2).join(" · ")});
             setDetailReceipt(undefined);
           }}>Sửa phiếu thu</AppActionButton>}
+          {distributionLayout && canWrite && detailReceipt?.status === "CONFIRMED" && detailReceipt.code.startsWith("HD-") &&
+            <AppActionButton tone="edit" icon={<EditOutlined />} onClick={() => {
+              setEditingDistributionReceipt(detailReceipt);
+              setDetailReceipt(undefined);
+            }}>Sửa phiếu thu</AppActionButton>}
           {distributionLayout && canWrite && detailReceipt?.status === "CONFIRMED" && detailReceipt.code.startsWith("HD-") &&
             <AppActionButton tone="delete" icon={<CloseOutlined />} onClick={() => {
               const receipt = detailReceipt;
@@ -476,6 +494,7 @@ export function CustomerDetailPage() {
           <Descriptions.Item label="Người trả">{detailReceipt.payer || "—"}</Descriptions.Item>
           <Descriptions.Item label="Người nhận">{detailReceipt.receiver || "—"}</Descriptions.Item>
           <Descriptions.Item label="Diễn giải">{detailReceipt.description}</Descriptions.Item>
+          {detailReceipt.note && <Descriptions.Item label="Ghi chú">{detailReceipt.note}</Descriptions.Item>}
           <Descriptions.Item label="Trạng thái">{detailReceipt.status==="VOID"?"Đã hủy":"Đã thu"}</Descriptions.Item>
         </Descriptions>}
       </Modal>
@@ -559,7 +578,11 @@ export function CustomerDetailPage() {
             <Form.Item name="discount" label="Số tiền giảm nợ" rules={[{required:true,type:"number",min:1,message:"Nhập số tiền giảm lớn hơn 0"}]}>
               <InputNumber {...vndInputNumberProps} precision={0} min={1} style={{width:"100%"}}/>
             </Form.Item>
-            {batchBalance!==undefined && <p>Nợ của đợt trước lần thu này <b>{formatMoney(batchBalance)}</b> · Sau khi ghi nhận <b>{formatMoney(batchBalance-cashInput-discountInput)}</b>{cashInput+discountInput>batchBalance && " · Tiền giảm vượt phần nợ còn lại của đợt."}</p>}
+            {batchBalance !== undefined && <Space direction="vertical" size={4} style={{ marginBottom: 24 }}>
+              <div>Nợ của đợt trước lần thu này <b>{formatMoney(batchBalance)}</b></div>
+              <div>Sau khi ghi nhận <b>{formatMoney(batchBalance - cashInput - discountInput)}</b></div>
+              {cashInput + discountInput > batchBalance && <div>Tiền giảm vượt phần nợ còn lại của đợt.</div>}
+            </Space>}
           </>}
           <Form.Item name="payer" label="Người trả" rules={[{required:true, whitespace:true, message:"Nhập tên người trả"}]}><Input maxLength={150}/></Form.Item>
           <Form.Item name="receiver" label="Người nhận" rules={[{ required: true, message: "Chọn người nhận" }]}>
@@ -825,6 +848,68 @@ export function CustomerDetailPage() {
       {historyHtml ? <PrintDocument title={`Lịch sử mua hàng — ${summary.name}`} html={historyHtml} onClose={() => setHistoryHtml(null)} /> : null}
     </Space>
   );
+}
+
+type DistributionReceiptFields = {
+  date: Dayjs;
+  method: string;
+  amount?: number;
+  payer?: string;
+  receiver?: string;
+  note?: string;
+};
+
+function DistributionReceiptEditor({ customerId, receipt, onClose, onSaved }: {
+  customerId: number;
+  receipt: CustomerReceiptRow;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [form] = Form.useForm<DistributionReceiptFields>();
+  const [saving, setSaving] = useState(false);
+  const method = receiptMethodLabel(receipt);
+  return <Modal open title="Sửa phiếu thu" width={700} okText="Lưu" cancelText="Đóng"
+    confirmLoading={saving} onOk={() => form.submit()} onCancel={() => { if (!saving) onClose(); }}>
+    <Form<DistributionReceiptFields> form={form} layout="vertical" validateTrigger="onSubmit"
+      initialValues={{ date: dayjs(receipt.date), amount: Number(receipt.amount),
+        method: method === "Tiền mặt" ? "CASH" : method === "Chuyển khoản" ? "TRANSFER" : "OTHER",
+        payer: receipt.payer, receiver: receipt.receiver, note: receipt.note }}
+      onFinish={async values => {
+        if (saving) return;
+        setSaving(true);
+        try {
+          await editCustomerPayment(customerId, receipt.code.slice(3), {
+            ...values, previousDate: dayjs(receipt.date).format("YYYY-MM-DD"), date: values.date.format("YYYY-MM-DD"),
+            amount: receipt.amountEditable && values.amount !== Number(receipt.amount) ? values.amount : undefined,
+          });
+          message.success("Đã sửa phiếu thu");
+          onSaved();
+        } catch (error) {
+          message.error(toApiError(error).message);
+        } finally {
+          setSaving(false);
+        }
+      }}>
+      <div className="doc-form-meta-row receipt-field-grid">
+        <Form.Item name="date" label="Ngày thực nhận" rules={[{ required: true }]}>
+          <DatePicker format="DD/MM/YYYY" maxDate={dayjs()} style={{ width: "100%" }} />
+        </Form.Item>
+        <Form.Item name="method" label="Phương thức" rules={[{ required: true }]}>
+          <Select options={[{ value: "CASH", label: "Tiền mặt" }, { value: "TRANSFER", label: "Chuyển khoản" }, { value: "OTHER", label: "Khác" }]} />
+        </Form.Item>
+      </div>
+      <div className="doc-form-meta-row receipt-field-grid">
+        <Form.Item name="payer" label="Người trả"><Input maxLength={255} /></Form.Item>
+        <Form.Item name="receiver" label="Người nhận"><Input maxLength={255} /></Form.Item>
+      </div>
+      <Form.Item name="amount" label="Số tiền" rules={[{ required: true }]}
+        extra={!receipt.amountEditable ? "Lần thu có nhiều khoản phân bổ hoặc có tiền trả trước." : undefined}>
+        <InputNumber {...vndInputNumberProps} min={0} max={999999999999999} precision={0}
+          disabled={!receipt.amountEditable} suffix="đ" style={{ width: "100%" }} />
+      </Form.Item>
+      <Form.Item name="note" label="Ghi chú"><Input.TextArea maxLength={1000} rows={2} /></Form.Item>
+    </Form>
+  </Modal>;
 }
 
 function CustomerPaymentDateModal({ customerId, receipt, onClose, onSaved }: {
@@ -1093,6 +1178,7 @@ function DebtPrintModal({
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const distribution = customer.shopCode === "DISTRIBUTION";
     async function loadPreview() {
       try {
@@ -1111,24 +1197,7 @@ function DebtPrintModal({
         setShop(settings);
         setAccounts(banks);
         setBankId(banks.find((a) => a.isDefault)?.id ?? banks[0]?.id ?? null);
-        const open = openDebtDocuments(docs);
-        const documents: StockDocument[] = [];
-        if (distribution) {
-          for (const row of open) {
-            if (!active) return;
-            try {
-              documents.push(await getDocument(row.id));
-            } catch (error) {
-              const failure = toApiError(error);
-              if (failure.status === 401) await api.get("/api/v1/auth/me");
-              else if (failure.code !== "DATABASE_BUSY") throw error;
-              if (!active) return;
-              documents.push(await getDocument(row.id));
-            }
-          }
-        } else {
-          documents.push(...await Promise.all(open.map(row => getDocument(row.id))));
-        }
+        const documents = await loadDocumentsForPrint(openDebtDocuments(docs), controller.signal);
         if (active) setDebts(documents);
       } catch (error) {
         if (!active) return;
@@ -1137,7 +1206,7 @@ function DebtPrintModal({
       }
     }
     void loadPreview();
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [customer.id, customer.shopCode, scope]);
 
   useEffect(() => {

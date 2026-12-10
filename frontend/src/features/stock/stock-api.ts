@@ -1,4 +1,5 @@
 import { api } from "../../services/api-client";
+import { toApiError } from "../../services/error-handler";
 
 export type BuybackLot = { id:number; categoryId:number; code:string; day:string; supplier:string; kg:number; cost:number; opening:number|null; remaining:number|null };
 export async function listBuybackLots() {
@@ -213,6 +214,23 @@ export async function getDocument(id: number, internalHistory = false, supplierH
   return (await api.get<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}`, { params: supplierHistory ? { supplierHistory } : internalHistory ? { internalHistory } : undefined })).data.data;
 }
 
+export async function loadDocumentsForPrint(rows: readonly { id: number }[], signal?: AbortSignal) {
+  const documents: StockDocument[] = [];
+  for (const row of rows) {
+    signal?.throwIfAborted();
+    try {
+      documents.push(await getDocument(row.id));
+    } catch (error) {
+      const failure = toApiError(error);
+      if (failure.status === 401) await api.get("/api/v1/auth/me");
+      else if (failure.code !== "DATABASE_BUSY") throw error;
+      signal?.throwIfAborted();
+      documents.push(await getDocument(row.id));
+    }
+  }
+  return documents;
+}
+
 export async function getCarryoverDocument(id: number) {
   return (await api.get<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}`, {
     params: { workingYear: null, workingMonth: null },
@@ -301,6 +319,15 @@ export async function editPaymentDate(id: number, paymentId: number, date: strin
 
 export async function editCustomerPaymentDate(customerId: number, paymentId: string, previousDate: string, date: string) {
   await api.put(`/api/v1/stock-documents/customer-payments/${customerId}/${paymentId}/date`, { previousDate, date }, {
+    params: { workingYear: null, workingMonth: null },
+  });
+}
+
+export async function editCustomerPayment(
+  customerId: number, paymentId: string,
+  input: { previousDate: string; date: string; method: string; payer?: string; receiver?: string; note?: string; amount?: number },
+) {
+  await api.put("/api/v1/stock-documents/customer-payments/" + customerId + "/" + paymentId, input, {
     params: { workingYear: null, workingMonth: null },
   });
 }

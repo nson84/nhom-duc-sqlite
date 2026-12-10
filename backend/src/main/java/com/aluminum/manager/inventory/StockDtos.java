@@ -11,6 +11,14 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public final class StockDtos {
+	public record CustomerPaymentEdit(@jakarta.validation.constraints.NotNull java.time.LocalDate previousDate,
+			@jakarta.validation.constraints.NotNull java.time.LocalDate date,
+			@jakarta.validation.constraints.Pattern(regexp = "CASH|TRANSFER|OTHER") @jakarta.validation.constraints.NotNull String method,
+			@jakarta.validation.constraints.Size(max = 255) String payer,
+			@jakarta.validation.constraints.Size(max = 255) String receiver,
+			@jakarta.validation.constraints.Size(max = 1000) String note,
+			@jakarta.validation.constraints.PositiveOrZero @jakarta.validation.constraints.Digits(integer = 15, fraction = 0) BigDecimal amount) {}
+
 
 	private StockDtos() {
 	}

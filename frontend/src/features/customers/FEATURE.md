@@ -104,7 +104,7 @@ Khi tải chi tiết phiếu để in bên Phân phối gặp lỗi xác thực,
 
 Chi tiết khách ẩn dòng khối lượng theo loại khi chỉ có Nhôm chung, vì số này đã hiện trong tổng đã giao.
 
-Thẻ khối lượng đã giao trên danh sách khách mua ẩn dòng Nhôm chung khi đây là loại duy nhất.
+Thẻ khối lượng đã giao trên danh sách khách mua chỉ hiển thị phần thập phân khi có phần lẻ, ví dụ 600 kg hoặc 600.5 kg. Thẻ ẩn dòng Nhôm chung khi đây là loại duy nhất.
 
 Khối lượng đã giao trong chi tiết khách dùng dấu phẩy ngăn hàng nghìn và dấu chấm cho phần lẻ, ví dụ 11,277.5 kg.
 
@@ -122,13 +122,13 @@ Popup Lịch sử đối chiếu hiển thị tối đa 5 dòng mỗi trang, kh�
 
 Danh sách khách hiển thị nhãn Chờ đối chiếu cỡ nhỏ ở góc trên bên phải tên theo trạng thái sổ cũ đến cuối khoảng đang xem.
 
-Ở chi tiết khách Xưởng, bật “Có giảm nợ khi chốt sổ”, chọn đợt giao và nhập tiền giảm để xem trước số còn nợ. Lịch sử tách Thực thu và Giảm nợ.
+Ở chi tiết khách Xưởng, form ghi nhận khách trả tiền mặc định người nhận là Hải và cho phép đổi trước khi lưu. Bật “Có giảm nợ khi chốt sổ”, chọn đợt giao và nhập tiền giảm để xem số nợ trước và sau lần thu trên hai dòng riêng. Lịch sử tách Thực thu và Giảm nợ.
 Đợt đối chiếu dùng hai ô ngày riêng, nhập theo DD/MM/YYYY hoặc chọn trên lịch.
 Tổng công nợ cả kỳ hiển thị tiền hàng và thực thu ở hàng trên, giảm nợ và số dư ở hàng dưới. Màn hình hẹp dùng một cột.
 Khách Xưởng có mục Bù trừ công nợ. Chọn hồ sơ nhà cung cấp của khách, phiếu nhập mua lại và đợt bán, rồi ghi số tiền và ngày bù trừ.
 Form bù trừ đặt ba ô ngày trên cùng một hàng ở màn hình đủ rộng.
 Khi chọn phiếu nhập, form tự điền số còn phải trả vào ô Số tiền bù trừ. Có thể sửa số tiền nếu chỉ cấn một phần.
-Trong Lịch sử thu tiền, cột Giảm nợ hiển thị 0 đ khi phiếu không có khoản giảm.
+Trong Lịch sử thu tiền, cột Giảm nợ hiển thị 0 đ khi phiếu không có khoản giảm. Bảng lịch sử của khách Xưởng ẩn phiếu thu đã hủy, còn bản ghi hủy được lưu để đối chiếu.
 Chi tiết hóa đơn trong hồ sơ khách hiển thị ghi chú ngay dưới sản phẩm và khoản giảm giá trong phần tổng thanh toán.
 Khi ghi phiếu thu thiếu thông tin hoặc nhập sai, form hiện thông báo và cuộn tới trường lỗi đầu tiên.
 Gợi ý khách và tìm phiếu theo tên đối tác hỗ trợ tìm tiếng Việt không dấu và không phân biệt hoa thường.
@@ -144,3 +144,11 @@ Bảng kê nợ tách các đợt có khoảng đối chiếu đã ghi và số 
 Bản in Xưởng đặt **Tóm tắt công nợ** trước chi tiết phiếu, với các dòng **Nợ đầu kỳ**, **Tiền hàng trong kỳ** và **Đã thu tiền hàng trong kỳ**. Dòng **Đã giảm nợ** chỉ hiện khi có số tiền giảm. Lịch sử thu và cấn trừ có ngày, hình thức và số tiền. **In phần còn nợ** in phần hiện tại. **In kèm lịch sử** in cùng phần hiện tại và các đợt đã tất toán trong khoảng chọn.
 
 Bản xem trước bảng kê nợ có hai nút In phần hiện tại và In lịch sử. Bản in lịch sử hiện đầy đủ phiếu và khoản đã thu theo đợt tất toán. Nút này khả dụng khi có đợt đã tất toán trong khoảng đã chọn.
+
+Trong chi tiết lần thu Phân phối đã phân bổ vào hóa đơn, **Sửa phiếu thu** cho sửa ngày, phương thức, người trả, người nhận và ghi chú. Chỉ lần thu gắn một hóa đơn và không có tiền trả trước mới sửa được số tiền.
+
+Trong chi tiết khách Xưởng, **Phí dịch vụ** và **Bù trừ công nợ** mặc định thu gọn. Tiêu đề hiển thị số dòng trong từng bảng, kể cả 0. Nút ghi mới dùng được khi mục đang thu gọn.
+
+In phiếu bán, lịch sử mua hàng và danh sách nợ tải chi tiết từng phiếu theo thứ tự để giảm tranh chấp SQLite. Khi gặp lỗi tạm thời, luồng in thử lại một lần và kiểm tra phiên nếu API trả 401.
+
+Bản in phiếu bán theo tháng hoặc cả kỳ dùng một bảng cho mỗi ngày giao. Tiêu đề và dữ liệu trong bảng đều căn giữa. Mỗi dòng có số phiếu, sản phẩm, kg, đơn giá và thành tiền. Bảng ghi tổng kg và tiền hàng sau giảm trong ngày, sau đó cuối bản in ghi tổng của phạm vi đã chọn. Bảng kê công nợ Xưởng dùng cùng cách nhóm theo ngày cho phiếu bán còn nợ và phiếu trong các đợt đã tất toán.

@@ -20,6 +20,7 @@ export function printPage(title: string, body: string, landscape = false) {
     .invoice-payments{display:grid;grid-template-columns:repeat(3,max-content);gap:1mm 3mm;margin:1mm 0 2mm;padding:0;list-style:none}
     .invoice-payments li{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;align-items:center}
     .payment-amount{text-align:right;font-variant-numeric:tabular-nums}
+    .sales-print-table th,.sales-print-table td{text-align:center;vertical-align:middle}
     .payment-method{display:inline-block;padding:.3mm 1.5mm;border:.5pt solid #aab6c1;border-radius:1mm;font-size:9pt}
     .payment-method-cash{color:#166534;background:#dcfce7;border-color:#86c995}
     .payment-method-transfer{color:#1e40af;background:#dbeafe;border-color:#91b9ed}

@@ -1464,6 +1464,65 @@ public class StockDocumentService {
 	}
 
 	@Transactional
+	public void editCustomerPayment(long customerId, long paymentId, StockDtos.CustomerPaymentEdit request) {
+		var lines = customerPaymentLines(customerId, paymentId, request.previousDate());
+		var first = lines.get(0);
+		String method = localizePaymentMethod(request.method());
+		String payer = blank(request.payer());
+		String receiver = blank(request.receiver());
+		String note = blank(request.note());
+		String key = customerAdvanceKey(first);
+		String prior = SqlDialect.bindDateTime(first.date());
+		String advanceFilter = """
+				WHERE shop_id=? AND reference_id=? AND reference_type='CUSTOMER_RECEIPT'
+				  AND idempotency_key=? AND transaction_date=? AND status='CONFIRMED'
+				""";
+		if (request.amount() != null && (lines.size() != 1 || key != null && Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT EXISTS(SELECT 1 FROM financial_transactions " + advanceFilter + ")",
+				Boolean.class, shops.currentId(), customerId, key, prior)))) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Chỉ sửa số tiền của lần thu gắn một hóa đơn và không có tiền trả trước", null);
+		}
+		for (var line : lines) {
+			DocRow doc = lock(line.documentId());
+			yearPeriods.requirePaymentDateCorrection(line.date());
+			yearPeriods.requirePaymentDateCorrection(line.financeDate());
+			editPaymentDate(doc.id(), line.id(), request.date());
+			if (request.amount() != null) updateSingleCustomerPaymentAmount(doc, line, request.amount());
+			String description = "Thu tiền phiếu " + doc.code() + ". Hình thức thanh toán: " + method
+					+ (payer == null ? "" : ". Người trả: " + payer)
+					+ (receiver == null ? "" : ". Người thu: " + receiver)
+					+ (note == null ? "" : ". Ghi chú: " + note);
+			jdbc.update("UPDATE sales_payments SET payment_method=?, collected_by_name=?, note=? WHERE id=?",
+					method, receiver, note, line.id());
+			jdbc.update("UPDATE financial_transactions SET description=?, receipt_method=?, receipt_payer=?, receipt_receiver=? WHERE id=?",
+					description, request.method(), payer, receiver, line.financeId());
+			audit.record(CurrentAdmin.get().id(), "EDIT_CUSTOMER_PAYMENT", "financial_transactions",
+					String.valueOf(line.financeId()), "Sửa lần thu của phiếu " + doc.code());
+		}
+		if (key != null) {
+			jdbc.update("UPDATE financial_transactions SET receipt_method=?, receipt_payer=?, receipt_receiver=?, description=? " + advanceFilter,
+					request.method(), payer, receiver, "Khách trả trước" + (note == null ? "" : " · " + note),
+					shops.currentId(), customerId, key, prior);
+		}
+		if (!request.previousDate().equals(request.date())) updateLinkedCustomerAdvance(customerId, first, request.date());
+	}
+
+	private void updateSingleCustomerPaymentAmount(DocRow doc, CustomerPaymentDateLine line, BigDecimal amount) {
+		BigDecimal total = jdbc.queryForObject("SELECT total_amount FROM stock_documents WHERE id=?", BigDecimal.class, doc.id());
+		BigDecimal previous = jdbc.queryForObject("SELECT amount FROM sales_payments WHERE id=?", BigDecimal.class, line.id());
+		long discount = jdbc.queryForObject("SELECT COALESCE(discount_vnd, 0) FROM financial_transactions WHERE id=?", Long.class, line.financeId());
+		BigDecimal settled = paid(doc.id(), "SALE").subtract(previous).add(amount);
+		if (settled.compareTo(total) > 0 || amount.signum() == 0 && discount == 0) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Số tiền phải dương và không vượt phần còn lại của phiếu", null);
+		}
+		BigDecimal stored = InventoryMath.snapshotMoney(amount);
+		jdbc.update("UPDATE sales_payments SET amount=? WHERE id=?", stored, line.id());
+		jdbc.update("UPDATE financial_transactions SET amount=? WHERE id=?", stored, line.financeId());
+		String status = settled.compareTo(total) >= 0 ? "PAID" : settled.signum() > 0 ? "PARTIAL" : "UNPAID";
+		jdbc.update("UPDATE stock_documents SET payment_status=? WHERE id=?", status, doc.id());
+	}
+
+	@Transactional
 	public void voidCustomerPayment(long customerId, long paymentId, LocalDate previousDate) {
 		var lines = customerPaymentLines(customerId, paymentId, previousDate);
 		for (var line : lines) {
@@ -1490,9 +1549,8 @@ public class StockDocumentService {
 	}
 
 	private void updateLinkedCustomerAdvance(long customerId, CustomerPaymentDateLine line, LocalDate date) {
-		String key = line.key();
-		if (key == null || !key.matches("batch-[0-9a-f-]{36}-[0-9]+")) return;
-		String advanceKey = key.substring(0, key.lastIndexOf('-') + 1) + "advance";
+		String advanceKey = customerAdvanceKey(line);
+		if (advanceKey == null) return;
 		String prior = SqlDialect.bindDateTime(line.date());
 		if (date == null) {
 			jdbc.update("""
@@ -1505,6 +1563,12 @@ public class StockDocumentService {
 					AND reference_type='CUSTOMER_RECEIPT' AND idempotency_key=? AND transaction_date=? AND status='CONFIRMED'
 					""", SqlDialect.bindDateTime(date.atStartOfDay()), shops.currentId(), customerId, advanceKey, prior);
 		}
+	}
+
+	private static String customerAdvanceKey(CustomerPaymentDateLine line) {
+		String key = line.key();
+		return key != null && key.matches("batch-[0-9a-f-]{36}-[0-9]+")
+				? key.substring(0, key.lastIndexOf('-') + 1) + "advance" : null;
 	}
 
 	private void requireCustomerPaymentNotVoided(String key) {

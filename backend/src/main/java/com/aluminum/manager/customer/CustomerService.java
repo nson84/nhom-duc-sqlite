@@ -638,7 +638,7 @@ public class CustomerService {
 		return value == null || value.isBlank() ? null : value.trim();
 	}
 
-	public record ReceiptRow(String code, String date, BigDecimal amount, String description, String status, String method, String payer, String receiver, Long transactionId, long discount, String settlementFrom, String settlementTo) {}
+	public record ReceiptRow(String code, String date, BigDecimal amount, String description, String status, String method, String payer, String receiver, Long transactionId, long discount, String settlementFrom, String settlementTo, String note, boolean amountEditable) {}
 
 	@Transactional(readOnly = true)
 	public List<ReceiptRow> receipts(long id) {
@@ -648,13 +648,13 @@ public class CustomerService {
 		jdbc.query("""
 				SELECT transaction_code, transaction_date, amount, description, status, receipt_method, receipt_payer,
 				       receipt_receiver, id AS transaction_id, discount_vnd, settlement_from, settlement_to,
-				       NULL AS legacy_description, idempotency_key AS payment_key
+				       NULL AS legacy_description, idempotency_key AS payment_key, NULL AS payment_note
 				FROM financial_transactions
 				WHERE shop_id=? AND reference_type='CUSTOMER_RECEIPT' AND reference_id=?
 				UNION ALL
                 SELECT 'HD-' || p.id, p.payment_date, p.amount, d.document_code || ' · ' || CASE p.payment_method WHEN 'CASH' THEN 'Tiền mặt' WHEN 'TRANSFER' THEN 'Chuyển khoản' ELSE p.payment_method END,
                        'CONFIRMED', p.payment_method, f.receipt_payer, p.collected_by_name, NULL,
-                       COALESCE(f.discount_vnd, 0), NULL, NULL, f.description, p.idempotency_key
+                       COALESCE(f.discount_vnd, 0), NULL, NULL, f.description, p.idempotency_key, p.note
                 FROM sales_payments p JOIN stock_documents d ON d.id=p.document_id
                 LEFT JOIN financial_transactions f ON f.id = p.financial_transaction_id
                 WHERE d.customer_id=? AND d.shop_id=? AND d.document_type='SALE' AND d.status='CONFIRMED'
@@ -662,7 +662,7 @@ public class CustomerService {
                   AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)
                 UNION ALL
                 SELECT f.transaction_code, f.transaction_date, f.amount, d.document_code, f.status, f.receipt_method,
-                       f.receipt_payer, f.receipt_receiver, NULL, f.discount_vnd, NULL, NULL, f.description, f.idempotency_key
+                       f.receipt_payer, f.receipt_receiver, NULL, f.discount_vnd, NULL, NULL, f.description, f.idempotency_key, NULL
                 FROM financial_transactions f JOIN stock_documents d ON d.id = f.reference_id AND d.shop_id = f.shop_id
                 WHERE ? = 1 AND d.customer_id = ? AND d.shop_id = ? AND d.document_type = 'SALE'
                   AND f.reference_type = 'STOCK_DOCUMENT' AND f.category = 'SALE_RECEIPT' AND f.status = 'VOID'
@@ -674,7 +674,7 @@ public class CustomerService {
 			}
 			var row = new ReceiptRow(rs.getString(1), rs.getString(2), rs.getBigDecimal(3),
 					rs.getString(4), rs.getString(5), rs.getString(6), payer, rs.getString(8),
-					SqlDialect.readNullableLong(rs, "transaction_id"), rs.getLong(10), rs.getString(11), rs.getString(12));
+					SqlDialect.readNullableLong(rs, "transaction_id"), rs.getLong(10), rs.getString(11), rs.getString(12), rs.getString("payment_note"), distribution && rs.getString(1).startsWith("HD-"));
 			String key = rs.getString("payment_key");
 			if (distribution && key != null && key.matches("batch-[0-9a-f-]{36}-(?:[0-9]+|advance)")) {
 				String batch = key.substring(0, key.lastIndexOf('-'));
@@ -682,7 +682,7 @@ public class CustomerService {
 						first.code().startsWith("HD-") ? first.code() : next.code(),
 						first.date(), first.amount().add(next.amount()), first.description() + " / " + next.description(),
 						first.status(), first.method(), first.payer() == null ? next.payer() : first.payer(), first.receiver(),
-						null, first.discount() + next.discount(), null, null));
+						null, first.discount() + next.discount(), null, null, first.note() != null ? first.note() : next.note(), false));
 			} else {
 				receipts.put(row.code(), row);
 			}

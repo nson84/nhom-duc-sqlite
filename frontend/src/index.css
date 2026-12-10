@@ -1580,6 +1580,12 @@ body,
   margin-bottom: 32px;
 }
 
+.receipt-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 32px 16px;
+}
+
 .doc-form-meta-row .ant-form-item {
   margin-bottom: 0;
 }

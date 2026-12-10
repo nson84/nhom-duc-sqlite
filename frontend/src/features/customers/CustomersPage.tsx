@@ -24,6 +24,7 @@ import {
 } from "./customers-api";
 
 const { RangePicker } = DatePicker;
+const deliveredWeightFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
 
 export function CustomersPage() {
   const shop = useShop();
@@ -139,7 +140,8 @@ export function CustomersPage() {
       </Space>
 
       <Row className="customer-summary-row" gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Khối lượng đã giao" value={rows.reduce((sum, row) => sum + (row.deliveredKg ?? 0), 0)} precision={3} suffix="kg" />
+        <Col xs={24} sm={12} xl={6}><Card size="small"><Statistic title="Khối lượng đã giao" value={rows.reduce((sum, row) => sum + (row.deliveredKg ?? 0), 0)}
+          formatter={value => deliveredWeightFormat.format(Number(value))} suffix="kg" />
           <DeliveredByCategory hideCommonOnly from={range?.[0]?.format("YYYY-MM-DD")} to={range?.[1]?.format("YYYY-MM-DD")}
             customerIds={rows.map((row) => row.id)} scope={scope} shopKey={scope} />
         </Card></Col>

@@ -1,4 +1,5 @@
-import { Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Table, message } from "antd";
+import { DownOutlined, RightOutlined } from "@ant-design/icons";
+import { Badge, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Table, message } from "antd";
 import type { Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import { api } from "../../services/api-client";
@@ -18,6 +19,7 @@ export function DebtOffsets({ id, name, writable, reload, from, to, onTotal }: {
   const [rows, setRows] = useState<Entry[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [purchases, setPurchases] = useState<SupplierPurchase[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const [requestId, setRequestId] = useState<string>();
   const [cancel, setCancel] = useState<Entry>();
   const [reason, setReason] = useState("");
@@ -73,21 +75,31 @@ export function DebtOffsets({ id, name, writable, reload, from, to, onTotal }: {
     }
   }
 
-  return <Card title="Bù trừ công nợ" extra={writable && <Button onClick={async () => {
+  const tableId = "debt-offsets-" + id;
+  return <Card styles={expanded ? undefined : { body: { display: "none" } }}
+    title={<Button type="text" aria-expanded={expanded} aria-controls={tableId}
+      icon={expanded ? <DownOutlined /> : <RightOutlined />}
+      onClick={() => setExpanded(current => !current)}>
+      Bù trừ công nợ
+      <Badge count={rows.length} showZero overflowCount={Number.MAX_SAFE_INTEGER}
+        color={rows.length ? "blue" : "gray"} title={rows.length + " dòng"} />
+    </Button>} extra={writable && <Button onClick={async () => {
     try {
       setSuppliers(await listSuppliers());
       form.resetFields();
       setRequestId(crypto.randomUUID());
     } catch (error) { message.error(toApiError(error).message); }
   }}>Bù trừ công nợ</Button>}>
-    <Table size="small" rowKey="code" dataSource={rows} pagination={{pageSize:5}} columns={[
+    <div id={tableId} hidden={!expanded}>
+      {expanded && <Table size="small" rowKey="code" dataSource={rows} pagination={{pageSize:5}} columns={[
       { title:"Ngày bù trừ", dataIndex:"date" },
       { title:"Đợt bán", render:(_,row)=>`${row.from} – ${row.to}` },
       { title:"Số tiền", dataIndex:"amount", render:formatMoney },
       { title:"Trạng thái", render:(_,row)=>row.voidReason ? `Đã hủy · ${row.voidReason}` : "Đã bù trừ" },
       { title:"Thao tác", render:(_,row)=>writable && !row.voidReason &&
         <Button danger onClick={()=>{setReason("");setCancel(row);}}>Hủy bù trừ</Button> },
-    ]}/>
+    ]}/>}
+    </div>
     <Modal title={`Bù trừ công nợ · ${name}`} width={760} open={!!requestId} onCancel={()=>{if(!busy)setRequestId(undefined);}}
       styles={{body:{overflowX:"hidden",minWidth:0},footer:{borderTop:0}}}
       confirmLoading={busy} okText="Xác nhận bù trừ" onOk={()=>form.submit()}>

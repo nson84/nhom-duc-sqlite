@@ -511,10 +511,22 @@ class StockLifecycleSqliteTest {
 		assertTrue(history.stream().anyMatch(row -> row.amount().compareTo(new BigDecimal("40000000")) == 0));
 		long paymentId = service.get(first.id()).payments().get(0).id();
 		var correctedDay = day.toLocalDate().plusDays(1);
+		assertThrows(BusinessException.class, () -> transaction(() -> {
+			service.editCustomerPayment(customer, paymentId, new StockDtos.CustomerPaymentEdit(day.toLocalDate(),
+					correctedDay, "CASH", "Người trả mới", "Người nhận mới", "Đã đối chiếu", new BigDecimal("1000000")));
+			return null;
+		}));
 		transaction(() -> {
-			service.editCustomerPaymentDate(customer, paymentId, day.toLocalDate(), correctedDay);
+			service.editCustomerPayment(customer, paymentId, new StockDtos.CustomerPaymentEdit(day.toLocalDate(),
+					correctedDay, "CASH", "Người trả mới", "Người nhận mới", "Đã đối chiếu", null));
 			return null;
 		});
+		var edited = accounts.receipts(customer).stream().filter(row -> row.date().startsWith(correctedDay.toString())).findFirst().orElseThrow();
+		assertEquals("Người trả mới", edited.payer());
+		assertEquals("Người nhận mới", edited.receiver());
+		assertEquals("Đã đối chiếu", edited.note());
+		assertFalse(edited.amountEditable());
+		assertEquals(0, new BigDecimal("100000000").compareTo(edited.amount()));
 		assertEquals(correctedDay, service.get(first.id()).payments().get(0).paymentDate().toLocalDate());
 		assertEquals(1, service.get(second.id()).payments().stream()
 				.filter(payment -> payment.paymentDate().toLocalDate().equals(correctedDay)).count());
@@ -535,6 +547,16 @@ class StockLifecycleSqliteTest {
 				""", Integer.class));
 		assertEquals(1, accounts.receipts(customer).stream().filter(row -> "VOID".equals(row.status())
 				&& row.amount().compareTo(new BigDecimal("100000000")) == 0 && row.discount() == 100000L).count());
+		long remainingPayment = service.get(second.id()).payments().get(0).id();
+		transaction(() -> {
+			service.editCustomerPayment(customer, remainingPayment, new StockDtos.CustomerPaymentEdit(day.toLocalDate(),
+					day.toLocalDate(), "TRANSFER", "Khách mua", "Hải", "Sửa số tiền", new BigDecimal("41000000")));
+			return null;
+		});
+		assertEquals(0, new BigDecimal("41000000").compareTo(service.get(second.id()).paidAmount()));
+		assertEquals("PARTIAL", service.get(second.id()).paymentStatus());
+		assertEquals(0, new BigDecimal("41000000").compareTo(decimalQuery(
+				"SELECT amount FROM financial_transactions WHERE reference_id=? AND status='CONFIRMED'", second.id())));
 		assertThrows(BusinessException.class, () -> transaction(() -> service.collectBatch(request)));
 	}
 

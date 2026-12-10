@@ -123,3 +123,5 @@ Cước vận chuyển từ phiếu nhập nằm trong chi phí hoạt động. 
 Ghi chú cước vận chuyển hiển thị dấu phẩy phân cách hàng nghìn cho khối lượng và tiền hàng, kể cả phiếu đã lưu.
 
 Phiếu chi lưu Cách ghi. Sửa phiếu mở lại đúng Theo ngày thực chi, Theo ngày từ sổ giấy hoặc Tổng tháng từ sổ giấy. Chi tiết phiếu cũng hiển thị cách ghi.
+
+Luồng in báo cáo tải chi tiết phiếu lần lượt để giảm tranh chấp SQLite.
