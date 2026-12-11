@@ -74,12 +74,35 @@ for (const shopCode of ['DISTRIBUTION', 'MANUFACTURING']) {
   });
 }
 
-test('factory shows an earlier internal receipt as before period without adding it to the period total', () => {
+test('workshop leaves the internal receipt chapter and its contents out of the annual book', () => {
   const book = fixture('MANUFACTURING');
   book.purchases[0].date = '2025-02-10';
   const html = buildAnnualBookHtml([book]);
-  assert.match(html, /NOI-BO-001 · 10\/0?2\/2025 · Nội bộ · Trước kỳ/);
-  assert.ok(html.includes('Tổng nhôm nhập nội bộ trong kỳ: 0 kg'));
+  assert.doesNotMatch(html, /Nhập nhôm nội bộ từ Phân phối|NOI-BO-001|Tổng nhôm nhập nội bộ trong kỳ/);
+});
+
+test('annual book prints the recorded receipt receiver and falls back to the legacy note', () => {
+  const book = fixture('MANUFACTURING');
+  const receipt = { date: '2025-02-21', category: 'SALE_RECEIPT', amount: 30000000, spentBy: null };
+  book.receipts = [
+    { ...receipt, code: 'PT-1', receiptReceiver: 'Hải', description: 'Chuyển khoản' },
+    { ...receipt, code: 'PT-2', description: 'Tiền mặt. Người thu: Thuấn' },
+  ];
+  const html = buildAnnualBookHtml([book]);
+  assert.match(html, /<td>PT-1<\/td><td>Hải<\/td><td>Chuyển khoản<\/td>/);
+  assert.match(html, /<td>PT-2<\/td><td>Thuấn<\/td><td>Tiền mặt<\/td>/);
+});
+
+test('annual book customer summaries omit the duplicate weight for a single common aluminum category', () => {
+  const book = fixture('MANUFACTURING');
+  book.sales = [book.sales[0]];
+  book.saleItems = [{ ...book.saleItems[0], category: 'Nhôm chung', quantity: 22, quantityKg: 22 }];
+  const html = buildAnnualBookHtml([book]);
+  assert.match(html, /<td><strong>0,022 tấn<\/strong><\/td>/);
+  assert.doesNotMatch(html, /Nhôm chung: 0,022 tấn/);
+
+  book.saleItems.push({ ...book.saleItems[0], category: 'Loại 1' });
+  assert.match(buildAnnualBookHtml([book]), /<strong>0,044 tấn<\/strong><br>Nhôm chung: 0,022 tấn<br>Loại 1: 0,022 tấn/);
 });
 
 test('workshop prints customer-ledger receipts and credits without assigning them to invoices', () => {

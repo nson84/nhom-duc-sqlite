@@ -37,7 +37,8 @@ export type AnnualBook = {
 };
 
 type Transaction = { code: string; date: string; category: string; amount: Money;
-  counterparty: string; spentBy: string | null; description: string | null; reference: string; monthlySummary?: boolean };
+  counterparty: string; spentBy: string | null; description: string | null; reference: string;
+  monthlySummary?: boolean; receiptPayer?: string | null; receiptReceiver?: string | null };
 
 export async function getAnnualBook(year: number, shopCode: ShopCode): Promise<AnnualBook> {
   return (await api.get<{ data: AnnualBook }>("/api/v1/reports/annual-book", { params: { year, shopCode }, timeout: 120000 })).data.data;

@@ -29,6 +29,7 @@ Khách có phiếu bán được nhập lùi ngày vẫn xuất hiện trong S�
 
 Sổ cuối năm từ chối kỳ chưa lưu ngày bắt đầu. Báo cáo tiền công theo tên kỳ lọc tháng theo ngày cuối tháng nằm trong khoảng đầu/cuối của kỳ, kể cả khi kỳ kéo qua năm dương lịch sau.
 Trang bìa Sổ cuối năm in tên kỳ tự đặt của từng cửa hàng.
+Giao dịch trong Sổ cuối năm trả tên người thu từ trường `receipt_receiver` đã lưu trên phiếu.
 
 Sổ lấy khoảng ngày từ bản chốt năm của từng cửa hàng. Sổ Xưởng chưa chốt dùng khoảng ngày kiểm kê nháp nếu có. Tiền công tháng được in theo kỳ chứa ngày cuối tháng.
 

@@ -131,6 +131,9 @@ class StockLifecycleSqliteTest {
         assertEquals(0, sale.totalAmount().compareTo(statement.closing()));
         var annualBook = new com.aluminum.manager.finance.AnnualBookService(jdbc, shops, periods, accounts)
                 .book(2025, ShopContext.MANUFACTURING);
+        assertEquals("Thuấn", annualBook.receipts().stream()
+                .filter(receipt -> receipt.amount().compareTo(change.amount()) == 0)
+                .findFirst().orElseThrow().receiptReceiver());
         var receiptOnlyCustomer = annualBook.customers().stream().filter(row -> row.id() == id).findFirst().orElseThrow();
         assertEquals(0, change.amount().compareTo(receiptOnlyCustomer.receipts()));
         assertEquals(0, change.amount().compareTo(receiptOnlyCustomer.receivedNow()));

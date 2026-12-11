@@ -39,7 +39,10 @@ function AnnualBookForPeriod({ year, currentShop }: { year: number; currentShop:
   return <div className="page-content">
     <div className="page-toolbar"><h2>Sổ cuối kỳ</h2></div>
     <Card>
-      <Typography.Paragraph>In thành một quyển: mỗi khách một mục chi tiết phiếu mua, số đã trả và nợ hiện tại; tiếp theo là sổ thu, sổ chi, phiếu nhập, tồn kho{currentShop === "MANUFACTURING" ? ", nhập nội bộ và công thợ" : ""}. Nợ tại ngày chốt được ghi riêng để đối chiếu.</Typography.Paragraph>
+      <Typography.Paragraph>
+        Sổ gồm {currentShop === "MANUFACTURING" ? "tổng kết từng khách, sổ thu, sổ chi, phiếu nhập nhà cung cấp, công thợ và tồn kho" : "chi tiết từng khách, sổ thu, sổ chi, phiếu nhập, xuất nội bộ và tồn kho"}.
+        Nợ tại ngày chốt được ghi riêng để đối chiếu.
+      </Typography.Paragraph>
       <Space wrap>
         <Typography.Text>{periodInfo.label}</Typography.Text>
         <Button type="primary" loading={loading} onClick={() => void prepare()}>Tạo bản xem trước</Button>

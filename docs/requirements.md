@@ -64,7 +64,7 @@ Phiếu mới dùng Nhôm chung. Phiếu nhập và bán Phân phối tự dùng
 - Tăng ca chỉ tính khi đã duyệt. Kỳ công đã chốt không đổi theo hồ sơ mới.
 - Đơn giá tăng ca theo từng bản ghi là tùy chọn; nếu bỏ trống, dùng mức cấu hình hiệu lực vào ngày công. Thành tiền bằng số giờ nhân đơn giá đã chọn và được lưu cùng bản ghi.
 - Tăng ca có hai cách tính: theo giờ (số giờ nhân đơn giá giờ) hoặc theo buổi (mỗi bản ghi đúng một buổi nhân đơn giá buổi). Mức giờ và mức buổi được cấu hình riêng theo lịch sử mức công của từng nhân viên. Kỳ lương cộng tiền tăng ca đã duyệt; tổng giờ chỉ gồm phần tính theo giờ.
-- Sổ cuối năm in hai đầu chuyển nội bộ để đối chiếu. Xưởng còn hiển thị phiếu nhập nội bộ trước kỳ với nhãn “Trước kỳ”, nhưng không cộng vào tổng chuyển của kỳ; Phân phối in phiếu xuất nội bộ trong kỳ. Giá chuyển nội bộ không thành doanh thu, tiền thu, nợ khách hoặc nợ nhà cung cấp.
+- Sổ cuối năm Phân phối in phiếu xuất nội bộ trong kỳ. Bản in bên Xưởng bỏ mục nhập nội bộ. Giá chuyển nội bộ không thành doanh thu, tiền thu, nợ khách hoặc nợ nhà cung cấp.
 - Tồn kho Xưởng hiện tại cộng kg nhập đã xác nhận từ cả phiếu nội bộ và phiếu nhập ngoài, kể cả phiếu trước ngày đầu kỳ đang xem. Mỗi biến động từ phiếu chuyển có nhãn “Nội bộ”. Chỉ số nhập trong kỳ vẫn lọc theo ngày phiếu của kỳ; không cộng lại phiếu trước kỳ.
 - Thưởng lễ theo từng nhân viên được tính vào chi phí Xưởng. Khoản đã nhận trực tiếp không cộng lại vào tiền công cuối tháng.
 - Giờ qua đêm và làm tròn là cấu hình, không hard-code một công thức cho mọi cửa hàng.

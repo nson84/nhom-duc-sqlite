@@ -17,15 +17,16 @@ Trong phiếu bán Phân phối, các lần thanh toán in thành bảng ba cộ
 Các bảng của Sổ cuối kỳ Phân phối căn giữa tiêu đề và dữ liệu theo cả chiều ngang và chiều dọc.
 Mục **Khách còn nợ đến lúc in** của Phân phối cộng các phiếu còn nợ thành một dòng mỗi khách. Tiền phiếu, tiền đã thu trên các phiếu đó và số còn nợ được cộng riêng. Chi tiết từng phiếu nằm trong mục của khách.
 Tổng kết từng khách in tổng khối lượng và khối lượng từng loại nhôm theo tấn, tổng tiền các phiếu, tổng đã trả và tổng còn nợ đến lúc in.
+Nếu khách chỉ có Nhôm chung, ô tổng khối lượng chỉ hiển thị số tấn.
 
 Sổ chi nhóm riêng năm lựa chọn khoản chi mới của phiếu thủ công theo tên lưu trong nội dung; phiếu cũ vẫn theo nhóm kế toán hiện có. Bảng thu/chi không in cột Đối tác và Chứng từ.
-Sổ thu tách tên người thu khỏi nội dung sang cột Người thu và căn giữa số tiền trên một dòng.
-Sổ chi hiển thị cột Người trả và Người thu. Với khoản trả tiền nhập hàng, hai tên lấy từ thông tin đã ghi của giao dịch và được bỏ khỏi Nội dung. Số tiền căn giữa trên một dòng.
+Sổ thu ưu tiên tên người thu lưu riêng trên phiếu. Với phiếu cũ, sổ lấy tên trong diễn giải hoặc trường người thực hiện khi có dữ liệu. Số tiền căn giữa trên một dòng.
+Sổ chi hiển thị cột **Người trả** theo người chi trên phiếu hoặc người trả đã lưu của khoản thanh toán nhà cung cấp. Nếu chưa ghi tên, cột hiển thị **—**. Số tiền căn giữa trên một dòng.
 
 Phân phối không in chương Công thợ. Xưởng in tiền công từng tháng, từng người với các khoản lương cơ bản, tăng ca, thưởng, phụ cấp, khấu trừ, ứng, thực lĩnh và chi tiết ngày thưởng công/lễ. Thưởng lễ đã nhận trực tiếp không cộng lại vào lương; thưởng lễ chưa nhận được cộng vào lương và ghi rõ trạng thái. Dữ liệu tiền ứng cũ chỉ lưu tổng tháng, chưa có ngày ứng nên bản in ghi rõ điều này, không tự tạo ngày giả.
 
 Xưởng in thêm phiếu nhập nội bộ từ Phân phối cùng kg và giá chuyển trong chương riêng; các phiếu này không cộng vào nợ nhà cung cấp.
-Phiếu nhập nội bộ trước ngày đầu kỳ vẫn hiện để đối chiếu nguồn hàng, có nhãn **Nội bộ · Trước kỳ** và không cộng vào tổng chuyển trong kỳ. Phân phối in chương phiếu xuất nội bộ sang Xưởng, có nhãn **Nội bộ**; giá trị chuyển không cộng doanh thu, tiền thu hay công nợ khách.
+Bản in Sổ Xưởng bỏ chương nhập nhôm nội bộ và chỉ liệt kê phiếu nhập ngoài trong mục nhà cung cấp. Phân phối in chương phiếu xuất nội bộ sang Xưởng, có nhãn **Nội bộ**; giá trị chuyển không cộng doanh thu, tiền thu hay công nợ khách.
 
 Giá trị tồn và lãi lấy từ bản chốt năm nếu có; báo cáo đánh dấu tạm tính khi chưa chốt. Sổ này là bản in quản trị, không thay thế chứng từ kế toán hoặc báo cáo tài chính theo quy định. Dữ liệu có thể thay đổi khi tạo lại bản in sau khi nhập lùi ngày hoặc sửa lịch sử trước khi chốt.
 

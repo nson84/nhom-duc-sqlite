@@ -240,3 +240,5 @@ GET /api/v1/stock-documents với type=PURCHASE hỗ trợ purchaseSource=custom
 GET /api/v1/customers/{id}/debt-statement nhận from và to. API chỉ đọc phiếu xác nhận của khách Xưởng, trả số dư, chi tiết sản phẩm và các khoản điều chỉnh cho bản in trong cùng giao dịch đọc.
 
 Khách Xưởng trong GET /api/v1/reports/annual-book có receivedNow và currentDebt lấy từ sổ khách, cùng receipts và closingDebt tại ngày chốt kỳ.
+Các khoản trong `receipts` của Sổ cuối năm trả thêm `receiptReceiver` để in người thu.
+Các khoản chi trả nhà cung cấp trong `expenses` trả `receiptPayer` khi có lưu tên người trả.

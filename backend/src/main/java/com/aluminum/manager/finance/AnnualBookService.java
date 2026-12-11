@@ -117,7 +117,7 @@ public class AnnualBookService {
     }
     public record Transaction(String code, LocalDateTime date, String category, BigDecimal amount,
                               String counterparty, String spentBy, String description, String reference,
-                              boolean monthlySummary) {}
+                              boolean monthlySummary, String receiptPayer, String receiptReceiver) {}
     public record Stock(String product, String category, BigDecimal quantityKg, BigDecimal value) {}
     public record Wage(int year, int month, long employeeId, String employee, BigDecimal days, BigDecimal basePay,
                        BigDecimal overtimePay, BigDecimal bonusPay, BigDecimal allowances,
@@ -331,7 +331,7 @@ public class AnnualBookService {
                   COALESCE(c.name, d.counterparty_name, s.buyer_name, '') AS counterparty,
                   f.spent_by, f.description,
                   COALESCE(d.document_code, CASE WHEN s.id IS NOT NULL THEN 'Phế liệu #' || s.id ELSE '' END) AS reference,
-                  f.monthly_summary
+                  f.monthly_summary, f.receipt_payer, f.receipt_receiver
                 FROM financial_transactions f
                 LEFT JOIN stock_documents d ON f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = d.id
                 LEFT JOIN customers c ON c.id = d.customer_id
@@ -341,7 +341,8 @@ public class AnnualBookService {
                 ORDER BY f.transaction_date, f.id
                 """, (rs, i) -> new Transaction(rs.getString(1), SqlDialect.readDateTime(rs, 2),
                 rs.getString(3), rs.getBigDecimal(4), rs.getString(5), rs.getString(6),
-                rs.getString(7), rs.getString(8), rs.getBoolean(9)), shopId, type, start, end);
+                rs.getString(7), rs.getString(8), rs.getBoolean(9),
+                rs.getString("receipt_payer"), rs.getString("receipt_receiver")), shopId, type, start, end);
     }
 
     private List<Stock> distributionStock(long shopId, String end) {

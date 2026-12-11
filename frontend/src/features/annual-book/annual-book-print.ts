@@ -61,7 +61,7 @@ function transactions(book: AnnualBook, kind: "receipts" | "expenses") {
     ${groups.map((category) => {
       const rows = entries.filter((entry) => groupOf(entry) === category);
       return `<h3>${esc(categoryNames[category] ?? category)} · ${money(sum(rows.map((entry) => entry.amount)))}</h3>`
-        + table(["Ngày / tháng", "Mã", ...(kind === "expenses" ? ["Người trả", "Người thu"] : ["Người thu"]), "Nội dung", "Số tiền"], rows.map((entry) => {
+        + table(["Ngày / tháng", "Mã", kind === "expenses" ? "Người trả" : "Người thu", "Nội dung", "Số tiền"], rows.map((entry) => {
           let description = formatExpenseNote(entry.description);
           let person = entry.spentBy ?? "";
           let receiver = "";
@@ -75,16 +75,16 @@ function transactions(book: AnnualBook, kind: "receipts" | "expenses") {
             }
             if (kind === "expenses") {
               const payer = /\. Người trả:\s*(.+)$/u.exec(details);
-              if (payer) {
-                person = payer[1].trim();
-                details = details.slice(0, payer.index);
-              }
-            } else if (receiver) person = receiver;
+              person = entry.receiptPayer?.trim() || payer?.[1].trim() || person;
+              if (payer) details = details.slice(0, payer.index);
+            } else {
+              person = entry.receiptReceiver?.trim() || receiver || person;
+            }
             description = details + (noteIndex < 0 ? "" : description.slice(noteIndex));
           }
           return [
             esc(entry.monthlySummary ? `Tổng tháng ${entry.date.slice(5, 7)}/${entry.date.slice(0, 4)}` : day(entry.date.slice(0, 10))),
-            esc(entry.code), esc(person), ...(kind === "expenses" ? [esc(receiver)] : []), esc(description), money(entry.amount),
+            esc(entry.code), esc(person || "—"), esc(description), money(entry.amount),
           ];
         }), undefined, kind === "receipts" ? "receipt-table" : "expense-table");
     }).join("") || "<p>Không có giao dịch.</p>"}
@@ -117,8 +117,6 @@ function shopHtml(book: AnnualBook) {
     ? sum(book.customers.map(c => Math.max(0, c.closingDebt))) : sum(book.customers.map(c => c.closingDebt));
   const soldInPeriod = (sale: AnnualBook["sales"][number]) => sale.date.slice(0, 10) >= book.periodFrom;
   const externalPurchases = book.purchases.filter((purchase) => !purchase.internal);
-  const internalPurchases = book.purchases.filter((purchase) => purchase.internal);
-  const periodInternalPurchases = internalPurchases.filter((purchase) => purchase.date.slice(0, 10) >= book.periodFrom);
   const customerAnchor = (id: number) => `customer-${book.shopCode}-${id}`;
   return `<section class="shop-cover"><h1>${esc(book.shopName)}</h1><h2>Sổ tổng hợp ${esc(book.periodName)}</h2>
     <p>Kỳ từ ${day(book.periodFrom)} đến hết ngày ${day(book.periodTo)}</p>
@@ -131,7 +129,7 @@ function shopHtml(book: AnnualBook) {
       <div>Còn nợ nhà cung cấp tại ngày chốt <b>${money(sum(externalPurchases.map((p) => Math.max(0, p.total - p.paidAsOf))))}</b></div>
       <div>Lãi đã chốt <b>${money(book.profit)}</b></div></div>
     <h3>Nội dung</h3><ol><li>Tổng hợp khách mua</li><li>${workshop ? "Tổng kết và các khoản trả của từng khách" : "Mỗi khách một mục chi tiết phiếu bán"}</li>
-      <li>Khách còn nợ đến lúc in</li><li>Sổ thu</li><li>Sổ chi</li><li>Phiếu nhập và nợ nhà cung cấp</li>${book.shopCode === "MANUFACTURING" ? "<li>Nhập nhôm nội bộ từ Phân phối</li><li>Công thợ theo tháng</li>" : "<li>Xuất nhôm nội bộ sang Xưởng</li>"}<li>Tồn kho cuối kỳ</li></ol>
+      <li>Khách còn nợ đến lúc in</li><li>Sổ thu</li><li>Sổ chi</li><li>Phiếu nhập và nợ nhà cung cấp</li>${workshop ? "<li>Công thợ theo tháng</li>" : "<li>Xuất nhôm nội bộ sang Xưởng</li>"}<li>Tồn kho cuối kỳ</li></ol>
   </section>
   <section class="chapter"><h2>Tổng hợp khách mua · ${esc(book.shopName)}</h2>
     ${table(["Khách hàng", "Khối lượng đã lấy", "Tiền hàng trong sổ", workshop ? "Đã thu từ đầu kỳ đến lúc in" : "Đã trả đến lúc in", "Còn nợ hiện tại"],
@@ -156,9 +154,12 @@ function shopHtml(book: AnnualBook) {
         const category = item.category || "Chưa rõ loại";
         kilogramsByCategory.set(category, (kilogramsByCategory.get(category) ?? 0) + Number(item.quantityKg));
       }
+      const showCategoryWeights = kilogramsByCategory.size > 1 || !kilogramsByCategory.has("Nhôm chung");
       const weightSummary = [
         `<strong>${tonnes.format(sum(items.map(item => item.quantityKg)) / 1000)} tấn</strong>`,
-        ...Array.from(kilogramsByCategory, ([category, kg]) => `${esc(category)}: ${tonnes.format(kg / 1000)} tấn`),
+        ...(showCategoryWeights
+          ? Array.from(kilogramsByCategory, ([category, kg]) => `${esc(category)}: ${tonnes.format(kg / 1000)} tấn`)
+          : []),
       ].join("<br>");
       if (workshop) {
         const payments = customer.payments?.map(payment =>
@@ -214,19 +215,7 @@ function shopHtml(book: AnnualBook) {
     </div>`).join("") || "<p>Không có phiếu nhập nhà cung cấp liên quan.</p>"}
     <p class="grand">Tổng nợ nhà cung cấp từ phiếu: ${money(sum(externalPurchases.map((p) => Math.max(0, p.total - p.paidAsOf))))}</p>
   </section>
-  ${book.shopCode === "MANUFACTURING" ? `<section class="chapter"><h2>Nhập nhôm nội bộ từ Phân phối · ${esc(book.shopName)}</h2>
-    <p>Giá trị phiếu nội bộ là giá chuyển/giá vốn quản trị; không phải nợ nhà cung cấp bên ngoài.</p>
-    ${internalPurchases.map((purchase) => `<div class="invoice"><h3>${esc(purchase.code)} · ${esc(date(purchase.date))} · Nội bộ${purchase.date.slice(0, 10) < book.periodFrom ? " · Trước kỳ" : ""}</h3>
-      ${table(["Sản phẩm", "Loại nhôm", "Số lượng", "Giá chuyển / đơn vị", "Thành tiền"],
-        book.purchaseItems.filter((item) => item.documentId === purchase.id).map((item) => [
-          esc(item.product), esc(item.category), `${qty(item.quantity)} ${esc(item.unit)}`, money(item.unitPrice), money(item.amount),
-        ]))}
-      <p class="total">Tổng khối lượng: ${qty(sum(book.purchaseItems.filter((item) => item.documentId === purchase.id).map((item) => item.quantityKg)))} kg · Giá trị chuyển: ${money(purchase.total)}</p>
-    </div>`).join("") || "<p>Không có phiếu nhập nội bộ trong kỳ.</p>"}
-    <p class="grand">Tổng nhôm nhập nội bộ trong kỳ: ${qty(sum(book.purchaseItems.filter((item) => periodInternalPurchases.some((p) => p.id === item.documentId)).map((item) => item.quantityKg)))} kg · ${money(sum(periodInternalPurchases.map((p) => p.total)))}</p>
-    ${internalPurchases.length > periodInternalPurchases.length ? "<p class=\"period-note\">Phiếu trước kỳ chỉ để đối chiếu nguồn hàng, không cộng vào tổng chuyển trong kỳ.</p>" : ""}
-  </section>
-  <section class="chapter"><h2>Công thợ theo tháng · ${esc(book.shopName)}</h2>
+  ${workshop ? `<section class="chapter"><h2>Công thợ theo tháng · ${esc(book.shopName)}</h2>
     <p>Mỗi tháng ghi riêng từng nhân viên. Tiền đã chi thực tế nằm trong Sổ chi; không cộng hai bảng thành một khoản chi.</p>
     ${[...new Set(book.wages.map((w) => `${w.year}-${String(w.month).padStart(2, "0")}`))].map((month) => `<h3>Tháng ${esc(month.slice(5))}/${esc(month.slice(0, 4))}</h3>
       ${book.wages.filter((w) => `${w.year}-${String(w.month).padStart(2, "0")}` === month).map((w) => {
@@ -278,8 +267,7 @@ export function buildAnnualBookHtml(books: AnnualBook[]) {
     .receipt-table, .expense-table { table-layout: fixed; }
     :is(.receipt-table, .expense-table) th:nth-child(1) { width: 12%; }
     :is(.receipt-table, .expense-table) th:nth-child(2) { width: 17%; }
-    .receipt-table th:nth-child(3) { width: 14%; }
-    .expense-table th:nth-child(3), .expense-table th:nth-child(4) { width: 12%; }
+    :is(.receipt-table, .expense-table) th:nth-child(3) { width: 14%; }
     :is(.receipt-table, .expense-table) th:last-child { width: 20%; text-align: center; }
     :is(.receipt-table, .expense-table) td:last-child { text-align: center; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
     .shop-cover { break-before: page; min-height: 230mm; padding-top: 25mm; }
