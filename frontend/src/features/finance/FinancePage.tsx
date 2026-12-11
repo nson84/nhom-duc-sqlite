@@ -276,7 +276,7 @@ export function FinancePage() {
       <PagedTable<FinanceTransaction>
         rowKey="id"
         tableLayout="fixed"
-        scroll={{ x: 820 }}
+        scroll={{ x: 620 }}
         loading={loading}
         dataSource={transactions}
         onRow={(record) => ({
@@ -285,46 +285,31 @@ export function FinancePage() {
         })}
         columns={[
           {
-            title: "Số phiếu",
-            dataIndex: "transactionCode",
-            width: "34%",
-            align: "center",
-            render: (code: string, tx) => (
-              <div style={{ lineHeight: 1.35 }}>
-                {tx.internal ? (
-                  <div>
-                    <Tag color="gold" style={{ marginInlineEnd: 0 }}>
-                      Nội bộ
-                    </Tag>
-                  </div>
-                ) : null}
-                <div style={{ marginTop: tx.internal || tx.status !== "CONFIRMED" ? 4 : 0, fontWeight: 500, overflowWrap: "anywhere" }}>{code}</div>
-                {tx.status !== "CONFIRMED" ? (
-                  <div style={{ marginTop: 4 }}>
-                    <Tag style={{ marginInlineEnd: 0 }}>Đã hủy</Tag>
-                  </div>
-                ) : null}
-              </div>
-            ),
-          },
-          {
             title: "Ngày ghi thu/chi",
             dataIndex: "transactionDate",
-            width: "17%",
+            width: "24%",
             align: "center",
             render: (v: string, row) => dayjs(v).format(row.monthlySummary ? "[Tổng tháng] MM/YYYY" : "DD/MM/YYYY"),
           },
           {
             title: "Loại",
             dataIndex: "transactionType",
-            width: "9%",
+            width: "24%",
             align: "center",
-            render: (v: string) => (v === "INCOME" ? <Tag color="green">Thu</Tag> : <Tag color="volcano">Chi</Tag>),
+            render: (v: string, tx: FinanceTransaction) => (
+              <Space size={4} wrap style={{ justifyContent: "center" }}>
+                <Tag color={v === "INCOME" ? "green" : "volcano"} style={{ marginInlineEnd: 0 }}>
+                  {v === "INCOME" ? "Thu" : "Chi"}
+                </Tag>
+                {tx.internal && <Tag color="gold" style={{ marginInlineEnd: 0 }}>Nội bộ</Tag>}
+                {tx.status !== "CONFIRMED" && <Tag style={{ marginInlineEnd: 0 }}>Đã hủy</Tag>}
+              </Space>
+            ),
           },
           {
             title: "Nhóm",
             dataIndex: "category",
-            width: "23%",
+            width: "32%",
             align: "center",
             render: (v: FinanceTransaction["category"], tx: FinanceTransaction) =>
               tx.referenceType === "HOLIDAY_BONUS" ? "Chi thưởng lễ"
@@ -335,7 +320,7 @@ export function FinancePage() {
           {
             title: "Số tiền",
             dataIndex: "amount",
-            width: "17%",
+            width: "20%",
             align: "center",
             render: (v: number) => <b>{formatMoney(v)}</b>,
           },
@@ -406,7 +391,7 @@ function FinanceDetailModal({
   return (
     <Modal
       open
-      title={tx.transactionCode}
+      title={tx.transactionType === "INCOME" ? "Chi tiết phiếu thu" : "Chi tiết phiếu chi"}
       onCancel={onClose}
       footer={
         <Space>
@@ -421,6 +406,9 @@ function FinanceDetailModal({
       }
     >
       <Descriptions size="small" column={1} bordered>
+        <Descriptions.Item label="Số phiếu">
+          <span style={{ overflowWrap: "anywhere" }}>{tx.transactionCode}</span>
+        </Descriptions.Item>
         {tx.referenceType === "MANUAL" && tx.transactionType === "EXPENSE" && (
           <Descriptions.Item label="Cách ghi">{expenseEntryLabels[expenseEntryMode(tx)]}</Descriptions.Item>
         )}
