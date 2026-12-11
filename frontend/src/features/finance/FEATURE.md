@@ -114,6 +114,7 @@ Thu chi có lựa chọn Theo ngày từ sổ giấy để lưu ngày thực chi
 
 Tab Lãi gộp hóa đơn / tháng có bảng Lãi tháng sau chi phí (tạm tính): lấy lãi hóa đơn theo ngày bán trừ chi hoạt động và công thợ. Ưu tiên giá vốn nhập tay, sau đó tra giá tham chiếu. Thiếu giá vốn thì để trống lãi, không giả định bằng 0.
 Bên Xưởng ghi công thức và các nhóm khoản chi ngay trên bảng lãi tháng để đối chiếu với Thu chi và Nhân sự.
+Dòng **Tổng** ở cả Xưởng và Phân phối cộng số tiền hiển thị của toàn bộ các tháng trong phạm vi đang xem. Cột chi phí vẫn có tổng khi thiếu giá vốn. Tổng lãi có tháng thiếu dữ liệu hiển thị **Chưa đủ dữ liệu**.
 Bảng lãi tháng bên Phân phối ẩn cột **Chi phí công thợ**.
 Cột Khách / nơi nhận chỉ hiện nhãn Nội bộ cho phiếu chuyển nội bộ.
 

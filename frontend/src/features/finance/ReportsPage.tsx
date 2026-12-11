@@ -1,4 +1,4 @@
-import { Alert, Card, Col, Row, Segmented, Select, Space, Statistic, Tabs, Tag, message } from "antd";
+import { Alert, Card, Col, Row, Segmented, Select, Space, Statistic, Table as AntTable, Tabs, Tag, message } from "antd";
 import { PagedTable, ResponsiveTable as Table } from "../../components/PagedTable";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useMemo, useState } from "react";
@@ -13,6 +13,7 @@ import { getDistributionYearReport, getYearPeriod, type DistributionYearReport, 
 import { useWorkingYear } from "../dashboard/working-year";
 import { useWorkingPeriodInfo, visiblePeriod } from "../dashboard/working-period";
 import { CarryoverDebtReport } from "./CarryoverDebtReport";
+import { sumMonthlyMargins } from "./monthly-margin-totals";
 import { SHOP_LABELS, useShop } from "../shop/shop-store";
 import { listCategories, listProducts, type Category, type Product } from "../products/products-api";
 import {
@@ -396,7 +397,19 @@ export function ReportsPage() {
                 { title: "Chi hoạt động", dataIndex: "operatingCost", render: (v: number) => formatMoney(v) },
                 { title: "Chi phí công thợ", dataIndex: "payrollCost", hidden: !canViewPayroll, render: (v: number) => formatMoney(v) },
                 { title: "Lãi sau chi phí", dataIndex: "profitAfterExpenses", render: (v: number | null) => v == null ? "Chưa đủ dữ liệu" : formatMoney(v) },
-              ]} />
+              ]} summary={() => {
+                if (loading || monthlyMargins.length === 0) return null;
+                const totals = sumMonthlyMargins(monthlyMargins);
+                return (
+                  <AntTable.Summary.Row>
+                    <AntTable.Summary.Cell index={0} align="center"><strong>Tổng</strong></AntTable.Summary.Cell>
+                    <AntTable.Summary.Cell index={1} align="center"><strong>{formatMoney(totals.grossProfit)}</strong></AntTable.Summary.Cell>
+                    <AntTable.Summary.Cell index={2} align="center"><strong>{formatMoney(totals.operatingCost)}</strong></AntTable.Summary.Cell>
+                    {canViewPayroll && <AntTable.Summary.Cell index={3} align="center"><strong>{formatMoney(totals.payrollCost)}</strong></AntTable.Summary.Cell>}
+                    <AntTable.Summary.Cell index={canViewPayroll ? 4 : 3} align="center"><strong>{formatMoney(totals.profitAfterExpenses)}</strong></AntTable.Summary.Cell>
+                  </AntTable.Summary.Row>
+                );
+              }} />
               <h3 style={{ marginTop: 20 }}>Chi tiết từng hóa đơn</h3>
               <PagedTable<InvoiceGrossMargin> rowKey="documentId" size="small" loading={loading}
                 dataSource={invoiceMargins} columns={[
