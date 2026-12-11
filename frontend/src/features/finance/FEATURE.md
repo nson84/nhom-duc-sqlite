@@ -97,7 +97,7 @@ Tổng kết kỳ Phân phối hiển thị **Hao hụt (giá trị)**. Hao hụ
 
 Tab Doanh thu & Lợi nhuận ở cả Xưởng và Phân phối hiển thị quyết toán lợi nhuận cả năm (gồm trạng thái Đã chốt năm / Đã kiểm kê đủ / Tạm tính theo tồn sổ, doanh thu, đã thu, còn phải thu, tiền nhập, giá trị tồn cuối năm sau kiểm kê, giá vốn & hao hụt, chi phí hoạt động và lãi cả năm), mặc định xem phạm vi Cả năm (Từ đầu kỳ) và cho phép chuyển sang Theo tháng đang chọn. Sổ thu chi gom khoản thu bán hàng và chi trả hàng nhập theo **ngày phiếu kho gốc** trong kỳ (kể cả thanh toán được ghi sau kỳ), còn chi phí độc lập theo ngày chi. Cột ngày trên từng khoản giữ ngày thực thu/chi để đối chiếu; không thay đổi ngày giao dịch trong cơ sở dữ liệu.
 
-Phiếu chi Phân phối có nhóm bảo trì và người chi. Ghi chú phiếu chi là tùy chọn ở cả hai bên. Phân phối ẩn tab bán theo sản phẩm.
+Phiếu chi Phân phối có nhóm bảo trì và bắt buộc ghi người chi. Phiếu chi mới bên Xưởng tự điền Hải ở ô người chi, có thể sửa hoặc để trống. Ghi chú phiếu chi là tùy chọn ở cả hai bên. Phân phối ẩn tab bán theo sản phẩm.
 
 ### Lãi gộp vật tư tham khảo theo hóa đơn / tháng
 
@@ -113,6 +113,7 @@ Xem `docs/audit-progress-20261119.md` để biết thay đổi và giới hạn 
 Thu chi có lựa chọn Theo ngày từ sổ giấy để lưu ngày thực chi theo dạng DD/MM/YYYY. Nếu sổ chỉ có số tổng, chọn Tổng tháng từ sổ giấy. Chọn tháng, nhóm chi, tiền và ghi chú. Dropdown Khoản chi của Xưởng có Tiền công thợ và Thưởng lễ để ghi thủ công các khoản thuộc nhóm chi lương. Khi nhập tổng tháng từ sổ giấy, Xưởng có thêm khoản Công thợ đã trả đủ từ sổ giấy: nhập tên, tổng công và tổng ứng để hiển thị phần trả cuối tháng. Dùng khi đã trả đủ và chưa tính trong kỳ công trên app. Đây là khoản chi tổng hợp, không thay bảng công hoặc theo dõi lương chưa trả.
 
 Tab Lãi gộp hóa đơn / tháng có bảng Lãi tháng sau chi phí (tạm tính): lấy lãi hóa đơn theo ngày bán trừ chi hoạt động và công thợ. Ưu tiên giá vốn nhập tay, sau đó tra giá tham chiếu. Thiếu giá vốn thì để trống lãi, không giả định bằng 0.
+Bên Xưởng ghi công thức và các nhóm khoản chi ngay trên bảng lãi tháng để đối chiếu với Thu chi và Nhân sự.
 Bảng lãi tháng bên Phân phối ẩn cột **Chi phí công thợ**.
 Cột Khách / nơi nhận chỉ hiện nhãn Nội bộ cho phiếu chuyển nội bộ.
 

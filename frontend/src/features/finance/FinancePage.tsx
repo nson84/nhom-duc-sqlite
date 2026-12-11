@@ -517,6 +517,7 @@ function CreateTxModal({
             ? periodStart : dayjs(),
           expenseKind: expenseKinds[0].value,
           entryMode: "ACTUAL_DAY",
+          spentBy: shop === "MANUFACTURING" ? "Hải" : undefined,
         }}
         onFinish={async (values) => {
           setSaving(true);
@@ -586,11 +587,12 @@ function CreateTxModal({
             ? Promise.resolve() : Promise.reject(new Error("Tiền ứng không được vượt tổng công")) }]}>
           <InputNumber {...vndInputNumberProps} min={0} style={{ width: "100%" }} />
         </Form.Item>}
-        {shop === "DISTRIBUTION" && <Form.Item name="spentBy" label="Người chi" rules={[{ required: true, whitespace: true, message: "Nhập người chi" }]}>
+        <Form.Item name="spentBy" label="Người chi"
+          rules={shop === "DISTRIBUTION" ? [{ required: true, whitespace: true, message: "Nhập người chi" }] : undefined}>
           <AutoComplete options={[{ value: "Hải" }, { value: "Thuấn" }]} placeholder="Chọn Hải, Thuấn hoặc nhập tên khác">
             <Input maxLength={150} />
           </AutoComplete>
-        </Form.Item>}
+        </Form.Item>
         {!paperPayroll && <Form.Item name="description" label="Ghi chú">
           <Input.TextArea rows={3} maxLength={400} placeholder="Chi tiết khoản chi, người nhận hoặc lý do (nếu có)" />
         </Form.Item>}

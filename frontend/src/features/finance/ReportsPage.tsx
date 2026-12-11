@@ -371,7 +371,7 @@ export function ReportsPage() {
                 message="Lãi hóa đơn và lãi tháng là số tạm tính"
                 description={distributionBook
                   ? "Giá vật tư lấy từ phiếu nhập đã xác nhận gần nhất của cùng sản phẩm và loại nhôm, tính đến hết ngày giao. Lãi tháng sau chi phí trừ các khoản đã ghi nhận."
-                  : "Giá vốn dùng giá đã nhập trên dòng hàng hoặc giá nhập tham chiếu nếu để trống. Lãi tháng sau chi phí trừ các khoản đã ghi nhận. Phiếu nội bộ không cộng vào doanh thu/lãi tháng. Lãi quyết toán còn phụ thuộc kiểm kê cuối kỳ."}
+                  : "Giá vốn dùng giá đã nhập trên dòng hàng hoặc giá nhập tham chiếu nếu để trống. Phiếu nội bộ không cộng vào doanh thu/lãi tháng. Lãi quyết toán còn phụ thuộc kiểm kê cuối kỳ."}
               />
               <h3>{canViewPayroll ? "Lãi gộp trước chi phí hoạt động và tiền công" : "Lãi gộp trước chi phí hoạt động"}</h3>
               <Segmented aria-label="Nhóm lãi gộp hóa đơn" value={invoiceGrouping} onChange={setInvoiceGrouping}
@@ -385,6 +385,11 @@ export function ReportsPage() {
                 { title: "Lãi gộp ước tính", dataIndex: "profit", align: "center", render: (v: number, row) => row.missing ? "Chưa đủ dữ liệu" : formatMoney(v) },
               ]} />
               <h3 style={{ marginTop: 20 }}>Lãi tháng sau chi phí (tạm tính)</h3>
+              {shop === "MANUFACTURING" && <div style={{ marginBottom: 12 }}>
+                <strong>Lãi sau chi phí = Lãi gộp − Chi hoạt động − Chi phí công thợ</strong>
+                <div><strong>Chi hoạt động</strong> gồm điện, mạng, rác, vận chuyển, tiền ăn, nước và bánh kẹo, vật tư máy móc, sửa chữa, bảo dưỡng và chi khác.</div>
+                <div><strong>Chi phí công thợ</strong> gồm tiền công và thưởng lễ trên phiếu chi thủ công đã xác nhận, cùng các khoản tính từ bảng lương và thưởng lễ trong Nhân sự.</div>
+              </div>}
               <PagedTable<MonthlyMargin> rowKey="month" size="small" loading={loading} dataSource={monthlyMargins} columns={[
                 { title: "Tháng", dataIndex: "month" },
                 { title: "Lãi gộp", dataIndex: "grossProfit", render: (v: number | null) => v == null ? "Thiếu giá vốn" : formatMoney(v) },
