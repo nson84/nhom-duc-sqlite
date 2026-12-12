@@ -138,4 +138,4 @@ Mở tháng cần nhập, lập phiếu và chọn Ghi từ sổ. Dùng ngày g�
 
 Bản desktop và backend web dev chạy mặc định trên hai cổng riêng. Khi cần bàn giao backend dev, cấu hình backend đó dùng cổng 18080. [Quy trình chuyển dữ liệu](docs/recovery-runbook.md).
 
-Chạy web với cổng dự phòng bằng ""scripts/dev-web.ps1 -DatabasePath backend/target/local-dev.sqlite"". Web dùng 15000 hoặc 15001, backend dùng 18080 hoặc 18081.
+Chạy web bằng `./scripts/dev-web.ps1 -DatabasePath <đường-dẫn-SQLite>`. Web dùng cổng 15000 hoặc 15001 và backend dùng cổng 18080 hoặc 18081. Khi khởi động lại, launcher dùng hồ sơ `backend/target/windows-web-r2-profile` để giữ cấu hình R2 và khóa phục hồi của bản web. Giữ lại thư mục này khi dọn bản build và chạy bằng cùng tài khoản Windows. Dùng `-ProfilePath` để chọn hồ sơ riêng khi kiểm thử.

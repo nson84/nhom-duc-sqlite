@@ -23,6 +23,8 @@ Bản sao lưu có trạng thái nhận thưởng lễ theo từng nhân viên. 
 
 Cấu hình Cloudflare R2 qua `GET/PUT /api/v1/backups/cloud` và thử kết nối qua `POST /api/v1/backups/cloud/test` (Admin). Secret Access Key chỉ nhận khi lưu, mã hóa DPAPI theo tài khoản Windows vào `%APPDATA%/AluminumManager/r2-config.properties` với ACL chủ sở hữu; API chỉ trả endpoint, bucket, Access Key ID và cờ đã cấu hình. Endpoint chỉ chấp nhận S3 API của Cloudflare R2.
 
+Launcher `scripts/dev-web.ps1` dùng hồ sơ web cố định để tái sử dụng cấu hình R2 và khóa phục hồi qua các lần khởi động lại. Launcher báo lỗi trước khi chạy backend nếu tài khoản thực thi thiếu quyền đọc các tệp đã lưu. Hồ sơ web có thể chọn riêng bằng `-ProfilePath`.
+
 Bản backup mới là `.ndbak`: SQL V2 và ảnh được nén GZIP, mã hóa AES-256-GCM bằng khóa 256 bit riêng của máy, ghi qua file tạm rồi đổi tên. Khóa lưu DPAPI ở `%APPDATA%/AluminumManager/backup-recovery-key.bin`; Admin phải xuất khóa và cất ngoài PC. Máy mới có thể nhập lại khóa, không ghi đè khóa đã tồn tại. Backup cũ `.sql` không tự tải lên cloud.
 
 Sau khi backup thành công, tác vụ nền thử tải `.ndbak` cùng manifest lên R2; lịch thử lại mỗi 5 phút. Mỗi lần đồng bộ kiểm tra checksum local, giải mã thử, và HEAD object sau upload. Danh sách object R2 độc lập với `backup_logs`. Admin có thể đồng bộ, tải xuống, kiểm tra giải mã, và dựng database thử bằng Flyway. Database thử có tên `aluminum_restore_*`; ảnh được viết vào thư mục staging riêng. Không ghi đè database đang làm việc. Desktop hỗ trợ chuyển sang database staging đã xác minh và quay lại database trước; API restore trực tiếp tiếp tục trả 503.
