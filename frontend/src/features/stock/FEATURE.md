@@ -183,6 +183,7 @@ Dòng phiếu nhập cho nhập đơn giá hoặc thành tiền. Giá trị vừ
 Phiếu nhập ngoài đã xác nhận còn dư nợ có nút Trả nợ trong popup nhà cung cấp. Ngày thực trả quyết định tháng ghi sổ. Số đã trả và còn phải trả được tải lại sau khi ghi thành công.
 
 Phiếu nhập nhà cung cấp tự điền Người giao theo tên nhà cung cấp khi ô còn trống hoặc đang dùng tên tự điền. Có thể sửa tên người giao trực tiếp trên phiếu.
+Ô Nhà cung cấp trong phiếu nhập hỗ trợ tìm theo tên có dấu hoặc không dấu. Ví dụ, gõ `nha` sẽ gợi ý **Nhôm Nhà**. Khi chọn, form dùng tên đã lưu trong danh mục.
 
 Ô Khối lượng trên phiếu nhập nhận 4193,5 hoặc 4193.5 cho 4193 kg và 500 g. Khi rời ô, hiển thị 4,193.5 kg với dấu phẩy hàng nghìn và dấu chấm thập phân.
 

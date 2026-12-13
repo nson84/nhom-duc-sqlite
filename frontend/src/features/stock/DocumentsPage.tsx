@@ -793,7 +793,9 @@ function EditorModal({
   const distributionMonthlyWeight = monthlyPurchase || distributionSaleWeight;
   const saleProducts = products.filter(product => !commonAluminum || product.productCode !== commonCode);
   const normalizeProductName = (name: string) => name.trim().normalize("NFC").toLocaleLowerCase();
-  const productSearchText = (name: string) => normalizeProductName(name).normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+  const searchText = (name: string) => normalizeProductName(name).normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+  const matchesName = (input: string, option?: { value?: string }) =>
+    searchText(option?.value ?? "").includes(searchText(input));
   const manualSalePrice = kind === "SALE" && commonAluminum;
   const dailyProductPrice = sellByKg && !monthly && (!document || document.items[0]?.pricingBasis === "KG");
   const storedPricingBasis = Form.useWatch("pricingBasis", { form, preserve: true }) ?? (!document && kind === "SALE" ? "KG" : sellByKg ? "LINE" : "TON");
@@ -1726,7 +1728,7 @@ function EditorModal({
           ) : (
             <Form.Item name="counterpartyName" label={workshopBuyback ? "Khách bán lại nhôm" : text.counterparty} rules={workshopBuyback ? requiredNameRules("Nhập tên người bán lại nhôm", 200) : optionalNameRules(200)}>
               <AutoComplete style={{ width: 240 }} options={suppliers.map(({ name }) => ({ value: name }))}
-                filterOption={(input, option) => (option?.value ?? "").toLocaleLowerCase("vi").includes(input.toLocaleLowerCase("vi"))}>
+                filterOption={matchesName}>
                 <Input maxLength={200} />
               </AutoComplete>
             </Form.Item>
@@ -2187,7 +2189,7 @@ function EditorModal({
                           placement="bottomLeft"
                           builtinPlacements={{ bottomLeft: { points: ["tl", "bl"], offset: [0, 4], overflow: { adjustX: true, adjustY: false, shiftY: false } } }}
                           getPopupContainer={trigger => trigger.ownerDocument.body}
-                          filterOption={(input, option) => productSearchText(option?.value ?? "").includes(productSearchText(input))}
+                          filterOption={matchesName}
                           onChange={(name: string) => {
                             const product = saleProducts.find(entry => normalizeProductName(entry.name) === normalizeProductName(name));
                             const list: EditorValues["items"] = [...form.getFieldValue("items")];
