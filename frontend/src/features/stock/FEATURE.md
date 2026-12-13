@@ -172,6 +172,8 @@ Trong **Nhập kho** bên Xưởng, có thể tích từng phiếu nhập nháp 
 
 Phiếu nhập nhà cung cấp có ô cước vận chuyển. Khi xác nhận, hệ thống tự lập khoản chi cùng ngày, liên kết phiếu nhập. Tổng tiền hàng, công nợ và thanh toán nhà cung cấp tính riêng.
 
+Ở cả Xưởng và Phân phối, nếu tổng tiền hàng trên form phiếu nhập còn lẻ đúng 500 đ thì trừ 500 đ vào tổng. Form nhiều ngày chỉ trừ một lần, ưu tiên phân bổ vào phiếu cuối form. Khoản làm tròn được lưu vào giảm giá cấp phiếu và hiện trong chi tiết. Đơn giá, thành tiền từng dòng và cước vận chuyển giữ theo số đã nhập. Form phiếu nhập chưa có ô giảm giá thủ công. Khoản nhà cung cấp giảm khi trả nợ được ghi riêng trong luồng thanh toán.
+
 Ô Nhà cung cấp gợi ý tên trong danh mục. Khi lưu phiếu có tên mới, app mời lưu hồ sơ cùng số điện thoại và ghi chú rồi gắn hồ sơ với phiếu.
 
 Trang Nhà cung cấp dùng cửa sổ xem phiếu nhập và lịch sử thanh toán ngay tại trang, kèm thao tác Trả nợ khi còn dư nợ.

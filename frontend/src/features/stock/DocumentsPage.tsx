@@ -26,7 +26,7 @@ import { AppActionButton, appButtonStyle } from "../../components/AppButtons";
 import { PagedTable, ResponsiveTable as Table } from "../../components/PagedTable";
 import { LiveSearch } from "../../components/LiveSearch";
 import { ApiError, toApiError } from "../../services/error-handler";
-import { formatMoney, halfThousandRoundingDiscount } from "../../utils/money";
+import { allocateRoundingDiscount, formatMoney, halfThousandRoundingDiscount } from "../../utils/money";
 import {
   bindDraftUnloadGuard,
   clearSessionDraft,
@@ -861,7 +861,7 @@ function EditorModal({
       issuedBy: values.issuedBy,
       receivedBy: values.receivedBy,
       reason: document?.reason ?? undefined,
-      discountAmount: kind === "SALE" ? values.discountAmount ?? 0 : document?.discountAmount ?? 0,
+      discountAmount: values.discountAmount ?? document?.discountAmount ?? 0,
       paymentMethod: document?.paymentMethod ?? undefined,
       notes: kind === "SALE" ? values.notes : document?.notes ?? undefined,
       idempotencyKey: document ? undefined : requestKey,
@@ -1319,8 +1319,9 @@ function EditorModal({
     return lineKg(item) / priceFactors[pricingBasis] * (sharedPrice ?? 0);
   };
   const saleDiscount = Form.useWatch("discountAmount", form) ?? 0;
-  const subtotal = items.reduce((sum, item) =>
-    sum + (kind === "PURCHASE" ? purchaseLineTotal(item) : saleLineTotal(item)), 0);
+  const purchaseSubtotal = (purchaseItems: EditorValues["items"]) =>
+    purchaseItems.reduce((sum, item) => sum + Number(purchaseLineTotal(item).toFixed(4)), 0);
+  const subtotal = kind === "PURCHASE" ? purchaseSubtotal(items) : items.reduce((sum, item) => sum + saleLineTotal(item), 0);
   const discount = kind === "SALE" ? monthly ? items.reduce((sum, item) => sum + (item.saleDiscount ?? 0), 0) : saleDiscount : document?.discountAmount ?? 0;
   const saleLinePayable = (item: EditorValues["items"][number]) =>
     Math.max(0, Number((saleLineTotal(item) - (item.saleDiscount ?? 0)).toFixed(4)));
@@ -1331,7 +1332,9 @@ function EditorModal({
       : saleItems.reduce((sum, item) => sum + saleLineTotal(item), 0) - documentDiscount;
     return halfThousandRoundingDiscount(payable);
   };
-  const roundingTotal = saleRounding(items, saleDiscount);
+  const roundingTotal = kind === "PURCHASE"
+    ? halfThousandRoundingDiscount(subtotal - discount)
+    : saleRounding(items, saleDiscount);
   const totalKg = items.reduce((sum, item) => sum + (distributionMonthlyWeight ? Math.max(0, netPurchaseKg(item)) : lineKg(item)), 0);
 
   const finishMonthlySupplier = () => {
@@ -1613,8 +1616,14 @@ function EditorModal({
                 dayItems.push(item);
                 itemsByDay.set(day, dayItems);
               }
-              const documents = Array.from(itemsByDay, ([day, dayItems]) => buildDocumentInput({
+              const days = [...itemsByDay];
+              const roundingByDay = allocateRoundingDiscount(
+                days.map(([, dayItems]) => purchaseSubtotal(dayItems)),
+                halfThousandRoundingDiscount(purchaseSubtotal(values.items)),
+              );
+              const documents = days.map(([day, dayItems], index) => buildDocumentInput({
                 ...values, documentDate: dayjs(day), items: dayItems,
+                discountAmount: roundingByDay[index],
                 freightAmount: dayItems.reduce((sum, item) => sum + (item.groupFreight ?? 0), 0),
               }, `${idempotencyKey}-${day}`));
               const saved = await saveMonthlyPurchases(documents);
@@ -1624,13 +1633,9 @@ function EditorModal({
               return;
             }
             if (monthly) {
-              const roundingByItem = new Map<number, number>();
-              let remainingRounding = saleRounding(values.items, 0);
-              for (let index = values.items.length - 1; index >= 0 && remainingRounding > 0; index--) {
-                const allocated = Math.min(remainingRounding, saleLinePayable(values.items[index]));
-                roundingByItem.set(index, allocated);
-                remainingRounding = Number((remainingRounding - allocated).toFixed(4));
-              }
+              const roundingByItem = monthlyPurchase
+                ? allocateRoundingDiscount(values.items.map(purchaseLineTotal), halfThousandRoundingDiscount(purchaseSubtotal(values.items)))
+                : allocateRoundingDiscount(values.items.map(saleLinePayable), saleRounding(values.items, 0));
               const documents = values.items.map((item, index) => {
                 const first = { ...item, weightInputUnit: "kg" as const, quantityDocument: distributionMonthlyWeight ? netPurchaseKg(item) : lineKg(item) };
                 const exactSaleTotal = distributionMonthlySale ? saleLineTotal(item) : undefined;
@@ -1640,7 +1645,7 @@ function EditorModal({
                 if (!deliveryDay) throw new ApiError("Nhập ngày giao hợp lệ cho từng dòng.");
                 return buildDocumentInput({
                   ...values, documentDate: deliveryDay, pricingBasis: exactSaleTotal != null ? "LINE" : "KG",
-                  discountAmount: Number(((item.saleDiscount ?? 0) + (roundingByItem.get(index) ?? 0)).toFixed(4)),
+                  discountAmount: Number(((monthlyPurchase ? 0 : item.saleDiscount ?? 0) + roundingByItem[index]).toFixed(4)),
                   sharedPrice: item.unitPrice, freightAmount: item.groupFreight,
                   items: [{ ...first, unitPrice: exactSaleTotal ?? first.unitPrice }],
                 }, idempotencyKey + "-" + index);
@@ -1651,8 +1656,10 @@ function EditorModal({
               onSaved(last, true);
               return;
             }
-            const documentDiscount = values.discountAmount ?? 0;
-            const rounding = saleRounding(values.items, documentDiscount);
+            const documentDiscount = values.discountAmount ?? document?.discountAmount ?? 0;
+            const rounding = kind === "PURCHASE"
+              ? halfThousandRoundingDiscount(purchaseSubtotal(values.items) - documentDiscount)
+              : saleRounding(values.items, documentDiscount);
             const saved = await saveDraftDocument(
               rounding ? { ...values, discountAmount: Number((documentDiscount + rounding).toFixed(4)) } : values,
               isDistributionSale,
@@ -2404,13 +2411,13 @@ function EditorModal({
               <InputNumber {...vndInputNumberProps} placeholder="0" />
               </Form.Item>
             </details>}
-            {(discount > 0 || roundingTotal > 0) && <div style={{textAlign:"center"}}>
-              Tiền hàng {formatMoney(subtotal)}
-              {discount > 0 && <> · Giảm giá {formatMoney(discount)}</>}
-              {roundingTotal > 0 && <> · Giảm do làm tròn {formatMoney(roundingTotal)}</>}
-            </div>}
           </>
         )}
+        {(discount > 0 || roundingTotal > 0) && <div style={{textAlign:"center"}}>
+          Tiền hàng {formatMoney(subtotal)}
+          {discount > 0 && <> · Giảm giá {formatMoney(discount)}</>}
+          {roundingTotal > 0 && <> · Giảm do làm tròn {formatMoney(roundingTotal)}</>}
+        </div>}
         {(kind === "SALE" && commonAluminum || monthlyPurchase) && <div>Tổng khối lượng: <b>{monthlyPurchase
           ? distributionPurchaseKgFormat.format(totalKg) : formatQtyInput(totalKg)} kg</b></div>}
         <div style={{ textAlign: "center", fontSize: 16, marginTop: 16 }}>
@@ -2793,7 +2800,7 @@ export function StockDocumentDetailModal({
         ]}
       />
       <div style={{ textAlign: "center", marginTop: 16, lineHeight: 1.9 }}>
-        {kind === "SALE" && doc.discountAmount > 0 && <div>Tiền hàng {formatMoney(doc.subtotal)} · Giảm giá {formatMoney(doc.discountAmount)}</div>}
+        {doc.discountAmount > 0 && <div>Tiền hàng {formatMoney(doc.subtotal)} · Giảm giá {formatMoney(doc.discountAmount)}</div>}
         <div style={{ fontSize: 16 }}>{kind === "PURCHASE" || workshopSale ? "Tổng tiền hàng" : "Tổng thanh toán"}: <b>{formatMoney(doc.totalAmount)}</b></div>
         {(doc.freightAmount ?? 0) > 0 && <div>Cước vận chuyển: <b>{formatMoney(doc.freightAmount ?? 0)}</b></div>}
         {!workshopSale && confirmed && !doc.internal ? (

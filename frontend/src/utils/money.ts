@@ -15,3 +15,15 @@ export function formatMoney(value: number | string | null | undefined): string {
 export function halfThousandRoundingDiscount(total: number): number {
   return Number(total.toFixed(4)) % 1_000 === 500 ? 500 : 0;
 }
+
+/** Allocate the batch discount starting from the last voucher with a payable balance. */
+export function allocateRoundingDiscount(payableAmounts: readonly number[], discount: number): number[] {
+  const allocations = payableAmounts.map(() => 0);
+  let remaining = discount;
+  for (let index = payableAmounts.length - 1; index >= 0 && remaining > 0; index--) {
+    const allocated = Math.min(remaining, Number(payableAmounts[index].toFixed(4)));
+    allocations[index] = allocated;
+    remaining = Number((remaining - allocated).toFixed(4));
+  }
+  return allocations;
+}
