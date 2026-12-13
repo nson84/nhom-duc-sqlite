@@ -2053,9 +2053,9 @@ function EditorModal({
                         </Form.Item> : <Form.Item label="Sản phẩm"><Input readOnly value={rawProduct?.name ?? "Nhôm"} /></Form.Item>}
                         <Form.Item name={[field.name, "quantityDocument"]} label="Tổng cân (kg)" validateFirst rules={positiveDecimalRules}>
                           <InputNumber<number> {...qtyInputNumberProps}
-                            min={monthlyPurchase ? qtyInputNumberProps.min : undefined}
+                            min={undefined}
                             formatter={(value, info) => info.userTyping ? info.input
-                              : value == null ? "" : distributionPurchaseKgFormat.format(Number(value))}
+                              : String(value ?? "") === "" ? "" : distributionPurchaseKgFormat.format(Number(value))}
                             parser={value => value?.trim() ? parsePurchaseWeightInput(value) : NaN} />
                         </Form.Item>
                         <Form.Item name={[field.name, "wireKg"]} label="Khối lượng dây (kg)"

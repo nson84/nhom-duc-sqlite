@@ -186,6 +186,8 @@ Phiếu nhập nhà cung cấp tự điền Người giao theo tên nhà cung c�
 
 Ô Khối lượng trên phiếu nhập nhận 4193,5 hoặc 4193.5 cho 4193 kg và 500 g. Khi rời ô, hiển thị 4,193.5 kg với dấu phẩy hàng nghìn và dấu chấm thập phân.
 
+Ô **Tổng cân (kg)** khi lập phiếu nhập Phân phối giữ giá trị trống hoặc 0 khi chuyển sang ô khác. Khối lượng hợp lệ vẫn phải lớn hơn 0 để lưu phiếu.
+
 Bảng dòng hàng trong chi tiết phiếu nhập hiển thị sản phẩm, đơn vị, số lượng, đơn giá và thành tiền.
 
 Khi vào ô Khối lượng, app chọn sẵn giá trị để nhập đè. Sau khi rời ô, số nguyên như 12287 hiển thị thành 12,287 kg.
