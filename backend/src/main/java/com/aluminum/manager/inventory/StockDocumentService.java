@@ -182,7 +182,7 @@ public class StockDocumentService {
 			sql.append(" ORDER BY d.trashed_at DESC, d.id DESC LIMIT 500");
 		} else {
 			sql.append(" ORDER BY d.document_date DESC, d.id DESC");
-			if (!(completeRange && working != null && "SALE".equals(type) && shops.isDistribution())) {
+			if (!(completeRange && working != null && "SALE".equals(type))) {
 				sql.append(" LIMIT 500");
 			}
 		}

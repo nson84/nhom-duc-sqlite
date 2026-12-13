@@ -223,7 +223,7 @@ Khi ghi trả nợ Phân phối, `amount` là tiền thực trả và `discountA
 
 `PUT /api/v1/suppliers/{id}/payments/{paymentId}/date` dùng `paymentId` từ lịch sử trả nợ Phân phối, nhận `previousDate` và `date` dạng `YYYY-MM-DD`. Cập nhật ngày của mọi dòng chi thuộc lần trả trong cùng giao dịch, giữ nguyên số tiền và phân bổ. Trả lỗi nếu ngày đã được sửa sang ngày khác kể từ khi mở form, chưa mở tháng, đã chốt sổ tháng hoặc đã chốt kỳ. Ngày mới từ ngày nhập muộn nhất đến hôm nay.
 
-`GET /api/v1/stock-documents` nhận `completeRange=true` để trả đủ phiếu bán bên Phân phối trong `workingYear` và phạm vi `from` đến `to` nếu được truyền. Bộ lọc thùng rác và các danh sách mặc định vẫn giới hạn 500 kết quả.
+`GET /api/v1/stock-documents` nhận `completeRange=true` để trả đủ phiếu bán của sổ đang chọn trong `workingYear` và phạm vi `from` đến `to` nếu được truyền. Bộ lọc thùng rác và các danh sách mặc định vẫn giới hạn 500 kết quả.
 
 Danh sách chứng từ kho trả thêm `quantityKg` cho tổng khối lượng thực của mỗi phiếu.
 

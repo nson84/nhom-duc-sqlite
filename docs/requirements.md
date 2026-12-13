@@ -16,6 +16,8 @@ Admin có thể khôi phục về bản trống trên desktop sau khi xác nhậ
 
 Thu chi và Báo cáo cho phép xem toàn bộ khoảng ngày của kỳ đang mở, kể cả khi kỳ kéo dài quá 400 ngày.
 
+Bán hàng của Xưởng và Phân phối có thể xem từng tháng hoặc cả kỳ đã chọn. Bộ lọc danh sách độc lập với tháng làm việc dùng khi lập phiếu.
+
 Một máy Windows, hai sổ Xưởng và Phân phối; các vai trò Admin, Xưởng và Phân phối. Phần mềm quản lý sản phẩm, phiếu nhập/bán, khách mua, nhân sự xưởng, thu chi, báo cáo và sao lưu. Admin chỉ quản lý Sao lưu và Cài đặt; phân phối do chủ quản lý, không có nhân viên hay tiền công.
 
 Màn xác nhận mật khẩu sau lần đầu hoặc reset cho phép dùng lại mật khẩu hiện tại. Backend chỉ xóa cờ bắt buộc sau khi xác thực mật khẩu hiện tại thành công; nếu dùng cùng mật khẩu thì hash không đổi.

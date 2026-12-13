@@ -176,25 +176,21 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const [purchaseMonth, setPurchaseMonth] = useState<string>();
   const [saleMonth, setSaleMonth] = useState<string>();
   const [purchaseSource, setPurchaseSource] = useState<"standard" | "customer">("standard");
-  const distributionSales = kind === "SALE" && shop === "DISTRIBUTION";
-  const hasListMonthFilter = kind === "PURCHASE" || distributionSales;
   const workingPeriod = useMemo(() => yearPeriod && visiblePeriod(yearPeriod, workingYear.month), [yearPeriod, workingYear.month]);
   const listPeriod = useMemo(() => {
     if (!yearPeriod || yearPeriod.closed || !yearPeriod.plannedEnd) return yearPeriod;
     return { ...yearPeriod, periodTo: yearPeriod.plannedEnd };
   }, [yearPeriod]);
   const listMonthOptions = [{ value: "", label: "Cả kỳ" }];
-  if (hasListMonthFilter && listPeriod?.started) {
+  if (listPeriod?.started) {
     const end = dayjs(listPeriod.periodTo);
     for (let month = dayjs(listPeriod.periodFrom).startOf("month"); !month.isAfter(end, "month"); month = month.add(1, "month")) {
       listMonthOptions.push({ value: month.format("YYYY-MM"), label: month.format("MM/YYYY") });
     }
   }
-  const requestedMonth = (distributionSales ? saleMonth : purchaseMonth) ?? workingYear.month ?? "";
+  const requestedMonth = (kind === "SALE" ? saleMonth : purchaseMonth) ?? workingYear.month ?? "";
   const selectedListMonth = listMonthOptions.some(option => option.value === requestedMonth) ? requestedMonth : "";
-  const displayedPeriod = useMemo(() => hasListMonthFilter
-    ? listPeriod && visiblePeriod(listPeriod, selectedListMonth)
-    : workingPeriod, [hasListMonthFilter, listPeriod, selectedListMonth, workingPeriod]);
+  const displayedPeriod = listPeriod && visiblePeriod(listPeriod, selectedListMonth);
   const viewFrom = displayedPeriod?.started ? displayedPeriod.periodFrom : undefined;
   const viewTo = displayedPeriod?.started ? displayedPeriod.periodTo : undefined;
   const [monthStatus, setMonthStatus] = useState<MonthStatus>("NOT_OPEN");
@@ -211,7 +207,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const [selectedDraftIds, setSelectedDraftIds] = useState<number[]>([]);
   const [confirmingDrafts, setConfirmingDrafts] = useState(false);
   const isConfirmableDraft = (row: DocumentSummary) => row.status === "DRAFT" && !row.internal &&
-    ((kind === "SALE" && !distributionSales) || row.documentDate.slice(0, 7) === workingYear.month);
+    row.documentDate.slice(0, 7) === workingYear.month;
   const confirmableDrafts = rows.filter(isConfirmableDraft);
   const workshopPurchases = kind === "PURCHASE" && shop === "MANUFACTURING";
   const canConfirmDrafts = canWrite && monthStatus === "OPEN" && !workingPeriod?.closed &&
@@ -280,7 +276,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
           q: query || undefined,
           from: viewFrom,
           to: viewTo,
-          completeRange: distributionSales || undefined,
+          completeRange: kind === "SALE" || undefined,
         }),
         kind === "PURCHASE" ? getSummary(viewFrom, viewTo) : Promise.resolve(null),
         kind === "PURCHASE" && shop === "MANUFACTURING" ? listBuybackLots().catch(error => {
@@ -298,7 +294,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [kind, listFilter, query, shop, viewFrom, viewTo, purchaseSource, distributionSales]);
+  }, [kind, listFilter, query, shop, viewFrom, viewTo, purchaseSource]);
 
   useEffect(() => {
     void load();
@@ -385,7 +381,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
         ) : (
           <LiveSearch value={query} onChange={setQuery} placeholder="Tìm số phiếu hoặc tên nhà cung cấp" style={{ width: 400 }} suggestions={rows.flatMap((r) => [r.documentCode, r.counterpartyName ?? ""])} />
         )}
-        {hasListMonthFilter && <Select
+        <Select
           aria-label={`Lọc ${draftLabel} theo tháng`}
           style={{ width: 135 }}
           placement="bottomLeft"
@@ -397,7 +393,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
           disabled={!listPeriod?.started}
           value={selectedListMonth}
           onChange={kind === "PURCHASE" ? setPurchaseMonth : setSaleMonth}
-        />}
+        />
         {viewFrom && viewTo && <Tag color="blue">{periodInfo.name}: {dayjs(viewFrom).format("DD/MM/YYYY")} – {dayjs(viewTo).format("DD/MM/YYYY")}</Tag>}
         <Select
           style={{ width: 220 }}

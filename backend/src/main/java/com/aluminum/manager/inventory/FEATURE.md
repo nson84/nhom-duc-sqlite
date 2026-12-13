@@ -64,7 +64,7 @@ V69 chuẩn hóa nguồn phiếu nhập/bán ngoài về **Ghi từ sổ**, gồ
 
 Phân phối sửa ngày thực trả qua `PUT /api/v1/suppliers/{id}/payments/{paymentId}/date`. Cập nhật ngày trên toàn bộ dòng chi của cùng lần trả trong một giao dịch và ghi nhật ký ngày cũ, ngày mới. Kiểm tra ngày phiếu nhập, ngày hiện tại, tháng đã mở, bản chốt tháng và bản chốt kỳ ở hai ngày. Giữ nguyên số tiền và phân bổ.
 
-Danh sách phiếu bán bên Phân phối có thể lấy đủ kết quả trong kỳ đã chọn để phân trang ở giao diện. API vẫn giới hạn danh sách mặc định và thùng rác ở 500 phiếu.
+Danh sách phiếu bán của Xưởng và Phân phối có thể lấy đủ kết quả trong phạm vi kỳ đã chọn để phân trang ở giao diện. API vẫn giới hạn danh sách mặc định và thùng rác ở 500 phiếu.
 
 V67 lưu khoản nhà cung cấp giảm khi trả nợ bên Phân phối trên từng dòng phân bổ. Tổng đã tất toán gồm tiền thực trả và khoản giảm. Sổ thu chi dùng số tiền thực trả.
 

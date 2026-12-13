@@ -166,7 +166,7 @@ Khi chốt sổ tháng Phân phối qua màn Chốt sổ tháng, cùng số cân
 
 Nhập kho có bộ lọc theo tháng hoặc cả kỳ, mặc định theo tháng ở Tổng quan. Khoảng xem áp dụng cho danh sách phiếu, lịch sử nhập nội bộ và công nợ từ phiếu nhập. Xưởng hiển thị khối lượng đã nhập từ khách trong khoảng này, tính từ các lô đã xác nhận còn hiệu lực. Ngày lập phiếu vẫn theo tháng làm việc. Màn chi tiết mở từ lịch sử nội bộ chỉ xem.
 
-Danh sách phiếu Bán hàng bên Phân phối mặc định xem tháng làm việc ở Tổng quan. Có thể chọn **Cả kỳ** hoặc tháng khác trong kỳ và tìm kiếm trong khoảng đang xem. Bảng phân trang toàn bộ kết quả trong khoảng này, với phiếu đã chuyển vào thùng rác xem ở bộ lọc riêng. Chọn tháng xem không đổi tháng làm việc. Khi xác nhận hàng loạt, chỉ chọn được phiếu nháp của tháng làm việc đang mở. Bán hàng bên Xưởng tiếp tục hiển thị chứng từ trong phần giao giữa tháng và kỳ đã chọn.
+Danh sách phiếu Bán hàng của Xưởng và Phân phối mặc định xem tháng làm việc ở Tổng quan. Có thể chọn **Cả kỳ** hoặc tháng khác trong kỳ và tìm kiếm trong khoảng đang xem. Bảng phân trang toàn bộ kết quả trong khoảng này, với phiếu đã chuyển vào thùng rác xem ở bộ lọc riêng. Chọn tháng xem không đổi tháng làm việc. Khi xác nhận hàng loạt, chỉ chọn được phiếu nháp của tháng làm việc đang mở.
 
 Trong **Nhập kho** bên Xưởng, có thể tích từng phiếu nhập nháp hoặc chọn tất cả phiếu nháp hợp lệ trong kết quả đang lọc. Nút **Xác nhận phiếu đã chọn** mở hộp thoại kiểm tra số phiếu và tổng tiền trước khi xác nhận. Mỗi lần xác nhận tối đa 500 phiếu của tháng làm việc đang mở.
 

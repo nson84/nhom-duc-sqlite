@@ -236,6 +236,16 @@ class StockLifecycleSqliteTest {
 
 	@Test
 	void distributionSalesListIncludesAllRowsOfSelectedPeriodAcrossMonths() {
+		assertCompleteSalesListAcrossMonths();
+	}
+
+	@Test
+	void workshopSalesListIncludesAllRowsOfSelectedPeriodAcrossMonths() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		assertCompleteSalesListAcrossMonths();
+	}
+
+	private void assertCompleteSalesListAcrossMonths() {
 		jdbc.update("""
 				WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 502)
 				INSERT INTO stock_documents(shop_id, document_code, document_type, document_date)
