@@ -13,7 +13,7 @@ Tồn kho Xưởng hiển thị sáu ô theo kỳ đã chọn ở Tổng quan. T
 Danh sách phiếu, tồn kho và bảng dòng hàng cuộn ngang riêng khi cần; modal nhập/bán ở cửa sổ thấp cuộn phần thân, giữ nút lưu/đóng ở footer trong màn hình.
 Hàng đầu biểu mẫu phiếu giữ chiều cao nhãn nhất quán để các ô Nguồn phiếu, Ngày phiếu và Người nhập cùng mép trên.
 
-Khi tạo phiếu nhập bên Xưởng, ô **Người nhập** mặc định là Hải và có thể đổi trước khi lưu.
+Khi tạo phiếu nhập bên Xưởng hoặc Phân phối, ô **Người nhập** mặc định là Hải và có thể đổi trước khi lưu.
 Trong chi tiết phiếu, nút Sửa cạnh ngày thanh toán có nền cam.
 Ngày thu hoặc trả sớm nhất là ngày lập phiếu và phải thuộc kỳ đang mở khi ghi khoản mới. Chi tiết phiếu đánh dấu khoản cũ có ngày thanh toán trước ngày lập phiếu để đối chiếu và sửa bằng nút **Sửa**.
 Form ghi thanh toán mặc định lấy ngày lập phiếu. Nếu phiếu thuộc kỳ trước, form gợi ý ngày đầu khoảng làm việc đang chọn. Người dùng có thể đổi sang ngày thực trả trước khi lưu.
