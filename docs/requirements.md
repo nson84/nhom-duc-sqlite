@@ -42,6 +42,7 @@ Phiếu mới dùng Nhôm chung. Phiếu nhập và bán Phân phối tự dùng
 - Phân phối giữ lịch sử giá nhập chuẩn theo ngày và snapshot trên dòng phiếu để tra cứu giá nhập. Giá tham khảo không thay đổi giá thực tế của phiếu nhập. Phiếu bán xưởng có thể gắn dòng phiếu nhập làm giá nhôm tham chiếu; không dùng giá đó làm giá vốn hằng ngày.
 - Trong danh mục, nhập hoặc sửa giá nhập chuẩn theo tấn và giá bán kg, tạ, tấn ở form loại nhôm. Lịch sử lưu cả bốn mức khi tạo loại hoặc đổi giá. Có thể áp dụng lại bộ giá đã lưu đầy đủ kể từ hôm nay.
 - Nhập tay đơn giá thực tế trên phiếu nhập theo kg, tạ hoặc tấn. Giá được lưu trên phiếu.
+- Khi lưu phiếu bán ở Xưởng hoặc Phân phối, nếu tổng thanh toán sau giảm giá còn lẻ đúng 500 đ so với nghìn đồng thì trừ 500 đ vào tổng thanh toán. Một form lập nhiều phiếu áp dụng phần trừ một lần trên tổng cả đợt.
 - Mỗi phiếu nhập là một đợt; phiếu bán xưởng ghi khối lượng thành phẩm thực giao và khách mua. Báo cáo năm cộng kg theo khách và toàn xưởng; phiếu bán xưởng mới không trừ tồn kho theo ngày.
 - Phiếu nhập ngoài và phiếu bán tự ghi nguồn **Ghi từ sổ** ở cả hai sổ. Ngày giao dịch được nhập riêng trên phiếu.
 - Cuối năm cân nguyên liệu theo loại nhôm. Giá trị nguyên liệu được phân bổ vào các dòng nhập đã xác nhận, chưa đảo, theo thứ tự mới nhất trước; thiếu thì lấy tiếp dòng cũ. Nếu lịch sử nhập không đủ kg, hiện hệ thống báo lỗi và chưa có màn nhập lớp tồn đầu kỳ theo loại. Các nhóm phế liệu chưa bán, hàng đang làm, thành phẩm chưa bán lưu kg và giá trị riêng.

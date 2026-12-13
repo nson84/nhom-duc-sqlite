@@ -232,7 +232,7 @@ Phiếu bán mở form Thêm khách hàng khi bấm tạo với tên mới. Sau 
 
 Phiếu bán khách có ghi chú giao nhận trong từng dòng hàng và giảm giá trực tiếp. Các ô này thu gọn mặc định. Khi nhập cả tháng, mở mục tùy chọn trên từng dòng để nhập giảm giá cho phiếu tương ứng. Chi tiết và bản in hiển thị ghi chú, tiền hàng, giảm giá và tổng sau giảm.
 
-Khi lập nhiều phiếu bán bên Xưởng, chỉ làm tròn **Tổng thanh toán**. Nếu tổng sau giảm giá còn đúng 500 đ lẻ so với nghìn đồng, form trừ 500 đ một lần và lưu khoản chênh vào giảm giá khi lưu cả đợt, ưu tiên phiếu ở cuối form. Thành tiền hiển thị từng dòng giữ theo giá và giảm giá của dòng.
+Cả Xưởng và Phân phối chỉ làm tròn **Tổng thanh toán** phiếu bán. Nếu tổng sau giảm giá còn đúng 500 đ lẻ so với nghìn đồng, form trừ 500 đ một lần và lưu khoản chênh vào giảm giá của phiếu. Khi lập nhiều phiếu trong một form, mức trừ áp dụng một lần cho tổng cả đợt và ưu tiên phiếu ở cuối form. Thành tiền hiển thị từng dòng giữ theo giá và giảm giá của dòng.
 
 Dòng sản phẩm bán mới để trống khối lượng cho đến khi người dùng nhập.
 

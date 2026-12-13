@@ -1322,11 +1322,16 @@ function EditorModal({
   const subtotal = items.reduce((sum, item) =>
     sum + (kind === "PURCHASE" ? purchaseLineTotal(item) : saleLineTotal(item)), 0);
   const discount = kind === "SALE" ? monthly ? items.reduce((sum, item) => sum + (item.saleDiscount ?? 0), 0) : saleDiscount : document?.discountAmount ?? 0;
-  const workshopPayable = (item: EditorValues["items"][number]) =>
+  const saleLinePayable = (item: EditorValues["items"][number]) =>
     Math.max(0, Number((saleLineTotal(item) - (item.saleDiscount ?? 0)).toFixed(4)));
-  const workshopRounding = (saleItems: EditorValues["items"]) =>
-    workshopMonthlySale ? halfThousandRoundingDiscount(saleItems.reduce((sum, item) => sum + workshopPayable(item), 0)) : 0;
-  const roundingTotal = workshopRounding(items);
+  const saleRounding = (saleItems: EditorValues["items"], documentDiscount: number) => {
+    if (kind !== "SALE") return 0;
+    const payable = monthly
+      ? saleItems.reduce((sum, item) => sum + saleLinePayable(item), 0)
+      : saleItems.reduce((sum, item) => sum + saleLineTotal(item), 0) - documentDiscount;
+    return halfThousandRoundingDiscount(payable);
+  };
+  const roundingTotal = saleRounding(items, saleDiscount);
   const totalKg = items.reduce((sum, item) => sum + (distributionMonthlyWeight ? Math.max(0, netPurchaseKg(item)) : lineKg(item)), 0);
 
   const finishMonthlySupplier = () => {
@@ -1620,9 +1625,9 @@ function EditorModal({
             }
             if (monthly) {
               const roundingByItem = new Map<number, number>();
-              let remainingRounding = workshopRounding(values.items);
+              let remainingRounding = saleRounding(values.items, 0);
               for (let index = values.items.length - 1; index >= 0 && remainingRounding > 0; index--) {
-                const allocated = Math.min(remainingRounding, workshopPayable(values.items[index]));
+                const allocated = Math.min(remainingRounding, saleLinePayable(values.items[index]));
                 roundingByItem.set(index, allocated);
                 remainingRounding = Number((remainingRounding - allocated).toFixed(4));
               }
@@ -1646,7 +1651,12 @@ function EditorModal({
               onSaved(last, true);
               return;
             }
-            const saved = await saveDraftDocument(values, isDistributionSale);
+            const documentDiscount = values.discountAmount ?? 0;
+            const rounding = saleRounding(values.items, documentDiscount);
+            const saved = await saveDraftDocument(
+              rounding ? { ...values, discountAmount: Number((documentDiscount + rounding).toFixed(4)) } : values,
+              isDistributionSale,
+            );
             message.success(document?.status === "CONFIRMED" ? "Đã sửa phiếu" : kind === "PURCHASE" ? "Đã tạo phiếu nhập" : "Đã lưu phiếu");
             if (
               kind === "SALE" &&
