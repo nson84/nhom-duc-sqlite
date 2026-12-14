@@ -122,7 +122,7 @@ test('prints one table per sale month, full receipts, service charges and a fina
   assert.equal((html.match(/Tổng trong tháng/g) ?? []).length, 2);
   assert.match(html, /Tháng 03\/2026[\s\S]*PX-001[\s\S]*PX-002[\s\S]*Giảm giá trên phiếu[\s\S]*Tổng trong tháng[\s\S]*1\.500 đ[\s\S]*Tháng 05\/2026/);
   assert.match(html, /Phí dịch vụ[\s\S]*Gia công[\s\S]*Lịch sử trả tiền[\s\S]*Khách &lt;A&gt;<\/td>\s*<td>Hải[\s\S]*Tiền mặt[\s\S]*Khách B<\/td>\s*<td>Thuấn[\s\S]*Chuyển khoản/);
-  assert.match(html, /Còn phải trả<\/td><td>1\.400 đ<\/td><\/tr><\/tbody><\/table>\s*<\/body>/);
+  assert.match(html, /Còn phải trả<\/td><td>1\.400 đ<\/td><\/tr><\/tbody><\/table>\s*<\/main><\/body>/);
   assert.doesNotMatch(html, /Tháng 04\/2026/);
   const withAdvance = buildDebtStatement({
     ...input, from: '2026-03-01', to: '2026-05-31', opening: 0, closing: -220,

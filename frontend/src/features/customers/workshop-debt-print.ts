@@ -63,7 +63,7 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
     month.amount += Number(doc.totalAmount);
     months.set(key, month);
   }
-  const monthlyTables = [...months].map(([key, month]) => `<section><h3 style="break-after:avoid">Tháng ${key.slice(5)}/${key.slice(0, 4)}</h3>
+  const monthlyTables = [...months].map(([key, month]) => `<section><h3>Tháng ${key.slice(5)}/${key.slice(0, 4)}</h3>
     ${printTable(["Số phiếu", "Ngày bán", "Sản phẩm", "Khối lượng", "Đơn giá", "Thành tiền"],
       month.lines.join("") + `<tr class="total"><td colspan="3">Tổng trong tháng</td><td>${formatKg(month.kg)} kg</td><td></td><td>${printMoney(month.amount)}</td></tr>`)}</section>`).join("");
 
@@ -76,9 +76,11 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
   const offsets = sum("Bù trừ công nợ");
   const balanceLabel = statement.closing < 0 ? "Khách còn dư" : "Còn phải trả";
 
-  return printPage(workshopDebtPrintTitle, `<h1 style="text-align:center">${workshopDebtPrintTitle}</h1>
-    <p style="text-align:center"><strong>Xưởng Nhôm</strong> · Khách hàng ${printEscape(customerName)}</p>
-    <p style="text-align:center">${includeSettled ? "Bảng kê đầy đủ" : "Bảng kê phần còn nợ"} · ${printDate(from)} – ${printDate(to)}</p>
+  return printPage(workshopDebtPrintTitle, `<main class="workshop-debt"><header class="workshop-debt-header">
+    <h1>${workshopDebtPrintTitle}</h1>
+    <p><strong>Xưởng Nhôm</strong> · Khách hàng ${printEscape(customerName)}</p>
+    <p>${includeSettled ? "Bảng kê đầy đủ" : "Bảng kê phần còn nợ"} · ${printDate(from)} – ${printDate(to)}</p>
+    </header>
     <h2>Tiền hàng theo tháng</h2>
     ${monthlyTables || "<p>Không có phiếu bán trong phần này</p>"}
     ${statement.charges.length ? `<h2>Phí dịch vụ</h2>
@@ -103,6 +105,6 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
       ${summaryRow("Đã trả", -sum("Đã thu") || 0)}
       ${debtDiscount ? summaryRow("Đã giảm nợ", -debtDiscount) : ""}
       ${offsets ? summaryRow("Đã bù trừ công nợ", -offsets) : ""}
-      <tr class="total"><td>${balanceLabel}</td><td>${printMoney(Math.abs(statement.closing))}</td></tr>`)}
-  `);
+      <tr class="total debt-balance${statement.closing > 0 ? " debt-balance-due" : ""}"><td>${balanceLabel}</td><td>${printMoney(Math.abs(statement.closing))}</td></tr>`)}
+  </main>`);
 }

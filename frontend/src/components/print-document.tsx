@@ -26,6 +26,26 @@ export function printPage(title: string, body: string, landscape = false) {
     .payment-method-transfer{color:#1e40af;background:#dbeafe;border-color:#91b9ed}
     .payment-method-other{color:#475569;background:#f1f5f9}
     .total{font-weight:bold;background:#e8eef5}.muted{color:#52657d}.warn{color:#9b1c1c;font-weight:bold}
+    .workshop-debt{color:#1a2e42;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+    .workshop-debt-header{text-align:center;border-top:2mm solid #1d4568;border-bottom:1px solid #a9bed1;background:#f2f7fb;padding:5mm 4mm;break-inside:avoid}
+    .workshop-debt-header h1{color:#163d60;font-size:20pt;margin-bottom:2mm}
+    .workshop-debt-header p:last-child{color:#435c73;font-size:10pt;margin-bottom:0}
+    .workshop-debt h2{color:#163d60;border-color:#9eb6cc;break-after:avoid}
+    .workshop-debt h3{color:#214e70;border-left:1mm solid #4c7da3;background:#edf4fa;padding:1.5mm 2.5mm;break-after:avoid}
+    .workshop-debt table{font-size:10pt;font-variant-numeric:tabular-nums}
+    .workshop-debt th,.workshop-debt td{border-color:#b8c9d8}
+    .workshop-debt th{background:#dceaf6;color:#163d60}
+    .workshop-debt tbody tr{break-inside:avoid}
+    .workshop-debt tbody tr:nth-child(even):not(.total) td{background:#f5f8fb}
+    .workshop-debt .total td{background:#e4eff8;color:#123959;border-top:1.5pt solid #6f95b3}
+    .workshop-debt section th:nth-child(1){width:22%}
+    .workshop-debt section th:nth-child(2){width:15%}
+    .workshop-debt section th:nth-child(3){width:21%}
+    .workshop-debt section th:nth-child(4){width:12%}
+    .workshop-debt section th:nth-child(5){width:14%}
+    .workshop-debt section th:nth-child(6){width:16%}
+    .workshop-debt .debt-balance td{background:#dceee9;color:#12483f;border-top-color:#4a8375;padding-block:2.5mm;font-size:12pt}
+    .workshop-debt .debt-balance-due td{background:#fff0d9;color:#623e17;border-top-color:#a36c2d}
     @media print{.screen-only{display:none!important}}
     @media screen{body{max-width:${landscape ? "297mm" : "210mm"};margin:auto;padding:15mm;background:white}}
   </style></head><body>${body}</body></html>`;

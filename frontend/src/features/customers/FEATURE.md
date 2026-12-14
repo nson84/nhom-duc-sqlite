@@ -143,7 +143,7 @@ Bảng kê nợ tách các đợt có khoảng đối chiếu đã ghi và số 
 
 Bản xem trước bảng kê Xưởng mặc định hiện đầy đủ phiếu và giao dịch trong khoảng in, kể cả các đợt đã tất toán. Sau bảng tiền hàng theo tháng là phí dịch vụ nếu có, lịch sử từng lần trả (ngày thực nhận, người trả, người nhận, phương thức và số tiền), giảm nợ và bù trừ nếu có. Cuối bản in là tổng kết công nợ, gồm số dư đầu kỳ nếu có và dòng **Còn phải trả** hoặc **Khách còn dư**. **In phần còn nợ** dùng cùng bố cục và bỏ các đợt đã tất toán được đối chiếu.
 
-Bản xem trước bảng kê nợ có hai nút In phần hiện tại và In lịch sử. Bản in lịch sử hiện đầy đủ phiếu và khoản đã thu theo đợt tất toán. Nút này khả dụng khi có đợt đã tất toán trong khoảng đã chọn.
+Bảng kê nợ Xưởng dùng tiêu đề xanh đậm, nền xen kẽ trong bảng và nền nhấn cho tổng tháng. Số còn phải trả có nền hổ phách nhạt, số dư trả trước hoặc số phải trả bằng 0 có nền xanh ngọc nhạt. Nhãn và viền phân biệt các dòng tổng khi in đen trắng.
 
 Trong chi tiết lần thu Phân phối đã phân bổ vào hóa đơn, **Sửa phiếu thu** cho sửa ngày, phương thức, người trả, người nhận và ghi chú. Chỉ lần thu gắn một hóa đơn và không có tiền trả trước mới sửa được số tiền.
 
