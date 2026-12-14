@@ -7,7 +7,7 @@ import type { BankAccount } from "../settings/bank-accounts-api";
 import type { ShopSettings } from "../settings/settings-api";
 import { KG_PER_TA, KG_PER_TON } from "../products/product-stock-unit";
 import type { StatementItem } from "./workshop-debt-print";
-import { DebtStatementMismatch, renderMonthlyDebtCalculation, type StatementReceipt } from "./debt-statement";
+import { DebtStatementMismatch, renderMonthlyDebtCalculation, shouldPrintDebtReduction, type StatementReceipt } from "./debt-statement";
 import type { CustomerDocument, CustomerSummary } from "./customers-api";
 
 function paymentMethodLabel(raw: string | null | undefined): string {
@@ -136,8 +136,10 @@ export async function buildDebtListHtml(params: {
     }).join("");
     const sales = docs.reduce((sum, doc) => sum + Number(doc.totalAmount), 0);
     const collected = receipts.reduce((sum, row) => sum + Number(row.amount), 0);
-    const discounts = receipts.reduce((sum, row) => sum + Number(row.discount ?? 0), 0);
-    balance = Number((opening + sales - collected - discounts).toFixed(4));
+    const discounts = receipts.map(row => Number(row.discount ?? 0));
+    const totalDiscounts = discounts.reduce((sum, amount) => sum + amount, 0);
+    const printedDiscounts = discounts.filter(shouldPrintDebtReduction).reduce((sum, amount) => sum + amount, 0);
+    balance = Number((opening + sales - collected - totalDiscounts).toFixed(4));
     const monthLabel = dayjs(month + "-01").format("MM/YYYY");
     return `<section><h2>Tháng ${monthLabel}</h2>
       <p>Số dư đầu tháng: <b>${balanceText(opening)} · ${formatMoney(Math.abs(opening))}</b></p>
@@ -152,7 +154,7 @@ export async function buildDebtListHtml(params: {
           <td>${escapeHtml(paymentMethodLabel(row.method)) || "—"}</td><td>${formatMoney(row.amount)}</td></tr>`).join("")}
         <tr class="total"><td colspan="4">Tổng đã trả</td><td>${formatMoney(collected)}</td></tr></tbody></table>`
         : "<p>Không có lần trả trong tháng.</p>"}
-      ${renderMonthlyDebtCalculation({ month, from, sales, opening, collected, adjustments: discounts,
+      ${renderMonthlyDebtCalculation({ month, from, sales, opening, collected, adjustments: printedDiscounts,
         adjustmentLabel: "Giảm nợ trong tháng", closing: balance, formatAmount: formatMoney })}
     </section>`;
   }).join("");

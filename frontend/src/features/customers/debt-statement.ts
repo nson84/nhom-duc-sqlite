@@ -20,6 +20,10 @@ type Credit = { date: string; code: string; amount: number; label: string };
 
 export class DebtStatementMismatch extends Error {}
 
+export function shouldPrintDebtReduction(amount: number) {
+  return amount > 50_000;
+}
+
 export function renderMonthlyDebtCalculation({ month, from, sales, opening, services = 0, collected, adjustments,
   adjustmentLabel, closing, formatAmount }: {
   month: string;

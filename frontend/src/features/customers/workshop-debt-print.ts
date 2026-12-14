@@ -1,7 +1,7 @@
 import { printDate, printEscape, printMoney, printPage } from "../../components/print-document";
 import { formatStockItemPrice } from "../stock/document-print";
 import type { DocumentItem } from "../stock/stock-api";
-import { DebtStatementMismatch, renderMonthlyDebtCalculation, type buildDebtStatement, type StatementReceipt } from "./debt-statement";
+import { DebtStatementMismatch, renderMonthlyDebtCalculation, shouldPrintDebtReduction, type buildDebtStatement, type StatementReceipt } from "./debt-statement";
 
 export const workshopDebtPrintTitle = "BẢNG KÊ CÔNG NỢ";
 
@@ -92,6 +92,8 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
     const collected = payments.reduce((sum, row) => sum + row.amount, 0);
     const adjusted = adjustments.reduce((sum, row) => sum + row.amount, 0);
     balance = Number((opening + month.sales + serviceTotal - collected - adjusted).toFixed(4));
+    const printedAdjustments = adjustments.filter(row => row.label !== "Giảm nợ" || shouldPrintDebtReduction(row.amount));
+    const printedAdjustmentTotal = printedAdjustments.reduce((sum, row) => sum + row.amount, 0);
     return `<section><h2>Tháng ${key.slice(5)}/${key.slice(0, 4)}</h2>
     ${balanceLine("Số dư đầu tháng", opening, "month-opening")}
     ${month.lines.length ? printTable(["Số phiếu", "Ngày bán", "Sản phẩm", "Khối lượng", "Đơn giá", "Thành tiền"],
@@ -106,17 +108,18 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
         <td>${printEscape(entry?.receiver?.trim() || "—")}</td><td>${printEscape(paymentMethodLabel(entry?.method))}</td>
         <td>${printMoney(row.amount)}</td></tr>`;
     }).join("") + `<tr class="total"><td colspan="4">Tổng đã trả</td><td>${printMoney(collected)}</td></tr>`)}` : "<p>Không có lần trả trong tháng.</p>"}
-    ${adjustments.length ? `<h3>Giảm nợ và bù trừ</h3>${printTable(["Ngày", "Khoản", "Số tiền"], adjustments.map(row => `<tr><td>${printDate(row.date.slice(0, 10))}</td>
+    ${printedAdjustments.length ? `<h3>Giảm nợ và bù trừ</h3>${printTable(["Ngày", "Khoản", "Số tiền"], printedAdjustments.map(row => `<tr><td>${printDate(row.date.slice(0, 10))}</td>
       <td>${printEscape(row.label)}</td><td>${printMoney(row.amount)}</td></tr>`).join(""))}` : ""}
     ${renderMonthlyDebtCalculation({ month: key, from, sales: month.sales, opening, services: serviceTotal,
-      collected, adjustments: adjusted, adjustmentLabel: "Giảm nợ và bù trừ", closing: balance, formatAmount: printMoney })}</section>`;
+      collected, adjustments: printedAdjustmentTotal, adjustmentLabel: "Giảm nợ và bù trừ", closing: balance, formatAmount: printMoney })}</section>`;
   }).join("");
   if (Math.abs(balance - statement.closing) > 0.0001) {
     throw new DebtStatementMismatch("Số dư các tháng chưa khớp với tổng công nợ. Hãy tải lại dữ liệu trước khi in.");
   }
   const sum = (label: string) => credits.filter(row => row.label === label).reduce((total, row) => total + row.amount, 0);
   const summaryRow = (label: string, amount: number) => `<tr><td>${label}</td><td>${printMoney(amount)}</td></tr>`;
-  const debtDiscount = sum("Giảm nợ");
+  const debtDiscount = credits.filter(row => row.label === "Giảm nợ" && shouldPrintDebtReduction(row.amount))
+    .reduce((total, row) => total + row.amount, 0);
   const offsets = sum("Bù trừ công nợ");
   const balanceLabel = statement.closing < 0 ? "Khách còn dư" : "Còn phải trả";
 

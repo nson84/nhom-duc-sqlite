@@ -108,11 +108,12 @@ test('prints one table per sale month, full receipts, service charges and a fina
   const documents = [
     { ...invoice, totalAmount: 1000 },
     { ...invoice, id: 2, documentCode: 'PX-002', documentDate: '2026-03-28', totalAmount: 500 },
-    { ...invoice, id: 3, documentCode: 'PX-003', documentDate: '2026-05-02', totalAmount: 1900 },
+    { ...invoice, id: 3, documentCode: 'PX-003', documentDate: '2026-05-02', totalAmount: 51_902 },
   ];
   const receipts = [
     { ...receipt, date: '2026-05-03', amount: 400, discount: 20, payer: 'Khách <A>', receiver: 'Hải', method: 'CASH' },
     { ...receipt, date: '2026-04-03', code: 'PT-002', transactionId: 2, amount: 1700, payer: 'Khách B', receiver: 'Thuấn', method: 'TRANSFER' },
+    { ...receipt, date: '2026-05-05', code: 'PT-003', transactionId: 3, amount: 1, discount: 50_001 },
   ];
   const charges = [{ code: 'DV-001', date: '2026-03-05', amount: 50, description: 'Gia công' }];
   const statement = buildDebtStatement({
@@ -129,7 +130,10 @@ test('prints one table per sale month, full receipts, service charges and a fina
   assert.equal((html.match(/Giảm giá trên phiếu/g) ?? []).length, 1);
   assert.match(html, /Tháng 03\/2026[\s\S]*PX-001[\s\S]*PX-002[\s\S]*Tổng tiền hàng tháng[\s\S]*1\.500 đ[\s\S]*Phí dịch vụ[\s\S]*Gia công[\s\S]*Tổng tiền hàng trong tháng 3<\/th><td>1\.500 đ[\s\S]*Nợ chuyển từ tháng 2<\/th><td>\+ 100 đ[\s\S]*Phí dịch vụ<\/th><td>\+ 50 đ[\s\S]*Tổng nợ còn lại trong tháng 3<\/th><td>1\.650 đ/);
   assert.match(html, /Tháng 04\/2026[\s\S]*Còn nợ · 1\.650 đ[\s\S]*Không phát sinh tiền hàng[\s\S]*03\/04\/2026[\s\S]*Khách B<\/td>\s*<td>Thuấn[\s\S]*Chuyển khoản[\s\S]*Nợ chuyển từ tháng 3<\/th><td>\+ 1\.650 đ[\s\S]*Khách đã trả trong tháng<\/th><td>− 1\.700 đ[\s\S]*Khách còn dư cuối tháng 4<\/th><td>50 đ/);
-  assert.match(html, /Tháng 05\/2026[\s\S]*Số dư đầu tháng <strong>Khách còn dư · 50 đ[\s\S]*Giảm giá trên phiếu<\/td><td>-10\.000 đ[\s\S]*Khách &lt;A&gt;<\/td>\s*<td>Hải[\s\S]*Tiền mặt[\s\S]*Tiền dư chuyển từ tháng 4<\/th><td>− 50 đ[\s\S]*Khách đã trả trong tháng<\/th><td>− 400 đ[\s\S]*Giảm nợ và bù trừ<\/th><td>− 50 đ[\s\S]*Tổng nợ còn lại trong tháng 5<\/th><td>1\.400 đ/);
+  assert.match(html, /Tháng 05\/2026[\s\S]*Số dư đầu tháng <strong>Khách còn dư · 50 đ[\s\S]*Giảm giá trên phiếu<\/td><td>-10\.000 đ[\s\S]*Khách &lt;A&gt;<\/td>\s*<td>Hải[\s\S]*Tiền mặt[\s\S]*Tiền dư chuyển từ tháng 4<\/th><td>− 50 đ[\s\S]*Khách đã trả trong tháng<\/th><td>− 401 đ[\s\S]*Giảm nợ và bù trừ<\/th><td>− 50\.031 đ[\s\S]*Tổng nợ còn lại trong tháng 5<\/th><td>1\.400 đ/);
+  assert.match(html, /Giảm nợ<\/td><td>50\.001 đ/);
+  assert.doesNotMatch(html, /Giảm nợ<\/td><td>20 đ/);
+  assert.match(html, /Đã giảm nợ<\/td><td>-50\.001 đ/);
   assert.match(html, /Còn phải trả<\/td><td>1\.400 đ<\/td><\/tr><\/tbody><\/table>\s*<\/main><\/body>/);
   const withAdvance = buildDebtStatement({
     ...input, from: '2026-03-01', to: '2026-05-31', opening: 0, closing: -220,
@@ -137,5 +141,6 @@ test('prints one table per sale month, full receipts, service charges and a fina
   });
   const advanceHtml = renderWorkshopDebtStatement({ ...printInput, statement: withAdvance });
   assert.doesNotMatch(advanceHtml, /<h3>Phí dịch vụ/);
+  assert.doesNotMatch(advanceHtml, /Giảm nợ và bù trừ|Đã giảm nợ/);
   assert.match(advanceHtml, /Khách còn dư<\/td><td>220 đ/);
 });
