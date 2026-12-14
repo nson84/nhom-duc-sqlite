@@ -188,6 +188,7 @@ Hồi quy xác nhận mật khẩu bắt buộc: nhập đúng mật khẩu hi�
 - `EncryptedBackupCodecTest`: round-trip Unicode, GZIP, sai khóa và archive bị sửa.
 - `RecoveryKeyServiceTest`: khóa tồn tại sau khởi động lại, xuất/nhập máy mới, từ chối ghi đè.
 - `R2CloudServiceTest`: khóa không trả lại từ API/cấu hình và endpoint ngoài R2 bị chặn.
+- `CloudBackupServiceTest`: kho R2 giả lập giữ 50 archive mới nhất theo thời điểm tạo, dọn kèm manifest, giữ tệp khác và bản local, bỏ qua lượt dọn khi lỗi tải hoặc thiếu manifest của bản cần giữ, và không tải lại bản đã quá cũ.
 - `CloudBackupServiceTest`: mock S3, upload archive + manifest, xác minh và không upload trùng.
 - `StagedRestoreServiceTest`: URL database thử không trỏ vào database đang dùng.
 - `StagedRestoreMysqlIT` chạy riêng khi đặt `ALUMINUM_TEST_DB_URL` (phải trỏ tên `aluminum_backup_test` trên `127.0.0.1`), `ALUMINUM_TEST_DB_USERNAME`, `ALUMINUM_TEST_DB_PASSWORD`; test tạo một database mới `aluminum_restore_*`, không xóa database nào. Không chạy mặc định nếu thiếu biến môi trường.

@@ -313,6 +313,9 @@ export function BackupsPage() {
         finally { setSyncingCloud(false); }
       }}>Đồng bộ R2 ngay</Button> : null}
 
+      {cloud?.configured && cloudStatus?.retentionLimit && <Typography.Paragraph type="secondary">
+        R2 giữ {cloudStatus.retentionLimit} bản sao lưu mới nhất. Bản cũ được dọn sau khi xác minh các bản cần giữ.
+      </Typography.Paragraph>}
       {cloudObjects.length ? <PagedTable<CloudObject> rowKey="key" dataSource={cloudObjects}
         columns={[
           { title: "Bản trên R2", dataIndex: "key" },

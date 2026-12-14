@@ -131,8 +131,8 @@ Mục lục [feature.md](feature.md) dẫn tới tài liệu từng module và m
 | POST | `/backups/blank/prepare` | Admin gửi `{"confirmed":true}` để tạo và xác minh bản sao bảo vệ cục bộ, rồi dựng SQLite trống. Trả `prepared` và `protectionPath` để desktop thực hiện chuyển |
 | GET/PUT | `/backups/cloud` | Xem/lưu R2 endpoint, bucket, Access Key ID; Secret Access Key chỉ nhận khi ghi |
 | POST | `/backups/cloud/test` | Kiểm tra kết nối R2 |
-| GET | `/backups/cloud/status`, `/backups/cloud/objects` | Trạng thái đồng bộ và danh sách object trên R2 |
-| POST | `/backups/cloud/sync` | Thử tải các bản `.ndbak` còn chờ lên R2 |
+| GET | `/backups/cloud/status`, `/backups/cloud/objects` | Trạng thái đồng bộ gồm `retentionLimit` và danh sách object trên R2 |
+| POST | `/backups/cloud/sync` | Đồng bộ trong nhóm 50 bản `.ndbak` mới nhất và dọn bản R2 cũ cùng manifest khi tải và xác minh thành công. Kết quả đếm số archive mới đã tải. |
 | POST | `/backups/cloud/download?key=...` | Tải archive từ R2 về máy, kiểm tra checksum |
 | POST | `/backups/cloud/verify`, `/backups/cloud/prepare` | Body `{key,recoveryKey}`; kiểm tra hoặc dựng database thử từ cloud |
 | GET | `/backups/recovery-key` | Xuất khóa phục hồi để cất ngoài máy |

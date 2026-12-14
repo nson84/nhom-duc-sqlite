@@ -6,7 +6,7 @@ Khách có thể thanh toán hết số nợ của nhiều hóa đơn trong mộ
 
 Trong cùng một sổ, tra tên khách và kiểm tra trùng tên dùng cùng quy tắc so sánh, bỏ qua khác biệt hoa thường và dấu thanh. SQLite V49 dừng nâng cấp nếu dữ liệu cũ có tên xung đột và giữ nguyên các hồ sơ cùng phiếu liên quan.
 
-Ứng dụng dọn các bản `.ndbak` trên máy vượt quá 50 bản thành công mới nhất của database hiện tại trong thư mục đang cấu hình, sau khi lần sao lưu mới thành công. Bản trên R2 có vòng đời riêng.
+Ứng dụng dọn các bản `.ndbak` trên máy vượt quá 50 bản thành công mới nhất của database hiện tại trong thư mục đang cấu hình, sau khi lần sao lưu mới thành công. Trên R2, mỗi lượt đồng bộ chỉ xét 50 bản mới nhất theo thời điểm tạo, tính chung các bản trên máy và trên R2. Chỉ dọn bản cũ cùng manifest khi lượt tải không có lỗi và 50 bản cần giữ đã qua kiểm tra trên R2.
 
 Tổng quan có chế độ theo tháng và từ ngày bắt đầu kỳ đến hôm nay hoặc tới ngày chốt với kỳ đã đóng. Bảng lãi gộp hóa đơn ở hai sổ nhóm theo ngày lập phiếu hoặc tháng, tính doanh thu bán ngoài trừ giá vốn vật tư trước các khoản chi hoạt động và tiền công.
 

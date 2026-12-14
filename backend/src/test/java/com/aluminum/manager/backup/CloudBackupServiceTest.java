@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -18,11 +19,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 class CloudBackupServiceTest {
 	@TempDir Path directory;
@@ -114,6 +120,7 @@ class CloudBackupServiceTest {
 			return List.of(mapper.mapRow(rs, 0));
 		});
 		S3Client s3 = mock(S3Client.class);
+		when(s3.listObjectsV2(any(ListObjectsV2Request.class))).thenReturn(ListObjectsV2Response.builder().build());
 		Set<String> stored = new HashSet<>();
 		when(s3.headObject(any(HeadObjectRequest.class))).thenAnswer(inv -> {
 			HeadObjectRequest request = inv.getArgument(0);
@@ -134,5 +141,80 @@ class CloudBackupServiceTest {
 		assertEquals(2, stored.size());
 		assertEquals(0, service.syncPending());
 		verify(s3, times(2)).putObject(any(PutObjectRequest.class), any(software.amazon.awssdk.core.sync.RequestBody.class));
+	}
+
+	@Test void keepsNewest50ByCreationTimeAndSkipsCleanupUntilUploadsAndKeptPairsAreVerified() throws Exception {
+		byte[] key = new byte[32];
+		EncryptedBackupCodec codec = new EncryptedBackupCodec();
+		RecoveryKeyService recovery = mock(RecoveryKeyService.class);
+		when(recovery.key()).thenReturn(key);
+		Path latest = directory.resolve("aluminum-manual-20261214-120100-000.ndbak");
+		codec.encrypt("-- ALUMINUM_MANAGER_BACKUP_V2\n-- ALUMINUM_MANAGER_BACKUP_END\n".getBytes(), key, latest);
+		Path oldest = Files.copy(latest, directory.resolve("aluminum-startup-20261214-115900-000.ndbak"));
+		long size = Files.size(latest);
+		String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(latest)));
+		JdbcTemplate jdbc = mock(JdbcTemplate.class);
+		when(jdbc.query(anyString(), any(RowMapper.class))).thenAnswer(inv -> {
+			RowMapper<?> mapper = inv.getArgument(1);
+			var newestRow = mock(java.sql.ResultSet.class);
+			var oldestRow = mock(java.sql.ResultSet.class);
+			when(newestRow.getString(1)).thenReturn(latest.toString());
+			when(oldestRow.getString(1)).thenReturn(oldest.toString());
+			when(newestRow.getString(2)).thenReturn(checksum);
+			when(oldestRow.getString(2)).thenReturn(checksum);
+			return List.of(mapper.mapRow(newestRow, 0), mapper.mapRow(oldestRow, 1));
+		});
+		S3Client s3 = mock(S3Client.class);
+		Set<String> stored = new HashSet<>();
+		String oldFirst = "backups/" + oldest.getFileName();
+		String oldSecond = "backups/aluminum-scheduled-20261214-120000-000.ndbak";
+		String missingManifest = "backups/aluminum-scheduled-20261214-120050-000.ndbak.manifest.json";
+		stored.addAll(List.of(oldFirst, oldFirst + ".manifest.json", "backups/handcrafted.ndbak", "backups/keep.txt"));
+		for (int i = 0; i <= 50; i++) {
+			String archive = "backups/aluminum-scheduled-20261214-1200%02d-000.ndbak".formatted(i);
+			stored.add(archive);
+			if (!(archive + ".manifest.json").equals(missingManifest)) stored.add(archive + ".manifest.json");
+		}
+		when(s3.listObjectsV2(any(ListObjectsV2Request.class))).thenAnswer(inv -> ListObjectsV2Response.builder()
+				.contents(stored.stream().map(name -> S3Object.builder().key(name).size(size)
+						.lastModified(name.equals(oldFirst) ? Instant.ofEpochSecond(2) : Instant.ofEpochSecond(1)).build()).toList()).build());
+		when(s3.headObject(any(HeadObjectRequest.class))).thenAnswer(inv -> {
+			HeadObjectRequest request = inv.getArgument(0);
+			if (!stored.contains(request.key())) throw S3Exception.builder().statusCode(404).build();
+			return HeadObjectResponse.builder().contentLength(size).metadata(Map.of("sha256", checksum)).build();
+		});
+		when(s3.putObject(any(PutObjectRequest.class), any(software.amazon.awssdk.core.sync.RequestBody.class)))
+				.thenThrow(software.amazon.awssdk.core.exception.SdkClientException.create("Test network disconnect"))
+				.thenAnswer(inv -> { stored.add(((PutObjectRequest) inv.getArgument(0)).key()); return PutObjectResponse.builder().build(); });
+		when(s3.deleteObject(any(DeleteObjectRequest.class))).thenAnswer(inv -> {
+			stored.remove(((DeleteObjectRequest) inv.getArgument(0)).key());
+			return DeleteObjectResponse.builder().build();
+		});
+		R2CloudService cloud = new R2CloudService(mock(SecretProtector.class), directory.resolve("unused")) {
+			@Override public Settings settings() { return new Settings("https://example", "bucket", "id", true); }
+			@Override <T> T withClient(Function<S3Client, T> action) { return action.apply(s3); }
+		};
+		CloudBackupService service = new CloudBackupService(jdbc, cloud, codec, recovery);
+		assertEquals(0, service.syncPending());
+		verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
+		assertEquals(1, service.syncPending());
+		verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
+		assertNotNull(service.status().lastError());
+		stored.add(missingManifest);
+		assertEquals(0, service.syncPending());
+		assertNull(service.status().lastError());
+		assertFalse(stored.contains(oldFirst));
+		assertFalse(stored.contains(oldFirst + ".manifest.json"));
+		assertFalse(stored.contains(oldSecond));
+		assertFalse(stored.contains(oldSecond + ".manifest.json"));
+		assertFalse(stored.contains("backups/aluminum-scheduled-20261214-120001-000.ndbak"));
+		assertTrue(stored.contains("backups/" + latest.getFileName()));
+		assertTrue(stored.contains("backups/handcrafted.ndbak"));
+		assertTrue(stored.contains("backups/keep.txt"));
+		assertEquals(50, stored.stream().filter(name -> name.endsWith(".ndbak") && !name.endsWith("handcrafted.ndbak")).count());
+		assertTrue(Files.isRegularFile(oldest));
+		assertEquals(0, service.status().pending());
+		assertEquals(0, service.syncPending());
+		verify(s3, times(3)).putObject(any(PutObjectRequest.class), any(software.amazon.awssdk.core.sync.RequestBody.class));
 	}
 }

@@ -8,14 +8,22 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -23,9 +31,18 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @Service
 public class CloudBackupService {
+	private static final int CLOUD_BACKUP_LIMIT = 50;
+	private static final Pattern MANAGED_KEY = Pattern.compile("backups/aluminum-[a-z-]+-([0-9]{8}-[0-9]{6}-[0-9]{3})\\.ndbak");
+	private static final Comparator<String> NEWEST_FIRST = Comparator.comparing(CloudBackupService::backupTimestamp)
+			.thenComparing(Comparator.naturalOrder()).reversed();
+	private static final String MANIFEST_SUFFIX = ".manifest.json";
+	private static final String SYNC_ERROR = "Có bản sao chưa đồng bộ; chưa dọn các bản cũ trên R2";
+	private static final String PRUNE_ERROR = "Chưa dọn được bản cũ trên R2; kiểm tra quyền xóa và trạng thái các bản cần giữ";
 	public record CloudObject(String key, long size, Instant uploadedAt) {}
-	public record CloudStatus(boolean configured, int pending, String latestKey, String lastError) {}
-	private record LocalBackup(Path path, String checksum) {}
+	public record CloudStatus(boolean configured, int pending, String latestKey, String lastError, int retentionLimit) {}
+	private record LocalBackup(Path path, String checksum) {
+		String key() { return "backups/" + path.getFileName(); }
+	}
 
 	private final JdbcTemplate jdbc;
 	private final R2CloudService cloud;
@@ -43,76 +60,136 @@ public class CloudBackupService {
 	}
 
 	public CloudStatus status() {
-		if (!cloud.settings().configured()) return new CloudStatus(false, localBackups().size(), null, null);
+		List<LocalBackup> local = localBackups();
+		if (!cloud.settings().configured())
+			return new CloudStatus(false, uploadCandidates(local, List.of()).size(), null, null, CLOUD_BACKUP_LIMIT);
 		try {
 			List<CloudObject> objects = list();
-			var keys = objects.stream().map(CloudObject::key).collect(java.util.stream.Collectors.toSet());
-			long pending = localBackups().stream().filter(b -> !keys.contains("backups/" + b.path().getFileName())).count();
+			var keys = objects.stream().map(CloudObject::key).collect(Collectors.toSet());
+			long pending = uploadCandidates(local, objects).stream().filter(b -> !keys.contains(b.key())).count();
 			return new CloudStatus(true, (int) pending,
-					objects.isEmpty() ? null : objects.get(0).key(), lastError);
+					objects.isEmpty() ? null : objects.get(0).key(), lastError, CLOUD_BACKUP_LIMIT);
 		} catch (Exception e) {
-			return new CloudStatus(true, localBackups().size(), null, "Không truy cập được R2; sẽ thử lại khi có kết nối");
+			return new CloudStatus(true, uploadCandidates(local, List.of()).size(), null,
+					"Không truy cập được R2; sẽ thử lại khi có kết nối", CLOUD_BACKUP_LIMIT);
 		}
 	}
 
 	public List<CloudObject> list() {
 		if (!cloud.settings().configured()) return List.of();
 		String bucket = cloud.settings().bucket();
-		return cloud.withClient(client -> {
-			List<CloudObject> result = new ArrayList<>();
-			String token = null;
-			do {
-				var page = client.listObjectsV2(ListObjectsV2Request.builder().bucket(bucket)
-						.prefix("backups/").continuationToken(token).build());
-				for (var object : page.contents()) {
-					if (object.key().endsWith(".ndbak"))
-						result.add(new CloudObject(object.key(), object.size(), object.lastModified()));
-				}
-				token = page.nextContinuationToken();
-			} while (token != null);
-			result.sort((a, b) -> b.uploadedAt().compareTo(a.uploadedAt()));
-			return result;
-		});
+		return cloud.withClient(client -> list(client, bucket));
+	}
+
+	private static List<CloudObject> list(S3Client client, String bucket) {
+		List<CloudObject> result = new ArrayList<>();
+		String token = null;
+		do {
+			var page = client.listObjectsV2(ListObjectsV2Request.builder().bucket(bucket)
+					.prefix("backups/").continuationToken(token).build());
+			for (var object : page.contents()) {
+				if (object.key().endsWith(".ndbak"))
+					result.add(new CloudObject(object.key(), object.size(), object.lastModified()));
+			}
+			token = page.nextContinuationToken();
+		} while (token != null);
+		result.sort((a, b) -> b.uploadedAt().compareTo(a.uploadedAt()));
+		return result;
 	}
 
 	public synchronized int syncPending() {
-		if (!cloud.settings().configured()) return 0;
-		String bucket = cloud.settings().bucket();
+		var settings = cloud.settings();
+		if (!settings.configured()) return 0;
+		try {
+			return cloud.withClient(client -> sync(client, settings));
+		} catch (RuntimeException e) {
+			lastError = SYNC_ERROR;
+			return 0;
+		}
+	}
+
+	private int sync(S3Client client, R2CloudService.Settings settings) {
+		if (!settings.equals(cloud.settings())) throw new IllegalStateException("Cấu hình R2 đã thay đổi");
+		String bucket = settings.bucket();
+		List<CloudObject> existing = list(client, bucket);
 		int uploaded = 0;
 		boolean failed = false;
-		for (LocalBackup backup : localBackups()) {
-			if (!Files.isRegularFile(backup.path())) continue;
-			String key = "backups/" + backup.path().getFileName();
+		for (LocalBackup backup : uploadCandidates(localBackups(), existing)) {
 			try {
-				if (!backup.checksum().equalsIgnoreCase(sha256(backup.path())))
-					throw new IllegalStateException("Checksum bản local không khớp");
-				codec.decrypt(backup.path(), recoveryKey.key(), OutputStream.nullOutputStream());
-				Boolean changed = cloud.withClient(client -> {
-					var head = headOrNull(client, bucket, key);
-					if (head != null && backup.checksum().equalsIgnoreCase(head.metadata().get("sha256"))
-							&& head.contentLength() == backup.path().toFile().length()) {
-						putManifestIfMissing(client, bucket, key, backup);
-						return Boolean.FALSE;
-					}
-					try {
-						client.putObject(PutObjectRequest.builder().bucket(bucket).key(key)
-								.metadata(Map.of("sha256", backup.checksum(), "format", "ndbak-v1"))
-								.contentType("application/octet-stream").build(), RequestBody.fromFile(backup.path()));
-						var verified = client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
-						if (!backup.checksum().equalsIgnoreCase(verified.metadata().get("sha256"))
-								|| verified.contentLength() != backup.path().toFile().length())
-							throw new IllegalStateException("R2 trả về kích thước hoặc checksum không khớp");
-						putManifestIfMissing(client, bucket, key, backup);
-					} catch (Exception e) { throw new IllegalStateException("Không đồng bộ được bản sao lưu", e); }
-					return Boolean.TRUE;
-				});
-				if (Boolean.TRUE.equals(changed)) uploaded++;
+				if (upload(client, bucket, backup)) uploaded++;
 			} catch (Exception e) {
 				failed = true;
 			}
 		}
-		lastError = failed ? "Có bản sao chưa đồng bộ; thử lại khi kết nối R2 hoạt động" : null;
+		lastError = failed ? SYNC_ERROR : null;
+		if (!failed && existing.stream().filter(object -> isManaged(object.key())).count() + uploaded > CLOUD_BACKUP_LIMIT) {
+			try {
+				pruneCloud(client, settings);
+			} catch (RuntimeException e) {
+				lastError = PRUNE_ERROR;
+			}
+		}
 		return uploaded;
+	}
+
+	private boolean upload(S3Client client, String bucket, LocalBackup backup) throws IOException {
+		String key = backup.key();
+		var head = headOrNull(client, bucket, key);
+		boolean changed = head == null;
+		if (changed) {
+			if (!backup.checksum().equalsIgnoreCase(sha256(backup.path())))
+				throw new IllegalStateException("Checksum bản local không khớp");
+			codec.decrypt(backup.path(), recoveryKey.key(), OutputStream.nullOutputStream());
+			client.putObject(PutObjectRequest.builder().bucket(bucket).key(key)
+					.metadata(Map.of("sha256", backup.checksum(), "format", "ndbak-v1"))
+					.contentType("application/octet-stream").build(), RequestBody.fromFile(backup.path()));
+			head = headOrNull(client, bucket, key);
+		}
+		if (head == null || !backup.checksum().equalsIgnoreCase(head.metadata().get("sha256"))
+				|| head.contentLength() != Files.size(backup.path()))
+			throw new IllegalStateException("R2 trả về kích thước hoặc checksum không khớp");
+		putManifestIfMissing(client, bucket, key, backup);
+		return changed;
+	}
+
+	private static List<LocalBackup> uploadCandidates(List<LocalBackup> local, List<CloudObject> remote) {
+		var byKey = new LinkedHashMap<String, LocalBackup>();
+		for (LocalBackup backup : local) {
+			if (isManaged(backup.key()) && Files.isRegularFile(backup.path())) byKey.putIfAbsent(backup.key(), backup);
+		}
+		return Stream.concat(byKey.keySet().stream(), remote.stream().map(CloudObject::key).filter(CloudBackupService::isManaged))
+				.distinct().sorted(NEWEST_FIRST).limit(CLOUD_BACKUP_LIMIT).map(byKey::get)
+				.filter(Objects::nonNull).toList();
+	}
+
+	private void pruneCloud(S3Client client, R2CloudService.Settings settings) {
+		String bucket = settings.bucket();
+		List<CloudObject> managed = list(client, bucket).stream().filter(object -> isManaged(object.key()))
+				.sorted(Comparator.comparing(CloudObject::key, NEWEST_FIRST)).toList();
+		if (managed.size() <= CLOUD_BACKUP_LIMIT) return;
+		for (CloudObject keep : managed.subList(0, CLOUD_BACKUP_LIMIT)) {
+			var head = headOrNull(client, bucket, keep.key());
+			if (head == null || keep.size() <= 0 || head.contentLength() != keep.size()
+					|| !head.metadata().getOrDefault("sha256", "").matches("(?i)[0-9a-f]{64}")
+					|| headOrNull(client, bucket, keep.key() + MANIFEST_SUFFIX) == null)
+				throw new IllegalStateException("Chưa xác minh được các bản cần giữ trên R2");
+		}
+		if (!settings.equals(cloud.settings())) throw new IllegalStateException("Cấu hình R2 đã thay đổi");
+		for (CloudObject old : managed.subList(CLOUD_BACKUP_LIMIT, managed.size())) {
+			// Delete the manifest first so a failed archive deletion can be retried with the same listing.
+			client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(old.key() + MANIFEST_SUFFIX).build());
+			client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(old.key()).build());
+		}
+	}
+
+	private static boolean isManaged(String key) {
+		return MANAGED_KEY.matcher(key).matches();
+	}
+
+	private static String backupTimestamp(String key) {
+		var match = MANAGED_KEY.matcher(key);
+		if (!match.matches()) throw new IllegalArgumentException("Tên bản sao trên R2 không hợp lệ");
+		return match.group(1);
 	}
 
 	public Path download(String key) throws IOException {
@@ -212,7 +289,7 @@ public class CloudBackupService {
 
 	private static void putManifestIfMissing(software.amazon.awssdk.services.s3.S3Client client,
 			String bucket, String key, LocalBackup backup) {
-		String manifestKey = key + ".manifest.json";
+		String manifestKey = key + MANIFEST_SUFFIX;
 		if (headOrNull(client, bucket, manifestKey) != null) return;
 		String json = "{\"formatVersion\":1,\"encryption\":\"AES-256-GCM\",\"compression\":\"GZIP\","
 				+ "\"sha256\":\"" + backup.checksum() + "\",\"sizeBytes\":" + backup.path().toFile().length() + "}";
