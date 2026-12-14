@@ -334,7 +334,7 @@ export function CustomerDetailPage() {
           {canWrite && <AppActionButton tone="edit" icon={<EditOutlined />} onClick={() => setEditingCustomer(true)}>
             Sửa thông tin
           </AppActionButton>}
-          {workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} disabled={loading || !selectedRange}
+          {workshop && <AppActionButton tone="print" icon={<PrinterOutlined />} disabled={loading || !accountStart || !accountEnd}
             onClick={() => setDebtStatementOpen(true)}>In bảng kê nợ</AppActionButton>}
           {!workshop && <>{shop === "DISTRIBUTION" ? canWrite && <AppActionButton tone="pay" icon={<DollarOutlined />}
             onClick={() => setBatch("all")}>Thu nợ</AppActionButton> : <AppActionButton tone="secondary" icon={<DollarOutlined />}
@@ -840,8 +840,9 @@ export function CustomerDetailPage() {
         />
       ) : null}
 
-      {debtStatementOpen && workshop && selectedRange && <CustomerDebtStatementModal customer={summary} scope={scope}
-        from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} onClose={() => setDebtStatementOpen(false)} />}
+      {debtStatementOpen && workshop && accountStart && accountEnd && <CustomerDebtStatementModal
+        key={`${summary.id}:${accountStart}:${accountEnd}`} customer={summary} scope={scope}
+        from={accountStart} to={accountEnd} onClose={() => setDebtStatementOpen(false)} />}
       {printingDebt && accountStart && accountEnd ? (
         <DebtPrintModal customer={summary} scope={scope} from={accountStart} to={accountEnd} onClose={() => setPrintingDebt(false)} />
       ) : null}
