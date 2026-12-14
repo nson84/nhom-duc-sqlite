@@ -20,6 +20,34 @@ type Credit = { date: string; code: string; amount: number; label: string };
 
 export class DebtStatementMismatch extends Error {}
 
+export function renderMonthlyDebtCalculation({ month, from, sales, opening, services = 0, collected, adjustments,
+  adjustmentLabel, closing, formatAmount }: {
+  month: string;
+  from: string;
+  sales: number;
+  opening: number;
+  services?: number;
+  collected: number;
+  adjustments: number;
+  adjustmentLabel: string;
+  closing: number;
+  formatAmount: (amount: number) => string;
+}) {
+  const monthNumber = Number(month.slice(5));
+  const previousMonth = monthNumber === 1 ? `12/${Number(month.slice(0, 4)) - 1}` : String(monthNumber - 1);
+  const carryPeriod = from.slice(0, 7) === month && from.slice(8) !== "01" ? "đầu khoảng in" : `chuyển từ tháng ${previousMonth}`;
+  const closingLabel = closing < 0 ? `Khách còn dư cuối tháng ${monthNumber}` : `Tổng nợ còn lại trong tháng ${monthNumber}`;
+  const row = (label: string, amount: number, sign = "") =>
+    `<tr><th scope="row">${label}</th><td>${sign}${formatAmount(amount)}</td></tr>`;
+  return `<table class="month-calculation" aria-label="Tính số dư tháng ${monthNumber}"><tbody>
+      ${row(`Tổng tiền hàng trong tháng ${monthNumber}`, sales)}
+      ${opening ? row(`${opening > 0 ? "Nợ" : "Tiền dư"} ${carryPeriod}`, Math.abs(opening), opening > 0 ? "+ " : "− ") : ""}
+      ${services ? row("Phí dịch vụ", services, "+ ") : ""}
+      ${collected ? row("Khách đã trả trong tháng", collected, "− ") : ""}
+      ${adjustments ? row(adjustmentLabel, adjustments, "− ") : ""}
+    </tbody><tfoot><tr class="month-balance"><th scope="row">${closingLabel}</th><td>${formatAmount(Math.abs(closing))}</td></tr></tfoot></table>`;
+}
+
 export function buildDebtStatement(input: {
   from: string;
   to: string;

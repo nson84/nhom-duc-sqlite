@@ -33,6 +33,7 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 - **Trả nợ** từng phiếu: trả hết hoặc một phần, chọn **Hải**, **Thuấn** hoặc nhập tên người thu khác (không tự điền tên tài khoản) → **popup xác nhận** (số tiền, hình thức, người thu, còn phải thu sau lần này) rồi mới ghi `sales_payments`
 - **In bảng đối chiếu nợ** (nút trên chi tiết khách Phân phối): in toàn bộ phiếu bán ngoài đã xác nhận trong kỳ, kể cả phiếu đã trả đủ. Mỗi tháng có số dư đầu tháng, tiền hàng, từng lần trả theo ngày thực nhận, giảm nợ nếu có và số dư chuyển tháng sau. Lần thu phân bổ nhiều phiếu giữ một dòng. Tháng chỉ có tiền trả vẫn được in. Thông tin chuyển khoản và VietQR nằm cuối bản in khi còn nợ và bật mã QR.
 - Dòng giảm giá trên từng phiếu bán chỉ in từ 10.000 đ trở lên. Tổng tiền hàng và công nợ vẫn tính sau mọi khoản giảm giá.
+- Nút mở thẳng bản xem trước cả kỳ. Phần tính cuối tháng căn số tiền theo cột, gồm tiền hàng, nợ hoặc tiền dư chuyển sang, tiền khách trả và giảm nợ nếu có, rồi đến tổng nợ hoặc tiền dư.
   - Tùy chọn **Gắn mã QR VietQR** (số tiền = tổng còn nợ; nội dung dạng `TenKhach tra 7500000 18h05 05-11-2026`, không dấu, ≤50 ký tự)
   - Cần khai báo TK nhận ở `/cai-dat`; quét bằng app ngân hàng điền sẵn số tiền + nội dung
   - **In / Tải PDF** → chọn máy in “Lưu thành PDF” / “Microsoft Print to PDF”

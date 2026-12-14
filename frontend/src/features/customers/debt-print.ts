@@ -7,7 +7,7 @@ import type { BankAccount } from "../settings/bank-accounts-api";
 import type { ShopSettings } from "../settings/settings-api";
 import { KG_PER_TA, KG_PER_TON } from "../products/product-stock-unit";
 import type { StatementItem } from "./workshop-debt-print";
-import { DebtStatementMismatch, type StatementReceipt } from "./debt-statement";
+import { DebtStatementMismatch, renderMonthlyDebtCalculation, type StatementReceipt } from "./debt-statement";
 import type { CustomerDocument, CustomerSummary } from "./customers-api";
 
 function paymentMethodLabel(raw: string | null | undefined): string {
@@ -152,8 +152,8 @@ export async function buildDebtListHtml(params: {
           <td>${escapeHtml(paymentMethodLabel(row.method)) || "—"}</td><td>${formatMoney(row.amount)}</td></tr>`).join("")}
         <tr class="total"><td colspan="4">Tổng đã trả</td><td>${formatMoney(collected)}</td></tr></tbody></table>`
         : "<p>Không có lần trả trong tháng.</p>"}
-      ${discounts > 0 ? `<p>Giảm nợ trong tháng: <b>${formatMoney(discounts)}</b></p>` : ""}
-      <p class="month-balance">Số dư cuối tháng: <strong>${balanceText(balance)} · ${formatMoney(Math.abs(balance))}</strong></p>
+      ${renderMonthlyDebtCalculation({ month, from, sales, opening, collected, adjustments: discounts,
+        adjustmentLabel: "Giảm nợ trong tháng", closing: balance, formatAmount: formatMoney })}
     </section>`;
   }).join("");
   if (Math.abs(balance - Number(statement.closing)) > 0.0001) {
@@ -203,7 +203,11 @@ export async function buildDebtListHtml(params: {
     .receipts th { background: #f2f2f2; }
     .grand-debt { margin-top: 12px; text-align: center; font-size: 14px; font-weight: 700; border-top: 1.5px solid #222; padding-top: 6px; }
     .grand-debt strong { color: #8b162f; }
-    .month-balance { text-align: right; border-top: 1px solid #999; padding-top: 4px; margin: 6px 0; break-before: avoid; }
+    .month-calculation { width: fit-content; max-width: 100%; margin: 6px 0 6px auto; border-collapse: collapse; break-inside: avoid; }
+    .month-calculation th, .month-calculation td { padding: 3px 6px; }
+    .month-calculation th { text-align: left; font-weight: normal; }
+    .month-calculation td { text-align: right; white-space: nowrap; font-weight: bold; font-variant-numeric: tabular-nums; }
+    .month-calculation .month-balance > * { border-top: 1px solid #333; font-weight: bold; }
     .c { text-align: center; }
     .words { margin-top: 6px; font-style: italic; }
     .qr {
