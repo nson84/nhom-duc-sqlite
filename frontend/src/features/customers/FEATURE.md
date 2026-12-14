@@ -142,7 +142,7 @@ Bản in bảng kê Xưởng Nhôm nhóm sản phẩm theo phiếu, liệt kê n
 
 Bảng kê nợ tách các đợt có khoảng đối chiếu đã ghi và số dư đúng 0 xuống Lịch sử đã tất toán trong bản xem trước. Các phiếu và khoản đã cấn đủ được bỏ khỏi bản in chính. Khi dữ liệu chưa đủ để xác định đợt, phiếu vẫn hiện trên bảng kê.
 
-Bản xem trước bảng kê Xưởng mặc định hiện đầy đủ phiếu và giao dịch trong khoảng in, kể cả các đợt đã tất toán. Sau bảng tiền hàng theo tháng là phí dịch vụ nếu có, lịch sử từng lần trả (ngày thực nhận, người trả, người nhận, phương thức và số tiền), giảm nợ và bù trừ nếu có. Cuối bản in là tổng kết công nợ, gồm số dư đầu kỳ nếu có và dòng **Còn phải trả** hoặc **Khách còn dư**. **In phần còn nợ** dùng cùng bố cục và bỏ các đợt đã tất toán được đối chiếu.
+Bản xem trước bảng kê Xưởng mặc định hiện đầy đủ phiếu và giao dịch trong khoảng in, kể cả các đợt đã tất toán. Mỗi tháng có số dư đầu tháng, bảng phiếu bán và tổng tiền hàng, phí dịch vụ nếu có, từng lần trả theo ngày thực nhận (người trả, người nhận, phương thức và số tiền), giảm nợ và bù trừ nếu có. Số còn nợ hoặc tiền dư cuối tháng chuyển sang tháng sau. Tháng có giao dịch vẫn hiện dù không có phiếu bán. Dòng giảm giá từng phiếu dưới 10.000 đ được ẩn khi in, nhưng tiền hàng và công nợ vẫn tính sau giảm. Cuối bản in là tổng kết công nợ. **In phần còn nợ** dùng cùng bố cục trên các giao dịch còn lại sau khi bỏ những đợt đã tất toán được đối chiếu.
 
 Bảng kê nợ Xưởng dùng chữ serif đen, đường kẻ mảnh và đầu bảng xám nhạt. Dòng tổng tháng in đậm. Số còn phải trả dùng đỏ sẫm, dòng số dư cuối vẫn có nhãn và viền đậm để dễ đọc khi in đen trắng.
 

@@ -15,8 +15,8 @@ function paymentMethodLabel(method?: string | null) {
   return method === "CASH" ? "Tiền mặt" : method === "TRANSFER" ? "Chuyển khoản" : method === "OTHER" ? "Khác" : method || "—";
 }
 
-function printTable(headings: string[], rows: string) {
-  return `<table class="sales-print-table"><thead><tr>${headings.map(heading => `<th>${heading}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
+function printTable(headings: string[], rows: string, className = "") {
+  return `<table class="sales-print-table${className ? ` ${className}` : ""}"><thead><tr>${headings.map(heading => `<th>${heading}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 export function renderWorkshopDebtStatement({ customerName, from, to, statement, items, receipts, includeSettled }: {
@@ -36,14 +36,28 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
     itemsByDocument.set(item.documentId, group);
   }
 
-  const months = new Map<string, { lines: string[]; kg: number; amount: number }>();
+  const months = new Map<string, {
+    lines: string[];
+    kg: number;
+    sales: number;
+    charges: typeof statement.charges;
+    credits: typeof credits;
+  }>();
+  function monthFor(date: string) {
+    const key = date.slice(0, 7);
+    let month = months.get(key);
+    if (!month) {
+      month = { lines: [], kg: 0, sales: 0, charges: [], credits: [] };
+      months.set(key, month);
+    }
+    return month;
+  }
   for (const doc of documents) {
     const lines = itemsByDocument.get(doc.id);
     if (!lines?.length) throw new DebtStatementMismatch("Một phiếu bán thiếu chi tiết sản phẩm.");
     const date = printDate(doc.documentDate.slice(0, 10));
     const number = printEscape(doc.documentCode);
-    const key = doc.documentDate.slice(0, 7);
-    const month = months.get(key) ?? { lines: [], kg: 0, amount: 0 };
+    const month = monthFor(doc.documentDate);
     let lineTotal = 0;
     for (const item of lines) {
       const kg = Number(item.quantityBase);
@@ -57,19 +71,48 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
       lineTotal += amount;
     }
     const discount = lineTotal - Number(doc.totalAmount);
-    if (discount > 0.0001) {
+    if (discount >= 10_000) {
       month.lines.push(`<tr><td>${number}</td><td>${date}</td><td colspan="3">Giảm giá trên phiếu</td><td>-${printMoney(discount)}</td></tr>`);
     }
-    month.amount += Number(doc.totalAmount);
-    months.set(key, month);
+    month.sales += Number(doc.totalAmount);
   }
-  const monthlyTables = [...months].map(([key, month]) => `<section><h3>Tháng ${key.slice(5)}/${key.slice(0, 4)}</h3>
-    ${printTable(["Số phiếu", "Ngày bán", "Sản phẩm", "Khối lượng", "Đơn giá", "Thành tiền"],
-      month.lines.join("") + `<tr class="total"><td colspan="3">Tổng trong tháng</td><td>${formatKg(month.kg)} kg</td><td></td><td>${printMoney(month.amount)}</td></tr>`)}</section>`).join("");
+  for (const charge of statement.charges) monthFor(charge.date).charges.push(charge);
+  for (const credit of credits) monthFor(credit.date).credits.push(credit);
 
   const receiptDetails = new Map(receipts.map(row => [row.code, row]));
-  const payments = credits.filter(row => row.label === "Đã thu");
-  const adjustments = credits.filter(row => row.label !== "Đã thu");
+  const balanceText = (amount: number) => amount > 0 ? "Còn nợ" : amount < 0 ? "Khách còn dư" : "Đã cân bằng";
+  const balanceLine = (label: string, amount: number, className: string) =>
+    `<p class="${className}">${label} <strong>${balanceText(amount)} · ${printMoney(Math.abs(amount))}</strong></p>`;
+  let balance = statement.opening;
+  const monthlyTables = [...months].sort(([a], [b]) => a.localeCompare(b)).map(([key, month]) => {
+    const opening = balance;
+    const payments = month.credits.filter(row => row.label === "Đã thu");
+    const adjustments = month.credits.filter(row => row.label !== "Đã thu");
+    const serviceTotal = month.charges.reduce((sum, row) => sum + Number(row.amount), 0);
+    const collected = payments.reduce((sum, row) => sum + row.amount, 0);
+    const adjusted = adjustments.reduce((sum, row) => sum + row.amount, 0);
+    balance = Number((opening + month.sales + serviceTotal - collected - adjusted).toFixed(4));
+    return `<section><h2>Tháng ${key.slice(5)}/${key.slice(0, 4)}</h2>
+    ${balanceLine("Số dư đầu tháng", opening, "month-opening")}
+    ${month.lines.length ? printTable(["Số phiếu", "Ngày bán", "Sản phẩm", "Khối lượng", "Đơn giá", "Thành tiền"],
+      month.lines.join("") + `<tr class="total"><td colspan="3">Tổng tiền hàng tháng</td><td>${formatKg(month.kg)} kg</td><td></td><td>${printMoney(month.sales)}</td></tr>`, "month-sales")
+      : "<p>Không phát sinh tiền hàng.</p>"}
+    ${month.charges.length ? `<h3>Phí dịch vụ</h3>${printTable(["Ngày", "Nội dung", "Số tiền"], month.charges.map(row => `<tr>
+      <td>${printDate(row.date.slice(0, 10))}</td><td>${printEscape(row.description)}</td><td>${printMoney(Number(row.amount))}</td>
+    </tr>`).join("") + `<tr class="total"><td colspan="2">Tổng phí dịch vụ</td><td>${printMoney(serviceTotal)}</td></tr>`)}` : ""}
+    ${payments.length ? `<h3>Khách trả trong tháng</h3>${printTable(["Ngày thực nhận", "Người trả", "Người nhận", "Phương thức", "Số tiền"], payments.map(row => {
+      const entry = receiptDetails.get(row.code);
+      return `<tr><td>${printDate(row.date.slice(0, 10))}</td><td>${printEscape(entry?.payer?.trim() || "—")}</td>
+        <td>${printEscape(entry?.receiver?.trim() || "—")}</td><td>${printEscape(paymentMethodLabel(entry?.method))}</td>
+        <td>${printMoney(row.amount)}</td></tr>`;
+    }).join("") + `<tr class="total"><td colspan="4">Tổng đã trả</td><td>${printMoney(collected)}</td></tr>`)}` : "<p>Không có lần trả trong tháng.</p>"}
+    ${adjustments.length ? `<h3>Giảm nợ và bù trừ</h3>${printTable(["Ngày", "Khoản", "Số tiền"], adjustments.map(row => `<tr><td>${printDate(row.date.slice(0, 10))}</td>
+      <td>${printEscape(row.label)}</td><td>${printMoney(row.amount)}</td></tr>`).join(""))}` : ""}
+    ${balanceLine("Số dư cuối tháng", balance, "month-balance")}</section>`;
+  }).join("");
+  if (Math.abs(balance - statement.closing) > 0.0001) {
+    throw new DebtStatementMismatch("Số dư các tháng chưa khớp với tổng công nợ. Hãy tải lại dữ liệu trước khi in.");
+  }
   const sum = (label: string) => credits.filter(row => row.label === label).reduce((total, row) => total + row.amount, 0);
   const summaryRow = (label: string, amount: number) => `<tr><td>${label}</td><td>${printMoney(amount)}</td></tr>`;
   const debtDiscount = sum("Giảm nợ");
@@ -81,22 +124,7 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
     <p><strong>Xưởng Nhôm</strong> · Khách hàng ${printEscape(customerName)}</p>
     <p>${includeSettled ? "Bảng kê đầy đủ" : "Bảng kê phần còn nợ"} · ${printDate(from)} – ${printDate(to)}</p>
     </header>
-    <h2>Tiền hàng theo tháng</h2>
-    ${monthlyTables || "<p>Không có phiếu bán trong phần này</p>"}
-    ${statement.charges.length ? `<h2>Phí dịch vụ</h2>
-    ${printTable(["Ngày", "Nội dung", "Số tiền"], statement.charges.map(row => `<tr>
-      <td>${printDate(row.date.slice(0, 10))}</td><td>${printEscape(row.description)}</td><td>${printMoney(Number(row.amount))}</td>
-    </tr>`).join(""))}` : ""}
-    <h2>Lịch sử trả tiền</h2>
-    ${payments.length ? printTable(["Ngày", "Người trả", "Người nhận", "Phương thức", "Số tiền"], payments.map(row => {
-      const entry = receiptDetails.get(row.code);
-      return `<tr><td>${printDate(row.date.slice(0, 10))}</td><td>${printEscape(entry?.payer?.trim() || "—")}</td>
-        <td>${printEscape(entry?.receiver?.trim() || "—")}</td><td>${printEscape(paymentMethodLabel(entry?.method))}</td>
-        <td>${printMoney(row.amount)}</td></tr>`;
-    }).join("")) : "<p>Không có lần trả trong phần này</p>"}
-    ${adjustments.length ? `<h2>Giảm nợ và bù trừ</h2>
-    ${printTable(["Ngày", "Khoản", "Số tiền"], adjustments.map(row => `<tr><td>${printDate(row.date.slice(0, 10))}</td>
-      <td>${printEscape(row.label)}</td><td>${printMoney(row.amount)}</td></tr>`).join(""))}` : ""}
+    ${monthlyTables || "<p>Không phát sinh giao dịch trong khoảng in.</p>"}
     <h2>Tổng kết công nợ</h2>
     ${printTable(["Khoản", "Số tiền"], `
       ${statement.opening ? summaryRow(statement.opening > 0 ? "Nợ đầu kỳ" : "Tiền trả trước đầu kỳ", statement.opening) : ""}
