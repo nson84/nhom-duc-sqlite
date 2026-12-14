@@ -239,6 +239,8 @@ GET /api/v1/stock-documents với type=PURCHASE hỗ trợ purchaseSource=custom
 
 GET /api/v1/customers/{id}/debt-statement nhận from và to. API trả số dư, chi tiết sản phẩm và các khoản thu/điều chỉnh cho bản in trong cùng giao dịch đọc. Với Phân phối, trả phiếu bán ngoài đã xác nhận, kể cả đã thanh toán, và lần thực thu theo ngày nhận, gồm cả ứng trước. Số dư đầu kỳ cộng bán hàng và trừ thực thu, giảm nợ trước ngày bắt đầu.
 
+`GET /api/v1/customers/debt-export-customers` trả mã, tên và điện thoại của mọi khách thuộc sổ hiện tại. Nút xuất ZIP dùng số dư của từng bảng kê để lọc khách còn nợ và tạo PDF trong trình duyệt.
+
 Khách Xưởng trong GET /api/v1/reports/annual-book có receivedNow và currentDebt lấy từ sổ khách, cùng receipts và closingDebt tại ngày chốt kỳ.
 Các khoản trong `receipts` của Sổ cuối năm trả thêm `receiptReceiver` để in người thu.
 Các khoản chi trả nhà cung cấp trong `expenses` trả `receiptPayer` khi có lưu tên người trả.

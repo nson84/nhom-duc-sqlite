@@ -58,7 +58,7 @@ export type DistributionStatementData = {
 };
 
 export async function buildDebtListHtml(params: {
-  customer: CustomerSummary;
+  customer: Pick<CustomerSummary, "name" | "phone">;
   statement: DistributionStatementData;
   from: string;
   to: string;

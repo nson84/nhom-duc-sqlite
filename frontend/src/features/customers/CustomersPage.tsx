@@ -14,6 +14,7 @@ import { useWorkingYear } from "../dashboard/working-year";
 import { getYearPeriod } from "../dashboard/dashboard-api";
 import { visiblePeriod } from "../dashboard/working-period";
 import { CustomerSuggestSearch } from "./CustomerSuggestSearch";
+import { CustomerDebtExportButton } from "./CustomerDebtExportButton";
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 import {
   listCustomers,
@@ -38,6 +39,7 @@ export function CustomersPage() {
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [fullRange, setFullRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [exportEnd, setExportEnd] = useState<string>();
   const [periodReady, setPeriodReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -54,6 +56,7 @@ export function CustomersPage() {
       if (!active) return;
       const shown = visiblePeriod(value, filterMonth);
       const next: [Dayjs, Dayjs] | null = shown?.started ? [dayjs(shown.periodFrom), dayjs(shown.periodTo)] : null;
+      setExportEnd(value.started ? (value.closed ? value.periodTo : [value.periodTo, value.plannedEnd ?? value.periodTo].sort()[0]) : undefined);
       setFullRange(next);
       setRange(next);
       setPeriodReady(true);
@@ -90,13 +93,16 @@ export function CustomersPage() {
   return (
     <Card
       title="Khách mua"
-      extra={
-        canWrite ? (
+      extra={<Space wrap>
+        {!isAdmin && periodReady && fullRange && exportEnd && <CustomerDebtExportButton
+          key={`${shop}:${fullRange[0].format("YYYY-MM-DD")}:${exportEnd}`} shop={shop}
+          from={fullRange[0].format("YYYY-MM-DD")} to={exportEnd} />}
+        {canWrite && (
           <AppActionButton tone="create" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
             Khách hàng
           </AppActionButton>
-        ) : null
-      }
+        )}
+      </Space>}
     >
       {due.length > 0 ? (
         <Alert

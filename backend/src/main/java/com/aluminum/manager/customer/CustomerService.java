@@ -246,6 +246,14 @@ public class CustomerService {
 	public record DebtStatementData(BigDecimal opening, BigDecimal closing, List<CustomerDocumentRow> documents,
 			List<StatementItem> items, List<ReceiptRow> receipts, List<ServiceCharge> charges,
 			List<OffsetRow> offsets, List<PaperEntry> paperEntries) {}
+	public record DebtExportCustomer(long id, String name, String phone) {}
+
+	@Transactional(readOnly = true)
+	public List<DebtExportCustomer> debtExportCustomers() {
+		return jdbc.query("""
+				SELECT id, name, phone FROM customers WHERE shop_id=? ORDER BY name, id
+				""", (row, index) -> new DebtExportCustomer(row.getLong(1), row.getString(2), row.getString(3)), shops.currentId());
+	}
 
 	@Transactional(readOnly = true)
 	public DebtStatementData debtStatement(long id, LocalDate from, LocalDate to) {

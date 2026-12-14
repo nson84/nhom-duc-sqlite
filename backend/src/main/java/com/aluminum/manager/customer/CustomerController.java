@@ -140,6 +140,11 @@ public class CustomerController {
 		return ApiResponse.ok(customers.debtStatement(id, from, to), null);
 	}
 
+	@GetMapping("/customers/debt-export-customers")
+	public ApiResponse<List<CustomerService.DebtExportCustomer>> debtExportCustomers() {
+		return ApiResponse.ok(customers.debtExportCustomers(), null);
+	}
+
 	@GetMapping("/customers/{id}/reminders")
 	public ApiResponse<List<ReminderDto>> reminders(@PathVariable long id) {
 		return ApiResponse.ok(customers.reminders(id), null);

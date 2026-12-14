@@ -14,6 +14,8 @@ Chi tiết từng khách trả thêm cùng hai số này để hiện đủ kh�
 
 ## Màn hình liên quan
 
+Luồng tải PDF công nợ theo sổ dùng `GET /api/v1/customers/debt-export-customers` để lấy thông tin khách của sổ hiện tại. Tuyến chỉ đọc này không giới hạn theo tìm kiếm hoặc giới hạn 500 của màn danh sách. Frontend dùng số dư cuối kỳ của API `debt-statement` từng khách để quyết định xuất PDF.
+
 [customers](../../../../../../../../frontend/src/features/customers/FEATURE.md)
 
 Sổ cũ của khách Xưởng lưu ngày chốt trước kỳ và số tiền nợ. Nhập, sửa, xóa và đánh dấu chờ đối chiếu được lưu theo lịch sử. Tổng sau đối chiếu bằng số dư sổ cũ cộng tiền hàng trừ tiền đã thu phát sinh sau ngày chốt đến ngày xem. Khi chờ đối chiếu, tổng hiện Chưa xác định. Không tạo giao dịch tài chính.

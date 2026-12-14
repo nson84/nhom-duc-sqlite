@@ -156,6 +156,13 @@ class SqliteSecurityAuditTest {
 				.header("Authorization", "Bearer " + distToken)
 				.header("X-Shop-Code", "MANUFACTURING"))
 				.andExpect(status().isBadRequest());
+		mvc.perform(get("/api/v1/customers/debt-export-customers").header("Authorization", "Bearer " + adminToken))
+				.andExpect(status().isForbidden());
+		mvc.perform(get("/api/v1/customers/debt-export-customers").header("Authorization", "Bearer " + mfgToken))
+				.andExpect(status().isOk()).andExpect(content().string(containsString("Khách Bí Mật Xưởng")));
+		mvc.perform(get("/api/v1/customers/debt-export-customers").header("Authorization", "Bearer " + distToken)
+				.header("X-Shop-Code", "MANUFACTURING").param("scope", "all"))
+				.andExpect(status().isOk()).andExpect(content().string(not(containsString("Khách Bí Mật Xưởng"))));
 
 		// 7. Path traversal in product-image reference rejected at save time
 		SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(

@@ -37,6 +37,7 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 - Bản in công nợ Xưởng và Phân phối chỉ liệt kê từng khoản giảm nợ lớn hơn 50.000 đ. Số dư vẫn trừ mọi khoản giảm nợ và bù trừ vẫn hiển thị theo nghiệp vụ Xưởng.
 - Bản in công nợ in đậm tên khách và khoảng ngày đối chiếu. Bảng dùng cỡ chữ 13 pt bên Xưởng và 16,25 px bên Phân phối.
 - Bảng bán hàng trong bản in công nợ Phân phối dành 18% chiều rộng cho ngày bán để giữ ngày trên một dòng và 17% cho sản phẩm.
+- Nút **Tải PDF khách còn nợ** nằm trong danh sách Khách mua của mỗi sổ. Nút tải một ZIP của đúng sổ đang mở, mỗi khách có số dư dương cuối kỳ một PDF riêng theo mẫu công nợ chia tháng. Tên tệp gồm tên khách và Xưởng hoặc Phân phối; trùng tên thì thêm mã khách. Phạm vi tải là cả kỳ ở Tổng quan và không phụ thuộc trang hoặc tìm kiếm hiện tại. Báo rõ khách không xuất được, kể cả khi vẫn tải được PDF của các khách khác. PDF được tạo từ hình ảnh các trang trên thiết bị.
   - Tùy chọn **Gắn mã QR VietQR** (số tiền = tổng còn nợ; nội dung dạng `TenKhach tra 7500000 18h05 05-11-2026`, không dấu, ≤50 ký tự)
   - Cần khai báo TK nhận ở `/cai-dat`; quét bằng app ngân hàng điền sẵn số tiền + nội dung
   - **In / Tải PDF** → chọn máy in “Lưu thành PDF” / “Microsoft Print to PDF”
