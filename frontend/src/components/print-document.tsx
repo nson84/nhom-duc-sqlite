@@ -45,8 +45,11 @@ export function printPage(title: string, body: string, landscape = false) {
     .workshop-debt .month-sales th:nth-child(5){width:14%}
     .workshop-debt .month-sales th:nth-child(6){width:16%}
     .workshop-debt .month-opening{break-after:avoid}
-    .workshop-debt .month-calculation{text-align:right;break-after:avoid}
-    .workshop-debt .month-balance{text-align:right;border-top:1px solid #333;padding-top:1.5mm;break-before:avoid}
+    .workshop-debt .month-calculation{width:fit-content;max-width:100%;margin-left:auto;table-layout:auto;break-inside:avoid}
+    .workshop-debt .month-calculation th,.workshop-debt .month-calculation td{background:white;border:0;padding:1mm 2mm}
+    .workshop-debt .month-calculation th{font-weight:normal}
+    .workshop-debt .month-calculation td{text-align:right;white-space:nowrap;font-weight:bold}
+    .workshop-debt .month-calculation .month-balance>*{border-top:1px solid #333;font-weight:bold}
     .workshop-debt .debt-balance td{background:white;padding-block:2.5mm;font-size:12pt}
     .workshop-debt .debt-balance-due td:last-child{color:#8b162f}
     @media print{.screen-only{display:none!important}}

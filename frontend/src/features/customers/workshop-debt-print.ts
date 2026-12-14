@@ -83,18 +83,21 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
   const balanceText = (amount: number) => amount > 0 ? "Còn nợ" : amount < 0 ? "Khách còn dư" : "Đã cân bằng";
   const balanceLine = (label: string, amount: number, className: string) =>
     `<p class="${className}">${label} <strong>${balanceText(amount)} · ${printMoney(Math.abs(amount))}</strong></p>`;
+  const calculationRow = (label: string, amount: number, sign = "") =>
+    `<tr><th scope="row">${label}</th><td>${sign}${printMoney(amount)}</td></tr>`;
   let balance = statement.opening;
   const monthlyTables = [...months].sort(([a], [b]) => a.localeCompare(b)).map(([key, month]) => {
+    const monthNumber = Number(key.slice(5));
     const opening = balance;
     const payments = month.credits.filter(row => row.label === "Đã thu");
     const adjustments = month.credits.filter(row => row.label !== "Đã thu");
     const serviceTotal = month.charges.reduce((sum, row) => sum + Number(row.amount), 0);
     const collected = payments.reduce((sum, row) => sum + row.amount, 0);
     const adjusted = adjustments.reduce((sum, row) => sum + row.amount, 0);
-    const netChange = month.sales + serviceTotal - collected - adjusted;
-    balance = Number((opening + netChange).toFixed(4));
-    const carryLine = opening === 0 ? "" : `<p class="month-calculation">Phát sinh ròng trong tháng <strong>${printMoney(netChange)}</strong>
-      ${opening > 0 ? "+ Nợ chuyển sang" : "− Tiền dư chuyển sang"} <strong>${printMoney(Math.abs(opening))}</strong></p>`;
+    balance = Number((opening + month.sales + serviceTotal - collected - adjusted).toFixed(4));
+    const previousMonth = monthNumber === 1 ? `12/${Number(key.slice(0, 4)) - 1}` : String(monthNumber - 1);
+    const carryPeriod = from.slice(0, 7) === key && from.slice(8) !== "01" ? "đầu khoảng in" : `chuyển từ tháng ${previousMonth}`;
+    const closingLabel = balance < 0 ? `Khách còn dư cuối tháng ${monthNumber}` : `Tổng nợ còn lại trong tháng ${monthNumber}`;
     return `<section><h2>Tháng ${key.slice(5)}/${key.slice(0, 4)}</h2>
     ${balanceLine("Số dư đầu tháng", opening, "month-opening")}
     ${month.lines.length ? printTable(["Số phiếu", "Ngày bán", "Sản phẩm", "Khối lượng", "Đơn giá", "Thành tiền"],
@@ -111,7 +114,13 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
     }).join("") + `<tr class="total"><td colspan="4">Tổng đã trả</td><td>${printMoney(collected)}</td></tr>`)}` : "<p>Không có lần trả trong tháng.</p>"}
     ${adjustments.length ? `<h3>Giảm nợ và bù trừ</h3>${printTable(["Ngày", "Khoản", "Số tiền"], adjustments.map(row => `<tr><td>${printDate(row.date.slice(0, 10))}</td>
       <td>${printEscape(row.label)}</td><td>${printMoney(row.amount)}</td></tr>`).join(""))}` : ""}
-    ${carryLine}${balanceLine("Số dư cuối tháng", balance, "month-balance")}</section>`;
+    <table class="month-calculation" aria-label="Tính số dư tháng ${monthNumber}"><tbody>
+      ${calculationRow(`Tổng tiền hàng trong tháng ${monthNumber}`, month.sales)}
+      ${opening ? calculationRow(`${opening > 0 ? "Nợ" : "Tiền dư"} ${carryPeriod}`, Math.abs(opening), opening > 0 ? "+ " : "− ") : ""}
+      ${serviceTotal ? calculationRow("Phí dịch vụ", serviceTotal, "+ ") : ""}
+      ${collected ? calculationRow("Khách đã trả trong tháng", collected, "− ") : ""}
+      ${adjusted ? calculationRow("Giảm nợ và bù trừ", adjusted, "− ") : ""}
+    </tbody><tfoot><tr class="month-balance"><th scope="row">${closingLabel}</th><td>${printMoney(Math.abs(balance))}</td></tr></tfoot></table></section>`;
   }).join("");
   if (Math.abs(balance - statement.closing) > 0.0001) {
     throw new DebtStatementMismatch("Số dư các tháng chưa khớp với tổng công nợ. Hãy tải lại dữ liệu trước khi in.");

@@ -93,8 +93,8 @@ test('moves only a fully reconciled recorded round to settled history', () => {
     statement: result, items: [{ documentId: second.id, productName: 'Cổng', quantityBase: 50,
       pricingBasis: 'KG', unitPrice: 100_000, lineTotal: second.totalAmount }], receipts: matching.receipts, includeSettled: false });
   assert.doesNotMatch(remainingHtml, /Tháng 03\/2026/);
-  assert.match(remainingHtml, /Tháng 04\/2026[\s\S]*Số dư cuối tháng <strong>Còn nợ · 5\.000\.000 đ/);
-  assert.doesNotMatch(remainingHtml, /class="month-calculation"/);
+  assert.match(remainingHtml, /Tháng 04\/2026[\s\S]*Tổng nợ còn lại trong tháng 4<\/th><td>5\.000\.000 đ/);
+  assert.doesNotMatch(remainingHtml, /Nợ chuyển từ tháng|Khách đã trả trong tháng/);
 
   const less = buildDebtStatement({
     ...matching, closing: 6_000_000,
@@ -127,11 +127,9 @@ test('prints one table per sale month, full receipts, service charges and a fina
   const html = renderWorkshopDebtStatement({ ...printInput, statement });
   assert.equal((html.match(/Tổng tiền hàng tháng/g) ?? []).length, 2);
   assert.equal((html.match(/Giảm giá trên phiếu/g) ?? []).length, 1);
-  assert.match(html, /Tháng 03\/2026[\s\S]*PX-001[\s\S]*PX-002[\s\S]*Tổng tiền hàng tháng[\s\S]*1\.500 đ[\s\S]*Phí dịch vụ[\s\S]*Gia công[\s\S]*Số dư cuối tháng <strong>Còn nợ · 1\.650 đ/);
-  assert.match(html, /Tháng 04\/2026[\s\S]*Còn nợ · 1\.650 đ[\s\S]*Không phát sinh tiền hàng[\s\S]*03\/04\/2026[\s\S]*Khách B<\/td>\s*<td>Thuấn[\s\S]*Chuyển khoản[\s\S]*Số dư cuối tháng <strong>Khách còn dư · 50 đ/);
-  assert.match(html, /Tháng 05\/2026[\s\S]*Số dư đầu tháng <strong>Khách còn dư · 50 đ[\s\S]*Giảm giá trên phiếu<\/td><td>-10\.000 đ[\s\S]*Khách &lt;A&gt;<\/td>\s*<td>Hải[\s\S]*Tiền mặt[\s\S]*Giảm nợ và bù trừ[\s\S]*Số dư cuối tháng <strong>Còn nợ · 1\.400 đ/);
-  assert.match(html, /Phát sinh ròng trong tháng <strong>1\.550 đ<\/strong>\s*\+ Nợ chuyển sang <strong>100 đ<\/strong><\/p><p class="month-balance">Số dư cuối tháng <strong>Còn nợ · 1\.650 đ/);
-  assert.match(html, /Phát sinh ròng trong tháng <strong>1\.450 đ<\/strong>\s*− Tiền dư chuyển sang <strong>50 đ<\/strong><\/p><p class="month-balance">Số dư cuối tháng <strong>Còn nợ · 1\.400 đ/);
+  assert.match(html, /Tháng 03\/2026[\s\S]*PX-001[\s\S]*PX-002[\s\S]*Tổng tiền hàng tháng[\s\S]*1\.500 đ[\s\S]*Phí dịch vụ[\s\S]*Gia công[\s\S]*Tổng tiền hàng trong tháng 3<\/th><td>1\.500 đ[\s\S]*Nợ chuyển từ tháng 2<\/th><td>\+ 100 đ[\s\S]*Phí dịch vụ<\/th><td>\+ 50 đ[\s\S]*Tổng nợ còn lại trong tháng 3<\/th><td>1\.650 đ/);
+  assert.match(html, /Tháng 04\/2026[\s\S]*Còn nợ · 1\.650 đ[\s\S]*Không phát sinh tiền hàng[\s\S]*03\/04\/2026[\s\S]*Khách B<\/td>\s*<td>Thuấn[\s\S]*Chuyển khoản[\s\S]*Nợ chuyển từ tháng 3<\/th><td>\+ 1\.650 đ[\s\S]*Khách đã trả trong tháng<\/th><td>− 1\.700 đ[\s\S]*Khách còn dư cuối tháng 4<\/th><td>50 đ/);
+  assert.match(html, /Tháng 05\/2026[\s\S]*Số dư đầu tháng <strong>Khách còn dư · 50 đ[\s\S]*Giảm giá trên phiếu<\/td><td>-10\.000 đ[\s\S]*Khách &lt;A&gt;<\/td>\s*<td>Hải[\s\S]*Tiền mặt[\s\S]*Tiền dư chuyển từ tháng 4<\/th><td>− 50 đ[\s\S]*Khách đã trả trong tháng<\/th><td>− 400 đ[\s\S]*Giảm nợ và bù trừ<\/th><td>− 50 đ[\s\S]*Tổng nợ còn lại trong tháng 5<\/th><td>1\.400 đ/);
   assert.match(html, /Còn phải trả<\/td><td>1\.400 đ<\/td><\/tr><\/tbody><\/table>\s*<\/main><\/body>/);
   const withAdvance = buildDebtStatement({
     ...input, from: '2026-03-01', to: '2026-05-31', opening: 0, closing: -220,
