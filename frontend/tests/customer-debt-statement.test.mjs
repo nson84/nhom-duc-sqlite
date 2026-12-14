@@ -11,6 +11,22 @@ vm.runInNewContext(ts.transpileModule(source, {
 }).outputText, { exports });
 const { buildDebtStatement } = exports;
 
+function loadPrintModule(path, dependencies = {}) {
+  const compiled = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const moduleExports = {};
+  vm.runInNewContext(compiled, { exports: moduleExports, require: name => dependencies[name] ?? {} });
+  return moduleExports;
+}
+
+const print = loadPrintModule('../src/components/print-document.tsx');
+const { renderWorkshopDebtStatement } = loadPrintModule('../src/features/customers/workshop-debt-print.ts', {
+  '../../components/print-document': print,
+  '../stock/document-print': { formatStockItemPrice: item => `${print.printMoney(item.unitPrice)} / kg` },
+  './debt-statement': exports,
+});
+
 const invoice = { id: 1, documentCode: 'PX-001', documentDate: '2026-03-02', status: 'CONFIRMED', totalAmount: 5_000_000 };
 const receipt = { code: 'PT-001', transactionId: 1, date: '2026-02-25', status: 'CONFIRMED', amount: 70_000_000 };
 const input = {
@@ -70,6 +86,9 @@ test('moves only a fully reconciled recorded round to settled history', () => {
   assert.equal(result.credits.length, 0);
   assert.equal(result.sales, 5_000_000);
   assert.equal(result.settled[0].total, 171_888_000);
+  assert.equal(result.period.documents.length, 2);
+  assert.equal(result.period.sales, 176_888_000);
+  assert.equal(result.period.credits.filter(row => row.label === 'Đã thu').length, 3);
 
   const less = buildDebtStatement({
     ...matching, closing: 6_000_000,
@@ -77,4 +96,39 @@ test('moves only a fully reconciled recorded round to settled history', () => {
   });
   assert.equal(less.settled.length, 0);
   assert.equal(less.documents.length, 2);
+});
+
+test('prints one table per sale month, full receipts, service charges and a final reconciled balance', () => {
+  const documents = [
+    { ...invoice, totalAmount: 1000 },
+    { ...invoice, id: 2, documentCode: 'PX-002', documentDate: '2026-03-28', totalAmount: 500 },
+    { ...invoice, id: 3, documentCode: 'PX-003', documentDate: '2026-05-02', totalAmount: 300 },
+  ];
+  const receipts = [
+    { ...receipt, date: '2026-05-03', amount: 400, discount: 20, payer: 'Khách <A>', receiver: 'Hải', method: 'CASH' },
+    { ...receipt, date: '2026-05-03', code: 'PT-002', transactionId: 2, amount: 100, payer: 'Khách B', receiver: 'Thuấn', method: 'TRANSFER' },
+  ];
+  const charges = [{ code: 'DV-001', date: '2026-03-05', amount: 50, description: 'Gia công' }];
+  const statement = buildDebtStatement({
+    ...input, from: '2026-03-01', to: '2026-05-31', opening: 100, closing: 1400,
+    documents, receipts, charges, offsets: [{ code: 'BT-001', date: '2026-05-04', amount: 30 }],
+  });
+  const items = documents.map(doc => ({
+    documentId: doc.id, productName: 'Cổng', quantityBase: 10, pricingBasis: 'KG', unitPrice: 100,
+    lineTotal: doc.id === 2 ? 550 : doc.totalAmount,
+  }));
+  const printInput = { customerName: 'Khách A', from: '2026-03-01', to: '2026-05-31', items, receipts, includeSettled: true };
+  const html = renderWorkshopDebtStatement({ ...printInput, statement });
+  assert.equal((html.match(/Tổng trong tháng/g) ?? []).length, 2);
+  assert.match(html, /Tháng 03\/2026[\s\S]*PX-001[\s\S]*PX-002[\s\S]*Giảm giá trên phiếu[\s\S]*Tổng trong tháng[\s\S]*1\.500 đ[\s\S]*Tháng 05\/2026/);
+  assert.match(html, /Phí dịch vụ[\s\S]*Gia công[\s\S]*Lịch sử trả tiền[\s\S]*Khách &lt;A&gt;<\/td>\s*<td>Hải[\s\S]*Tiền mặt[\s\S]*Khách B<\/td>\s*<td>Thuấn[\s\S]*Chuyển khoản/);
+  assert.match(html, /Còn phải trả<\/td><td>1\.400 đ<\/td><\/tr><\/tbody><\/table>\s*<\/body>/);
+  assert.doesNotMatch(html, /Tháng 04\/2026/);
+  const withAdvance = buildDebtStatement({
+    ...input, from: '2026-03-01', to: '2026-05-31', opening: 0, closing: -220,
+    documents: [], receipts: [{ ...receipts[0], amount: 200 }], charges: [], offsets: [],
+  });
+  const advanceHtml = renderWorkshopDebtStatement({ ...printInput, statement: withAdvance });
+  assert.doesNotMatch(advanceHtml, /<h2>Phí dịch vụ/);
+  assert.match(advanceHtml, /Khách còn dư<\/td><td>220 đ/);
 });

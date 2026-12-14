@@ -6,6 +6,8 @@ export type StatementReceipt = {
   amount: number;
   status: string;
   method?: string | null;
+  payer?: string | null;
+  receiver?: string | null;
   discount?: number;
   transactionId?: number | null;
   settlementFrom?: string;
@@ -104,6 +106,7 @@ export function buildDebtStatement(input: {
   }
 
   return { documents: documents.filter(doc => !settledDocuments.has(doc.id)), charges,
+    period: { documents, credits, sales },
     credits: credits.filter(row => !settledReceipts.has(row.code)), carried, remainingCarry,
     sales: sales - settled.reduce((sum, round) => sum + round.total, 0), services, opening, closing,
     settled: settled.sort((a, b) => a.from.localeCompare(b.from)),

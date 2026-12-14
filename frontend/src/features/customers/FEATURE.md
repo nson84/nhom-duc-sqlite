@@ -141,7 +141,7 @@ Bản in bảng kê Xưởng Nhôm nhóm sản phẩm theo phiếu, liệt kê n
 
 Bảng kê nợ tách các đợt có khoảng đối chiếu đã ghi và số dư đúng 0 xuống Lịch sử đã tất toán trong bản xem trước. Các phiếu và khoản đã cấn đủ được bỏ khỏi bản in chính. Khi dữ liệu chưa đủ để xác định đợt, phiếu vẫn hiện trên bảng kê.
 
-Bản in Xưởng đặt **Tóm tắt công nợ** trước chi tiết phiếu, với các dòng **Nợ đầu kỳ**, **Tiền hàng trong kỳ** và **Đã thu tiền hàng trong kỳ**. Dòng **Đã giảm nợ** chỉ hiện khi có số tiền giảm. Lịch sử thu và cấn trừ có ngày, hình thức và số tiền. **In phần còn nợ** in phần hiện tại. **In kèm lịch sử** in cùng phần hiện tại và các đợt đã tất toán trong khoảng chọn.
+Bản xem trước bảng kê Xưởng mặc định hiện đầy đủ phiếu và giao dịch trong khoảng in, kể cả các đợt đã tất toán. Sau bảng tiền hàng theo tháng là phí dịch vụ nếu có, lịch sử từng lần trả (ngày thực nhận, người trả, người nhận, phương thức và số tiền), giảm nợ và bù trừ nếu có. Cuối bản in là tổng kết công nợ, gồm số dư đầu kỳ nếu có và dòng **Còn phải trả** hoặc **Khách còn dư**. **In phần còn nợ** dùng cùng bố cục và bỏ các đợt đã tất toán được đối chiếu.
 
 Bản xem trước bảng kê nợ có hai nút In phần hiện tại và In lịch sử. Bản in lịch sử hiện đầy đủ phiếu và khoản đã thu theo đợt tất toán. Nút này khả dụng khi có đợt đã tất toán trong khoảng đã chọn.
 
@@ -151,4 +151,4 @@ Trong chi tiết khách Xưởng, **Phí dịch vụ** và **Bù trừ công n�
 
 In phiếu bán, lịch sử mua hàng và danh sách nợ tải chi tiết từng phiếu theo thứ tự để giảm tranh chấp SQLite. Khi gặp lỗi tạm thời, luồng in thử lại một lần và kiểm tra phiên nếu API trả 401.
 
-Bản in phiếu bán theo tháng hoặc cả kỳ dùng một bảng cho mỗi ngày giao. Tiêu đề và dữ liệu trong bảng đều căn giữa. Mỗi dòng có số phiếu, sản phẩm, kg, đơn giá và thành tiền. Bảng ghi tổng kg và tiền hàng sau giảm trong ngày, sau đó cuối bản in ghi tổng của phạm vi đã chọn. Bảng kê công nợ Xưởng dùng cùng cách nhóm theo ngày cho phiếu bán còn nợ và phiếu trong các đợt đã tất toán.
+Bản in phiếu bán theo tháng hoặc cả kỳ dùng một bảng cho mỗi ngày giao. Tiêu đề và dữ liệu trong bảng đều căn giữa. Mỗi dòng có số phiếu, sản phẩm, kg, đơn giá và thành tiền. Bảng ghi tổng kg và tiền hàng sau giảm trong ngày, sau đó cuối bản in ghi tổng của phạm vi đã chọn. Bảng kê công nợ Xưởng nhóm phiếu bán theo tháng, thêm cột ngày bán và cộng tổng của từng tháng sau giảm giá trên phiếu.
