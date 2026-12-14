@@ -192,12 +192,13 @@ export async function buildDebtListHtml(params: {
     h3 { margin: 8px 0 4px; font-size: 16.9px; break-after: avoid; }
     .items, .receipts { table-layout: fixed; }
     .items th:nth-child(1) { width: 22%; }
-    .items th:nth-child(2) { width: 13%; }
-    .items th:nth-child(3) { width: 22%; }
+    .items th:nth-child(2) { width: 18%; }
+    .items th:nth-child(3) { width: 17%; }
     .items th:nth-child(4) { width: 12%; }
     .items th:nth-child(5) { width: 15%; }
     .items th:nth-child(6) { width: 16%; }
     .items td, .receipts td { overflow-wrap: anywhere; }
+    .items td:nth-child(2) { white-space: nowrap; }
     tr { break-inside: avoid; }
     .total td { font-weight: 700; background: #f5f5f5; }
     table.receipts { width: 100%; border-collapse: collapse; margin-top: 6px; }
