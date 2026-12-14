@@ -125,8 +125,8 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
 
   return printPage(workshopDebtPrintTitle, `<main class="workshop-debt"><header class="workshop-debt-header">
     <h1>${workshopDebtPrintTitle}</h1>
-    <p><strong>Xưởng Nhôm</strong> · Khách hàng ${printEscape(customerName)}</p>
-    <p>${includeSettled ? "Bảng kê đầy đủ" : "Bảng kê phần còn nợ"} · ${printDate(from)} – ${printDate(to)}</p>
+    <p><strong>Xưởng Nhôm</strong> · Khách hàng <strong>${printEscape(customerName)}</strong></p>
+    <p>${includeSettled ? "Bảng kê đầy đủ" : "Bảng kê phần còn nợ"} · <strong>${printDate(from)} – ${printDate(to)}</strong></p>
     </header>
     ${monthlyTables || "<p>Không phát sinh giao dịch trong khoảng in.</p>"}
     <h2>Tổng kết công nợ</h2>

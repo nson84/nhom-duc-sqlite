@@ -499,19 +499,19 @@ export async function buildSaleInvoiceHtml(params: {
       margin: 0;
       color: #111;
       font-family: "Times New Roman", Times, serif;
-      font-size: 12.5px;
+      font-size: 16.25px;
       line-height: 1.35;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     .sheet { width: 100%; max-width: 190mm; margin: 0 auto; }
     .head { border-bottom: 1.5px solid #222; padding-bottom: 8px; }
-    .shop-name { font-size: 15px; font-weight: 700; text-transform: uppercase; }
-    .title { text-align: center; margin: 14px 0 4px; font-size: 20px; letter-spacing: 1px; }
+    .shop-name { font-size: 19.5px; font-weight: 700; text-transform: uppercase; }
+    .title { text-align: center; margin: 14px 0 4px; font-size: 26px; letter-spacing: 1px; }
     .sub { text-align: center; margin-bottom: 12px; }
     .meta td { padding: 2px 12px 2px 0; }
     table.items { width: 100%; border-collapse: collapse; margin-top: 8px; table-layout: fixed; }
-    .items th, .items td { border: 1px solid #222; padding: 5px 6px; vertical-align: middle; text-align: center; }
+    .items th, .items td { border: 1px solid #222; padding: 5px 6px; vertical-align: middle; text-align: center; overflow-wrap: anywhere; }
     .items th { background: #f2f2f2; }
     .items col.c-name { width: 22%; }
     .items col.c-cat { width: 16%; }
@@ -519,14 +519,14 @@ export async function buildSaleInvoiceHtml(params: {
     .items col.c-unit { width: 12%; }
     .items col.c-price { width: 17%; }
     .items col.c-total { width: 17%; }
-    .sum { margin-top: 8px; text-align: center; font-size: 14px; font-weight: 700; }
+    .sum { margin-top: 8px; text-align: center; font-size: 18.2px; font-weight: 700; }
     .qr {
       display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
       margin-top: 16px; padding: 10px; border: 1px dashed #555;
       page-break-inside: avoid;
     }
     .qr-scan img { width: 150px; height: 150px; }
-    .qr-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+    .qr-title { font-weight: 700; font-size: 18.2px; margin-bottom: 4px; }
     .qr-info td { padding: 2px 12px 2px 0; vertical-align: top; }
     @media screen {
       body { background: #e8e8e8; padding: 16px; }
@@ -543,7 +543,7 @@ export async function buildSaleInvoiceHtml(params: {
       ${shop?.shopPhone ? `<div>Điện thoại: ${escapeHtml(shop.shopPhone)}</div>` : ""}
     </div>
     <h1 class="title">HÓA ĐƠN BÁN HÀNG</h1>
-    <div class="sub">${dayjs(doc.documentDate).format("DD/MM/YYYY")}</div>
+    <div class="sub"><strong>${dayjs(doc.documentDate).format("DD/MM/YYYY")}</strong></div>
     <table class="meta">
       <tr><td>Người bán:</td><td><b>${escapeHtml(seller)}</b></td></tr>
       <tr><td>Khách hàng:</td><td><b>${escapeHtml(buyer)}</b></td></tr>

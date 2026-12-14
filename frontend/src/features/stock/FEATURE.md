@@ -78,6 +78,7 @@ Trong chi tiết phiếu nhập Phân phối, dòng thanh toán được phân b
 - Ghi thu (có **popup xác nhận**), đảo
 - Người thu tiền khi ghi thu gợi ý **Hải** hoặc **Thuấn**, vẫn cho nhập tên khác và in đúng tên đã chọn.
 - **In PDF** trên bán hàng của cả Phân phối và Xưởng là một nút: xem trước hóa đơn rồi in / tải PDF (cùng cách với danh sách nợ). Hóa đơn có người bán, tên khách hàng, sản phẩm, loại nhôm, số lượng, đơn vị, đơn giá, thành tiền, và một VietQR
+- Hóa đơn bán hàng in riêng dùng chữ nội dung 16,25 px, in đậm tên khách và ngày trên hóa đơn.
 - **Nháp / hủy / đảo / thùng rác** — cùng quy tắc với nhập kho (mục luồng bên dưới)
 
 ### `/ton-kho` — Tồn kho

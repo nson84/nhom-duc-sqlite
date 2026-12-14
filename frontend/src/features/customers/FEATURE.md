@@ -35,6 +35,7 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 - Dòng giảm giá trên từng phiếu bán chỉ in từ 10.000 đ trở lên. Tổng tiền hàng và công nợ vẫn tính sau mọi khoản giảm giá.
 - Nút mở thẳng bản xem trước cả kỳ. Phần tính cuối tháng căn số tiền theo cột, gồm tiền hàng, nợ hoặc tiền dư chuyển sang, tiền khách trả và giảm nợ nếu có, rồi đến tổng nợ hoặc tiền dư.
 - Bản in công nợ Xưởng và Phân phối chỉ liệt kê từng khoản giảm nợ lớn hơn 50.000 đ. Số dư vẫn trừ mọi khoản giảm nợ và bù trừ vẫn hiển thị theo nghiệp vụ Xưởng.
+- Bản in công nợ in đậm tên khách và khoảng ngày đối chiếu. Bảng dùng cỡ chữ 13 pt bên Xưởng và 16,25 px bên Phân phối.
   - Tùy chọn **Gắn mã QR VietQR** (số tiền = tổng còn nợ; nội dung dạng `TenKhach tra 7500000 18h05 05-11-2026`, không dấu, ≤50 ký tự)
   - Cần khai báo TK nhận ở `/cai-dat`; quét bằng app ngân hàng điền sẵn số tiền + nội dung
   - **In / Tải PDF** → chọn máy in “Lưu thành PDF” / “Microsoft Print to PDF”

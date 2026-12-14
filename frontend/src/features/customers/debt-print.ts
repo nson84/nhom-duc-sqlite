@@ -174,22 +174,22 @@ export async function buildDebtListHtml(params: {
       margin: 0;
       color: #111;
       font-family: "Times New Roman", Times, serif;
-      font-size: 12.5px;
+      font-size: 16.25px;
       line-height: 1.35;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     .sheet { width: 100%; max-width: 190mm; margin: 0 auto; }
     .head { border-bottom: 1.5px solid #222; padding-bottom: 8px; }
-    .shop-name { font-size: 15px; font-weight: 700; text-transform: uppercase; }
-    .title { text-align: center; margin: 14px 0 4px; font-size: 20px; letter-spacing: 1px; }
+    .shop-name { font-size: 19.5px; font-weight: 700; text-transform: uppercase; }
+    .title { text-align: center; margin: 14px 0 4px; font-size: 26px; letter-spacing: 1px; }
     .sub { text-align: center; margin-bottom: 12px; }
     .meta td { padding: 2px 12px 2px 0; }
     table.items { width: 100%; border-collapse: collapse; margin-top: 8px; }
     .items th, .items td { border: 1px solid #222; padding: 5px 6px; vertical-align: middle; text-align: center; }
     .items th { background: #f2f2f2; }
-    h2 { margin: 12px 0 4px; font-size: 15px; break-after: avoid; }
-    h3 { margin: 8px 0 4px; font-size: 13px; break-after: avoid; }
+    h2 { margin: 12px 0 4px; font-size: 19.5px; break-after: avoid; }
+    h3 { margin: 8px 0 4px; font-size: 16.9px; break-after: avoid; }
     .items, .receipts { table-layout: fixed; }
     .items th:nth-child(1) { width: 22%; }
     .items th:nth-child(2) { width: 13%; }
@@ -203,7 +203,7 @@ export async function buildDebtListHtml(params: {
     table.receipts { width: 100%; border-collapse: collapse; margin-top: 6px; }
     .receipts th, .receipts td { border: 1px solid #222; padding: 4px 6px; text-align: center; vertical-align: middle; }
     .receipts th { background: #f2f2f2; }
-    .grand-debt { margin-top: 12px; text-align: center; font-size: 14px; font-weight: 700; border-top: 1.5px solid #222; padding-top: 6px; }
+    .grand-debt { margin-top: 12px; text-align: center; font-size: 18.2px; font-weight: 700; border-top: 1.5px solid #222; padding-top: 6px; }
     .grand-debt strong { color: #8b162f; }
     .month-calculation { width: fit-content; max-width: 100%; margin: 6px 0 6px auto; border-collapse: collapse; break-inside: avoid; }
     .month-calculation th, .month-calculation td { padding: 3px 6px; }
@@ -235,7 +235,7 @@ export async function buildDebtListHtml(params: {
       ${shop?.shopPhone ? `<div>Điện thoại: ${escapeHtml(shop.shopPhone)}</div>` : ""}
     </div>
     <h1 class="title">BẢNG ĐỐI CHIẾU CÔNG NỢ</h1>
-    <div class="sub">${dayjs(from).format("DD/MM/YYYY")} – ${dayjs(to).format("DD/MM/YYYY")}</div>
+    <div class="sub"><strong>${dayjs(from).format("DD/MM/YYYY")} – ${dayjs(to).format("DD/MM/YYYY")}</strong></div>
     <table class="meta">
       <tr><td>Khách hàng:</td><td><b>${escapeHtml(customer.name)}</b></td></tr>
       <tr><td>Số điện thoại:</td><td><b>${escapeHtml(customer.phone) || "—"}</b></td></tr>

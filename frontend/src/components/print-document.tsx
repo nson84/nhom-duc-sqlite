@@ -26,13 +26,13 @@ export function printPage(title: string, body: string, landscape = false) {
     .payment-method-transfer{color:#1e40af;background:#dbeafe;border-color:#91b9ed}
     .payment-method-other{color:#475569;background:#f1f5f9}
     .total{font-weight:bold;background:#e8eef5}.muted{color:#52657d}.warn{color:#9b1c1c;font-weight:bold}
-    .workshop-debt{font-family:"Times New Roman",serif;color:#161616;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+    .workshop-debt{font-family:"Times New Roman",serif;font-size:14.3pt;color:#161616;print-color-adjust:exact;-webkit-print-color-adjust:exact}
     .workshop-debt-header{text-align:center;border-top:1px solid #252525;padding:3.5mm 0 1mm;break-inside:avoid}
-    .workshop-debt-header h1{font-size:19pt;letter-spacing:.015em;margin-bottom:2mm}
-    .workshop-debt-header p:last-child{color:#3f3f3f;font-size:10pt;margin-bottom:0}
-    .workshop-debt h2{margin:6mm 0 2mm;border-color:#383838;break-after:avoid}
-    .workshop-debt h3{break-after:avoid}
-    .workshop-debt table{margin:2mm 0 3mm;font-size:10pt;font-variant-numeric:tabular-nums}
+    .workshop-debt-header h1{font-size:24.7pt;letter-spacing:.015em;margin-bottom:2mm}
+    .workshop-debt-header p:last-child{color:#3f3f3f;font-size:13pt;margin-bottom:0}
+    .workshop-debt h2{font-size:16.9pt;margin:6mm 0 2mm;border-color:#383838;break-after:avoid}
+    .workshop-debt h3{font-size:14.3pt;break-after:avoid}
+    .workshop-debt table{margin:2mm 0 3mm;font-size:13pt;font-variant-numeric:tabular-nums}
     .workshop-debt th,.workshop-debt td{border:0.6pt solid #333;padding:1.5mm 2mm}
     .workshop-debt th{background:#f0f0f0;color:#161616}
     .workshop-debt .muted{color:#545454}
@@ -50,7 +50,7 @@ export function printPage(title: string, body: string, landscape = false) {
     .workshop-debt .month-calculation th{font-weight:normal}
     .workshop-debt .month-calculation td{text-align:right;white-space:nowrap;font-weight:bold}
     .workshop-debt .month-calculation .month-balance>*{border-top:1px solid #333;font-weight:bold}
-    .workshop-debt .debt-balance td{background:white;padding-block:2.5mm;font-size:12pt}
+    .workshop-debt .debt-balance td{background:white;padding-block:2.5mm;font-size:15.6pt}
     .workshop-debt .debt-balance-due td:last-child{color:#8b162f}
     @media print{.screen-only{display:none!important}}
     @media screen{body{max-width:${landscape ? "297mm" : "210mm"};margin:auto;padding:15mm;background:white}}
