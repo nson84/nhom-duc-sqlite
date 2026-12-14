@@ -18,6 +18,8 @@ Thu chi và Báo cáo cho phép xem toàn bộ khoảng ngày của kỳ đang m
 
 Bán hàng của Xưởng và Phân phối có thể xem từng tháng hoặc cả kỳ đã chọn. Bộ lọc danh sách độc lập với tháng làm việc dùng khi lập phiếu.
 
+Bảng đối chiếu nợ Phân phối in phiếu bán ngoài đã xác nhận và từng lần trả trong cả kỳ. Mỗi tháng dùng ngày lập phiếu cho tiền hàng và ngày thực nhận cho tiền trả. Số còn nợ hoặc tiền trả dư chuyển tiếp sang tháng sau.
+
 Một máy Windows, hai sổ Xưởng và Phân phối; các vai trò Admin, Xưởng và Phân phối. Phần mềm quản lý sản phẩm, phiếu nhập/bán, khách mua, nhân sự xưởng, thu chi, báo cáo và sao lưu. Admin chỉ quản lý Sao lưu và Cài đặt; phân phối do chủ quản lý, không có nhân viên hay tiền công.
 
 Màn xác nhận mật khẩu sau lần đầu hoặc reset cho phép dùng lại mật khẩu hiện tại. Backend chỉ xóa cờ bắt buộc sau khi xác thực mật khẩu hiện tại thành công; nếu dùng cùng mật khẩu thì hash không đổi.

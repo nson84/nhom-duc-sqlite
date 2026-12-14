@@ -524,6 +524,14 @@ class StockLifecycleSqliteTest {
 		assertTrue(history.stream().anyMatch(row -> row.amount().compareTo(new BigDecimal("100000000")) == 0
 				&& row.discount() == 100000L));
 		assertTrue(history.stream().anyMatch(row -> row.amount().compareTo(new BigDecimal("40000000")) == 0));
+		var statement = accounts.debtStatement(customer, day.toLocalDate(), day.toLocalDate());
+		assertEquals(2, statement.documents().size());
+		assertTrue(statement.documents().stream().anyMatch(row -> "PAID".equals(row.paymentStatus())));
+		assertEquals(2, statement.receipts().size());
+		assertEquals(0, new BigDecimal("12900000").compareTo(statement.closing()));
+		var following = accounts.debtStatement(customer, day.toLocalDate().plusDays(1), day.toLocalDate().plusDays(1));
+		assertEquals(0, statement.closing().compareTo(following.opening()));
+		assertTrue(following.receipts().isEmpty());
 		long paymentId = service.get(first.id()).payments().get(0).id();
 		var correctedDay = day.toLocalDate().plusDays(1);
 		assertThrows(BusinessException.class, () -> transaction(() -> {

@@ -192,6 +192,10 @@ public class CustomerService {
 
 	@Transactional(readOnly = true)
 	public List<CustomerDocumentRow> documents(long customerId, String paymentStatus, LocalDate from, LocalDate to) {
+		return documents(customerId, paymentStatus, from, to, false);
+	}
+
+	private List<CustomerDocumentRow> documents(long customerId, String paymentStatus, LocalDate from, LocalDate to, boolean statement) {
 		var customer = requireCustomer(customerId, true);
 		StringBuilder sql = new StringBuilder("""
 				SELECT d.id, d.document_code, d.document_date, d.status, d.total_amount, d.payment_status, d.is_internal,
@@ -204,9 +208,10 @@ public class CustomerService {
 				""");
 		List<Object> args = new ArrayList<>();
 		args.add(customerId);
-        if ("MANUFACTURING".equals(customer.shopCode())) {
+        if (statement || "MANUFACTURING".equals(customer.shopCode())) {
             sql.append(" AND d.trashed_at IS NULL AND d.reversal_of_document_id IS NULL AND NOT EXISTS (SELECT 1 FROM stock_documents r WHERE r.reversal_of_document_id=d.id)");
         }
+		if (statement) sql.append(" AND d.status = 'CONFIRMED' AND d.is_internal = 0");
 		if (from != null) { sql.append(" AND d.document_date >= ?"); args.add(SqlDialect.bindDateTime(from.atStartOfDay())); }
 		if (to != null) { sql.append(" AND d.document_date < ?"); args.add(SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay())); }
 		if (paymentStatus != null && !paymentStatus.isBlank()) {
@@ -245,7 +250,6 @@ public class CustomerService {
 	@Transactional(readOnly = true)
 	public DebtStatementData debtStatement(long id, LocalDate from, LocalDate to) {
 		var customer = requireCustomer(id, true);
-		checkPaper("MANUFACTURING".equals(customer.shopCode()), "Bảng kê nợ dành cho khách của Xưởng");
 		checkPaper(from != null && to != null && !from.isAfter(to), "Khoảng ngày in bảng kê không hợp lệ");
 		var items = jdbc.query("""
 				SELECT i.document_id, i.product_name_snapshot, i.quantity_base, i.unit_price, i.line_total,
@@ -261,9 +265,29 @@ public class CustomerService {
 				rs.getString(8), rs.getString(9)), id, customer.shopId(), SqlDialect.bindDateTime(from.atStartOfDay()),
 				SqlDialect.bindDateTime(to.plusDays(1).atStartOfDay()));
 		LocalDate prior = from.minusDays(1);
+		if (ShopContext.DISTRIBUTION.equals(customer.shopCode())) {
+			var documents = documents(id, null, from, to, true);
+			var receipts = receipts(id).stream().filter(row -> "CONFIRMED".equals(row.status())).toList();
+			BigDecimal opening = debtTotals(id, null, prior).totalSales().subtract(statementCredits(receipts, null, prior));
+			BigDecimal sales = documents.stream().map(CustomerDocumentRow::totalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+			BigDecimal closing = opening.add(sales).subtract(statementCredits(receipts, from, to));
+			return new DebtStatementData(opening, closing, documents, items,
+					receipts.stream().filter(row -> inStatementRange(row, from, to)).toList(), List.of(), List.of(), List.of());
+		}
 		return new DebtStatementData(workshopPeriodTotals(id, prior, prior).outstanding(),
 				workshopPeriodTotals(id, from, to).outstanding(), documents(id, null, from, to), items,
 				receipts(id), serviceCharges(id), offsets(id), paperEntries(id, to));
+	}
+
+	private static boolean inStatementRange(ReceiptRow row, LocalDate from, LocalDate to) {
+		LocalDate date = LocalDate.parse(row.date().substring(0, 10));
+		return (from == null || !date.isBefore(from)) && !date.isAfter(to);
+	}
+
+	private static BigDecimal statementCredits(List<ReceiptRow> receipts, LocalDate from, LocalDate to) {
+		return receipts.stream().filter(row -> inStatementRange(row, from, to))
+				.map(row -> row.amount().add(BigDecimal.valueOf(row.discount())))
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
 	}
 
 	@Transactional(readOnly = true)

@@ -44,7 +44,7 @@ import { visiblePeriod } from "../dashboard/working-period";
 import { addPayment, collectCustomerPayments, editCustomerPayment, editCustomerPaymentDate, getDocument, loadDocumentsForPrint, voidCustomerPayment, type StockDocument } from "../stock/stock-api";
 import { DeliveredByCategory } from "../stock/DeliveredByCategory";
 import { bankName } from "../../utils/vietqr";
-import { buildDebtListHtml, hasBankAccount, openDebtDocuments } from "./debt-print";
+import { buildDebtListHtml, hasBankAccount, type DistributionStatementData } from "./debt-print";
 import { printPage, printDate, printEscape, printMoney, PrintDocument } from "../../components/print-document";
 import { buildCustomerHistoryHtml } from "./customer-history-print";
 import { CustomerDebtStatementModal } from "./CustomerDebtStatementModal";
@@ -339,8 +339,8 @@ export function CustomerDetailPage() {
           {!workshop && <>{shop === "DISTRIBUTION" ? canWrite && <AppActionButton tone="pay" icon={<DollarOutlined />}
             onClick={() => setBatch("all")}>Thu nợ</AppActionButton> : <AppActionButton tone="secondary" icon={<DollarOutlined />}
             onClick={() => setDebtRangeOpen(true)}>Chốt công nợ theo khoảng ngày</AppActionButton>}
-          <AppActionButton tone="print" icon={<PrinterOutlined />} onClick={() => setPrintingDebt(true)}>
-            In danh sách nợ
+          <AppActionButton tone="print" icon={<PrinterOutlined />} disabled={!accountStart || !accountEnd} onClick={() => setPrintingDebt(true)}>
+            In bảng đối chiếu nợ
           </AppActionButton></>}
         </Space>}
       >
@@ -842,8 +842,8 @@ export function CustomerDetailPage() {
 
       {debtStatementOpen && workshop && selectedRange && <CustomerDebtStatementModal customer={summary} scope={scope}
         from={selectedRange[0]} to={accountEnd ?? selectedRange[1]} onClose={() => setDebtStatementOpen(false)} />}
-      {printingDebt ? (
-        <DebtPrintModal customer={summary} scope={scope} onClose={() => setPrintingDebt(false)} />
+      {printingDebt && accountStart && accountEnd ? (
+        <DebtPrintModal customer={summary} scope={scope} from={accountStart} to={accountEnd} onClose={() => setPrintingDebt(false)} />
       ) : null}
       {historyHtml ? <PrintDocument title={`Lịch sử mua hàng — ${summary.name}`} html={historyHtml} onClose={() => setHistoryHtml(null)} /> : null}
     </Space>
@@ -1160,17 +1160,21 @@ function BatchDebtModal({ customerId, customerName, year, invoices, onClose, onP
 function DebtPrintModal({
   customer,
   scope,
+  from,
+  to,
   onClose,
 }: {
   customer: CustomerSummary;
   scope?: "all";
+  from: string;
+  to: string;
   onClose: () => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [shop, setShop] = useState<ShopSettings | null>(null);
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [bankId, setBankId] = useState<number | null>(null);
-  const [debts, setDebts] = useState<StockDocument[] | null>(null);
+  const [statement, setStatement] = useState<DistributionStatementData | null>(null);
   const [withQr, setWithQr] = useState(true);
   const [html, setHtml] = useState<string | null>(null);
   const selectedBank = accounts.find((a) => a.id === bankId) ?? accounts.find((a) => a.isDefault) ?? accounts[0] ?? null;
@@ -1179,26 +1183,20 @@ function DebtPrintModal({
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    const distribution = customer.shopCode === "DISTRIBUTION";
     async function loadPreview() {
       try {
-        const [settings, banks, docs] = distribution
-          ? [
-              await getSettings().catch(() => null),
-              await listBankAccounts().catch(() => []),
-              await listCustomerDocuments(customer.id, "OPEN", scope),
-            ] as const
-          : await Promise.all([
-              getSettings().catch(() => null),
-              listBankAccounts().catch(() => []),
-              listCustomerDocuments(customer.id, "OPEN", scope),
-            ]);
+        const [settings, banks, response] = await Promise.all([
+          getSettings().catch(() => null),
+          listBankAccounts().catch(() => []),
+          api.get<{ data: DistributionStatementData }>(`/api/v1/customers/${customer.id}/debt-statement`, {
+            params: { scope, from, to }, signal: controller.signal,
+          }),
+        ]);
         if (!active) return;
         setShop(settings);
         setAccounts(banks);
         setBankId(banks.find((a) => a.isDefault)?.id ?? banks[0]?.id ?? null);
-        const documents = await loadDocumentsForPrint(openDebtDocuments(docs), controller.signal);
-        if (active) setDebts(documents);
+        setStatement(response.data.data);
       } catch (error) {
         if (!active) return;
         message.error(toApiError(error).message);
@@ -1207,30 +1205,38 @@ function DebtPrintModal({
     }
     void loadPreview();
     return () => { active = false; controller.abort(); };
-  }, [customer.id, customer.shopCode, scope]);
+  }, [customer.id, scope, from, to]);
 
   useEffect(() => {
-    if (!debts) return;
+    if (!statement) return;
     let active = true;
+    setHtml(null);
     void buildDebtListHtml({
       customer,
-      docs: debts,
+      statement,
+      from,
+      to,
       shop,
       bank: selectedBank,
       withQr: withQr && bankReady,
     }).then((next) => {
       if (active) setHtml(next);
+    }).catch((error) => {
+      if (active) {
+        message.error(error instanceof Error ? error.message : toApiError(error).message);
+        onClose();
+      }
     });
     return () => {
       active = false;
     };
-  }, [customer, debts, shop, selectedBank, withQr, bankReady]);
+  }, [customer, statement, from, to, shop, selectedBank, withQr, bankReady]);
 
   return (
     <Modal
       open
       width={920}
-      title={`Danh sách nợ — ${customer.name}`}
+      title={`Đối chiếu công nợ — ${customer.name}`}
       onCancel={onClose}
       footer={
         <Space wrap>

@@ -31,7 +31,7 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 - Danh sách khách theo shop (Admin: gộp + cột cửa hàng); badge còn nợ; banner nhắc đến hạn
 - Chi tiết: kg đã giao / tiền hàng phải thu / đã thu từ các hóa đơn đã lọc theo ngày bán (tính đến nay) / còn nợ; bảng hóa đơn mặc định hiện tất cả, có thể lọc còn nợ hoặc trạng thái thanh toán. Bấm một dòng để xem chi tiết: sản phẩm, loại nhôm, số lượng, đơn giá, thành tiền, người xuất, người nhận, nhãn thanh toán. Thống kê sản lượng Xưởng lấy kỳ đang chọn ở Tổng quan. Lịch nhắc nợ
 - **Trả nợ** từng phiếu: trả hết hoặc một phần, chọn **Hải**, **Thuấn** hoặc nhập tên người thu khác (không tự điền tên tài khoản) → **popup xác nhận** (số tiền, hình thức, người thu, còn phải thu sau lần này) rồi mới ghi `sales_payments`
-- **In danh sách nợ** (nút trên chi tiết khách Phân phối): gom các phiếu còn nợ theo tháng bán, từ cũ đến mới. Bảng tháng có số phiếu, ngày bán, sản phẩm, số lượng, đơn giá, thành tiền và một dòng tổng tiền tháng. Lịch sử thu tiền theo phiếu và tổng kết công nợ nằm sau các bảng tháng. Thông tin chuyển khoản và VietQR nằm cuối bản in nếu bật mã QR. Ô chọn tài khoản QR nằm dưới bản xem trước.
+- **In bảng đối chiếu nợ** (nút trên chi tiết khách Phân phối): in toàn bộ phiếu bán ngoài đã xác nhận trong kỳ, kể cả phiếu đã trả đủ. Mỗi tháng có số dư đầu tháng, tiền hàng, từng lần trả theo ngày thực nhận, giảm nợ nếu có và số dư chuyển tháng sau. Lần thu phân bổ nhiều phiếu giữ một dòng. Tháng chỉ có tiền trả vẫn được in. Thông tin chuyển khoản và VietQR nằm cuối bản in khi còn nợ và bật mã QR.
   - Tùy chọn **Gắn mã QR VietQR** (số tiền = tổng còn nợ; nội dung dạng `TenKhach tra 7500000 18h05 05-11-2026`, không dấu, ≤50 ký tự)
   - Cần khai báo TK nhận ở `/cai-dat`; quét bằng app ngân hàng điền sẵn số tiền + nội dung
   - **In / Tải PDF** → chọn máy in “Lưu thành PDF” / “Microsoft Print to PDF”
@@ -46,12 +46,12 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 
 ### Luồng in danh sách nợ + QR
 
-1. Chi tiết khách → **In danh sách nợ**.
-2. Hệ thống lấy phiếu bán đã xác nhận còn nợ, sắp **ngày cũ → mới**.
+1. Chi tiết khách Phân phối → **In bảng đối chiếu nợ**.
+2. Hệ thống lấy giao dịch cả kỳ ở Tổng quan, sắp **ngày cũ → mới** và chuyển số dư qua từng tháng.
 3. Nếu đã khai TK ở Cài đặt: mặc định gắn QR VietQR (có thể bỏ tích).
 4. Xem trước trong modal → **In / Tải PDF**.
 
-Phân phối tải chi tiết từng phiếu để tạo bản xem trước, lần lượt theo thứ tự in. Khi một phiếu báo kho dữ liệu bận hoặc báo lỗi phiên nhưng phiên còn hiệu lực, form thử tải lại phiếu đó một lần.
+Bản xem trước Phân phối tải chi tiết sản phẩm và dữ liệu công nợ cùng một yêu cầu bảng kê. Ngày nhận tiền quyết định tháng ghi khoản trả, độc lập với ngày bán của phiếu được phân bổ.
 Danh sách nợ Phân phối in đơn giá theo đ/kg. Giá trọn dòng được chia cho khối lượng kg và đánh dấu xấp xỉ nếu phần lẻ cần rút gọn. Cột thành tiền giữ số đã lưu.
 
 File in: `features/customers/debt-print.ts`, QR: `utils/vietqr.ts`.
