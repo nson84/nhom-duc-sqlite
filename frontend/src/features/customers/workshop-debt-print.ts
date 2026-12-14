@@ -91,7 +91,10 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
     const serviceTotal = month.charges.reduce((sum, row) => sum + Number(row.amount), 0);
     const collected = payments.reduce((sum, row) => sum + row.amount, 0);
     const adjusted = adjustments.reduce((sum, row) => sum + row.amount, 0);
-    balance = Number((opening + month.sales + serviceTotal - collected - adjusted).toFixed(4));
+    const netChange = month.sales + serviceTotal - collected - adjusted;
+    balance = Number((opening + netChange).toFixed(4));
+    const carryLine = opening === 0 ? "" : `<p class="month-calculation">Phát sinh ròng trong tháng <strong>${printMoney(netChange)}</strong>
+      ${opening > 0 ? "+ Nợ chuyển sang" : "− Tiền dư chuyển sang"} <strong>${printMoney(Math.abs(opening))}</strong></p>`;
     return `<section><h2>Tháng ${key.slice(5)}/${key.slice(0, 4)}</h2>
     ${balanceLine("Số dư đầu tháng", opening, "month-opening")}
     ${month.lines.length ? printTable(["Số phiếu", "Ngày bán", "Sản phẩm", "Khối lượng", "Đơn giá", "Thành tiền"],
@@ -108,7 +111,7 @@ export function renderWorkshopDebtStatement({ customerName, from, to, statement,
     }).join("") + `<tr class="total"><td colspan="4">Tổng đã trả</td><td>${printMoney(collected)}</td></tr>`)}` : "<p>Không có lần trả trong tháng.</p>"}
     ${adjustments.length ? `<h3>Giảm nợ và bù trừ</h3>${printTable(["Ngày", "Khoản", "Số tiền"], adjustments.map(row => `<tr><td>${printDate(row.date.slice(0, 10))}</td>
       <td>${printEscape(row.label)}</td><td>${printMoney(row.amount)}</td></tr>`).join(""))}` : ""}
-    ${balanceLine("Số dư cuối tháng", balance, "month-balance")}</section>`;
+    ${carryLine}${balanceLine("Số dư cuối tháng", balance, "month-balance")}</section>`;
   }).join("");
   if (Math.abs(balance - statement.closing) > 0.0001) {
     throw new DebtStatementMismatch("Số dư các tháng chưa khớp với tổng công nợ. Hãy tải lại dữ liệu trước khi in.");

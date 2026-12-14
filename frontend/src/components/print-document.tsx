@@ -45,6 +45,7 @@ export function printPage(title: string, body: string, landscape = false) {
     .workshop-debt .month-sales th:nth-child(5){width:14%}
     .workshop-debt .month-sales th:nth-child(6){width:16%}
     .workshop-debt .month-opening{break-after:avoid}
+    .workshop-debt .month-calculation{text-align:right;break-after:avoid}
     .workshop-debt .month-balance{text-align:right;border-top:1px solid #333;padding-top:1.5mm;break-before:avoid}
     .workshop-debt .debt-balance td{background:white;padding-block:2.5mm;font-size:12pt}
     .workshop-debt .debt-balance-due td:last-child{color:#8b162f}

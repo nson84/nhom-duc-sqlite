@@ -94,6 +94,7 @@ test('moves only a fully reconciled recorded round to settled history', () => {
       pricingBasis: 'KG', unitPrice: 100_000, lineTotal: second.totalAmount }], receipts: matching.receipts, includeSettled: false });
   assert.doesNotMatch(remainingHtml, /Tháng 03\/2026/);
   assert.match(remainingHtml, /Tháng 04\/2026[\s\S]*Số dư cuối tháng <strong>Còn nợ · 5\.000\.000 đ/);
+  assert.doesNotMatch(remainingHtml, /class="month-calculation"/);
 
   const less = buildDebtStatement({
     ...matching, closing: 6_000_000,
@@ -129,6 +130,8 @@ test('prints one table per sale month, full receipts, service charges and a fina
   assert.match(html, /Tháng 03\/2026[\s\S]*PX-001[\s\S]*PX-002[\s\S]*Tổng tiền hàng tháng[\s\S]*1\.500 đ[\s\S]*Phí dịch vụ[\s\S]*Gia công[\s\S]*Số dư cuối tháng <strong>Còn nợ · 1\.650 đ/);
   assert.match(html, /Tháng 04\/2026[\s\S]*Còn nợ · 1\.650 đ[\s\S]*Không phát sinh tiền hàng[\s\S]*03\/04\/2026[\s\S]*Khách B<\/td>\s*<td>Thuấn[\s\S]*Chuyển khoản[\s\S]*Số dư cuối tháng <strong>Khách còn dư · 50 đ/);
   assert.match(html, /Tháng 05\/2026[\s\S]*Số dư đầu tháng <strong>Khách còn dư · 50 đ[\s\S]*Giảm giá trên phiếu<\/td><td>-10\.000 đ[\s\S]*Khách &lt;A&gt;<\/td>\s*<td>Hải[\s\S]*Tiền mặt[\s\S]*Giảm nợ và bù trừ[\s\S]*Số dư cuối tháng <strong>Còn nợ · 1\.400 đ/);
+  assert.match(html, /Phát sinh ròng trong tháng <strong>1\.550 đ<\/strong>\s*\+ Nợ chuyển sang <strong>100 đ<\/strong><\/p><p class="month-balance">Số dư cuối tháng <strong>Còn nợ · 1\.650 đ/);
+  assert.match(html, /Phát sinh ròng trong tháng <strong>1\.450 đ<\/strong>\s*− Tiền dư chuyển sang <strong>50 đ<\/strong><\/p><p class="month-balance">Số dư cuối tháng <strong>Còn nợ · 1\.400 đ/);
   assert.match(html, /Còn phải trả<\/td><td>1\.400 đ<\/td><\/tr><\/tbody><\/table>\s*<\/main><\/body>/);
   const withAdvance = buildDebtStatement({
     ...input, from: '2026-03-01', to: '2026-05-31', opening: 0, closing: -220,

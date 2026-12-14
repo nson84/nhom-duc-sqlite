@@ -144,7 +144,7 @@ Bảng kê nợ tách các đợt có khoảng đối chiếu đã ghi và số 
 
 Bản xem trước bảng kê Xưởng mặc định hiện đầy đủ phiếu và giao dịch trong khoảng in, kể cả các đợt đã tất toán. Mỗi tháng có số dư đầu tháng, bảng phiếu bán và tổng tiền hàng, phí dịch vụ nếu có, từng lần trả theo ngày thực nhận (người trả, người nhận, phương thức và số tiền), giảm nợ và bù trừ nếu có. Số còn nợ hoặc tiền dư cuối tháng chuyển sang tháng sau. Tháng có giao dịch vẫn hiện dù không có phiếu bán. Dòng giảm giá từng phiếu dưới 10.000 đ được ẩn khi in, nhưng tiền hàng và công nợ vẫn tính sau giảm. Cuối bản in là tổng kết công nợ. **In phần còn nợ** dùng cùng bố cục trên các giao dịch còn lại sau khi bỏ những đợt đã tất toán được đối chiếu.
 
-Bảng kê nợ Xưởng dùng chữ serif đen, đường kẻ mảnh và đầu bảng xám nhạt. Dòng tổng tháng in đậm. Số còn phải trả dùng đỏ sẫm, dòng số dư cuối vẫn có nhãn và viền đậm để dễ đọc khi in đen trắng.
+Bảng kê nợ Xưởng dùng chữ serif đen, đường kẻ mảnh và đầu bảng xám nhạt. Dòng tổng tháng in đậm. Khi có số dư chuyển sang, ngay trước số dư cuối tháng có dòng phát sinh ròng trong tháng cộng nợ cũ hoặc trừ tiền dư chuyển sang. Phát sinh ròng đã gồm tiền hàng, phí dịch vụ, các lần trả và các khoản giảm nợ, bù trừ. Số còn phải trả cuối bản in dùng đỏ sẫm và có viền đậm để dễ đọc khi in đen trắng.
 
 Trong chi tiết lần thu Phân phối đã phân bổ vào hóa đơn, **Sửa phiếu thu** cho sửa ngày, phương thức, người trả, người nhận và ghi chú. Chỉ lần thu gắn một hóa đơn và không có tiền trả trước mới sửa được số tiền.
 
