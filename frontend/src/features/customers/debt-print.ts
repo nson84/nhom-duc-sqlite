@@ -130,7 +130,7 @@ export async function buildDebtListHtml(params: {
         <td>${formatQtyInput(Number(item.quantityBase))} kg</td><td>${distributionUnitPrice(item)}</td>
         <td>${formatMoney(item.lineTotal)}</td></tr>`).join("");
       const discount = documentItems.reduce((sum, item) => sum + Number(item.lineTotal), 0) - Number(doc.totalAmount);
-      return itemRows + (discount > 0.5
+      return itemRows + (discount >= 10_000
           ? `<tr><td>${code}</td><td>${date}</td><td colspan="3">Giảm giá trên phiếu</td><td>-${formatMoney(discount)}</td></tr>`
           : "");
     }).join("");

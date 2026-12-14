@@ -32,6 +32,7 @@ Phiếu xuất nội bộ Phân phối → Xưởng vẫn cộng kg đã giao ch
 - Chi tiết: kg đã giao / tiền hàng phải thu / đã thu từ các hóa đơn đã lọc theo ngày bán (tính đến nay) / còn nợ; bảng hóa đơn mặc định hiện tất cả, có thể lọc còn nợ hoặc trạng thái thanh toán. Bấm một dòng để xem chi tiết: sản phẩm, loại nhôm, số lượng, đơn giá, thành tiền, người xuất, người nhận, nhãn thanh toán. Thống kê sản lượng Xưởng lấy kỳ đang chọn ở Tổng quan. Lịch nhắc nợ
 - **Trả nợ** từng phiếu: trả hết hoặc một phần, chọn **Hải**, **Thuấn** hoặc nhập tên người thu khác (không tự điền tên tài khoản) → **popup xác nhận** (số tiền, hình thức, người thu, còn phải thu sau lần này) rồi mới ghi `sales_payments`
 - **In bảng đối chiếu nợ** (nút trên chi tiết khách Phân phối): in toàn bộ phiếu bán ngoài đã xác nhận trong kỳ, kể cả phiếu đã trả đủ. Mỗi tháng có số dư đầu tháng, tiền hàng, từng lần trả theo ngày thực nhận, giảm nợ nếu có và số dư chuyển tháng sau. Lần thu phân bổ nhiều phiếu giữ một dòng. Tháng chỉ có tiền trả vẫn được in. Thông tin chuyển khoản và VietQR nằm cuối bản in khi còn nợ và bật mã QR.
+- Dòng giảm giá trên từng phiếu bán chỉ in từ 10.000 đ trở lên. Tổng tiền hàng và công nợ vẫn tính sau mọi khoản giảm giá.
   - Tùy chọn **Gắn mã QR VietQR** (số tiền = tổng còn nợ; nội dung dạng `TenKhach tra 7500000 18h05 05-11-2026`, không dấu, ≤50 ký tự)
   - Cần khai báo TK nhận ở `/cai-dat`; quét bằng app ngân hàng điền sẵn số tiền + nội dung
   - **In / Tải PDF** → chọn máy in “Lưu thành PDF” / “Microsoft Print to PDF”
