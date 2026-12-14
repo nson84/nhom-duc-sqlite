@@ -9,12 +9,6 @@ import { KG_PER_TA, KG_PER_TON } from "../products/product-stock-unit";
 import type { DocumentItem, StockDocument } from "../stock/stock-api";
 import type { CustomerDocument, CustomerSummary } from "./customers-api";
 
-const PAYMENT_STATUS: Record<string, { text: string; tone: string }> = {
-  UNPAID: { text: "Chưa thanh toán", tone: "unpaid" },
-  PARTIAL: { text: "Thanh toán một phần", tone: "partial" },
-  PAID: { text: "Đã thanh toán", tone: "paid" },
-};
-
 function paymentMethodLabel(raw: string | null | undefined): string {
   if (!raw) return "";
   const value = raw.trim();
@@ -46,14 +40,6 @@ function distributionUnitPrice(item: DocumentItem): string {
   if (!Number.isFinite(perKg)) return "—";
   const approximate = Number(perKg.toFixed(4)) !== perKg;
   return `${approximate ? "≈ " : ""}${priceKgFormat.format(perKg)} đ/kg`;
-}
-
-function paymentBadge(doc: StockDocument): string {
-  const status = PAYMENT_STATUS[doc.paymentStatus] ?? { text: doc.paymentStatus, tone: "unpaid" };
-  const methods = [...new Set((doc.payments ?? []).map((p) => paymentMethodLabel(p.paymentMethod)).filter(Boolean))];
-  const method = methods.length > 0 ? methods.join(", ") : paymentMethodLabel(doc.paymentMethod);
-  const text = method ? `${status.text} · ${method}` : status.text;
-  return `<span class="badge ${status.tone}">${escapeHtml(text)}</span>`;
 }
 
 function escapeHtml(value: string | null | undefined) {
@@ -92,7 +78,9 @@ export async function buildDebtListHtml(params: {
   const { customer, docs, shop, bank, withQr } = params;
   const now = dayjs();
   const distribution = customer.shopCode === "DISTRIBUTION";
+  const salesTotal = docs.reduce((sum, doc) => sum + Number(doc.totalAmount), 0);
   const total = docs.reduce((sum, doc) => sum + outstandingAmount(doc), 0);
+  const settledTotal = salesTotal - total;
 
   let qrBlock = "";
   if (withQr && hasBankAccount(bank) && total > 0) {
@@ -100,12 +88,11 @@ export async function buildDebtListHtml(params: {
     const image = await vietQrDataUrl(
       buildVietQrPayload({ bankBin: bank.bankBin, accountNo: bank.accountNo, amount: total, note }),
     );
-    qrBlock = `<div class="qr">
+    qrBlock = `<section class="transfer"><h2>Thông tin chuyển khoản</h2><div class="qr">
       <div class="qr-scan">
         <img src="${image}" alt="Mã QR chuyển khoản" />
       </div>
       <div class="qr-info">
-        <div class="qr-title">Chuyển khoản VietQR</div>
         <table>
           <tr><td>Tài khoản</td><td><b>${escapeHtml(bank.label)}</b></td></tr>
           <tr><td>Ngân hàng</td><td><b>${escapeHtml(bankName(bank.bankBin))}</b></td></tr>
@@ -115,7 +102,7 @@ export async function buildDebtListHtml(params: {
           <tr><td>Nội dung</td><td><b>${escapeHtml(note)}</b></td></tr>
         </table>
       </div>
-    </div>`;
+    </div></section>`;
   }
 
   const sorted = [...docs].sort((a, b) => a.documentDate.localeCompare(b.documentDate) || a.id - b.id);
@@ -130,10 +117,8 @@ export async function buildDebtListHtml(params: {
     const lines = rows.map(doc => {
       const code = escapeHtml(doc.documentCode);
       const date = dayjs(doc.documentDate).format("DD/MM/YYYY");
-      const itemRows = (doc.items ?? []).map((item, index) => `<tr>
-        <td>${code}${index === 0 ? `${paymentBadge(doc)}<div class="people">Còn nợ: ${formatMoney(outstandingAmount(doc))}</div>` : ""}</td><td>${date}</td>
-        <td>${escapeHtml(item.productName)}${item.categoryName ? `<div class="people">${escapeHtml(item.categoryName)}</div>` : ""}
-          ${index === 0 && (doc.issuedBy || doc.receivedBy) ? `<div class="people">Xuất: ${escapeHtml(doc.issuedBy) || "—"} · Nhận: ${escapeHtml(doc.receivedBy) || "—"}</div>` : ""}</td>
+      const itemRows = (doc.items ?? []).map(item => `<tr>
+        <td>${code}</td><td>${date}</td><td>${escapeHtml(item.productName)}</td>
         <td>${escapeHtml(lineQty(item))}</td><td>${distribution ? distributionUnitPrice(item) : formatMoney(item.unitPrice)}</td>
         <td>${formatMoney(item.lineTotal)}</td></tr>`).join("");
       return (itemRows || `<tr><td>${code}</td><td>${date}</td><td colspan="4">Không có dòng hàng</td></tr>`)
@@ -142,12 +127,10 @@ export async function buildDebtListHtml(params: {
           : "");
     }).join("");
     const sales = rows.reduce((sum, doc) => sum + Number(doc.totalAmount), 0);
-    const due = rows.reduce((sum, doc) => sum + outstandingAmount(doc), 0);
     return `<section><h2>Tháng ${month}</h2>
       <table class="items"><thead><tr><th>Số phiếu</th><th>Ngày bán</th><th>Sản phẩm</th><th>Số lượng</th>
       <th>${distribution ? "Đơn giá (đ/kg)" : "Đơn giá"}</th><th>Thành tiền</th></tr></thead>
-      <tbody>${lines}<tr class="total"><td colspan="5">Tổng tiền tháng</td><td>${formatMoney(sales)}</td></tr>
-      <tr class="total"><td colspan="5">Còn nợ của các phiếu trong tháng</td><td>${formatMoney(due)}</td></tr></tbody></table></section>`;
+      <tbody>${lines}<tr class="total"><td colspan="5">Tổng tiền tháng</td><td>${formatMoney(sales)}</td></tr></tbody></table></section>`;
   }).join("");
 
   const payments = sorted.flatMap(doc => (doc.payments ?? []).map(payment => ({ code: doc.documentCode, payment })))
@@ -194,31 +177,23 @@ export async function buildDebtListHtml(params: {
     .items th:nth-child(6) { width: 16%; }
     .items td, .receipts td { overflow-wrap: anywhere; }
     tr { break-inside: avoid; }
-    .people { margin-top: 2px; font-size: 11px; color: #444; }
-    .badge { display: block; font-size: 11px; font-weight: 700; }
-    .badge.unpaid { color: #8b162f; }
-    .badge.partial { color: #884015; }
-    .badge.paid { color: #166534; }
     .total td { font-weight: 700; background: #f5f5f5; }
     table.receipts { width: 100%; border-collapse: collapse; margin-top: 6px; }
     .receipts th, .receipts td { border: 1px solid #222; padding: 4px 6px; text-align: center; vertical-align: middle; }
     .receipts th { background: #f2f2f2; }
     .grand-debt { margin-top: 12px; text-align: center; font-size: 14px; font-weight: 700; border-top: 1.5px solid #222; padding-top: 6px; }
     .grand-debt strong { color: #8b162f; }
+    .debt-summary td:last-child { width: 30%; }
     .c { text-align: center; }
     .words { margin-top: 6px; font-style: italic; }
     .qr {
       display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
-      margin-top: 16px; padding: 10px; border: 1px dashed #555;
-      page-break-inside: avoid;
+      padding: 8px 0;
     }
-    .qr-card img { width: 120px; height: auto; border: 1px solid #ccc; border-radius: 6px; }
+    .transfer { break-inside: avoid; }
     .qr-scan { text-align: center; }
     .qr-scan img { width: 150px; height: 150px; }
-    .qr-caption { font-size: 11px; color: #444; margin-top: 4px; max-width: 150px; }
-    .qr-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
     .qr-info td { padding: 2px 12px 2px 0; vertical-align: top; }
-    .footer-note { margin-top: 18px; font-size: 11px; color: #444; border-top: 1px dashed #999; padding-top: 6px; }
     @media screen {
       body { background: #e8e8e8; padding: 16px; }
       .sheet { background: #fff; padding: 14mm 12mm; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
@@ -242,10 +217,13 @@ export async function buildDebtListHtml(params: {
     </table>
     ${monthlyTables || `<p class="c">Khách không còn nợ</p>`}
     ${paymentTable}
+    ${docs.length ? `<h2>Tổng kết công nợ</h2><table class="receipts debt-summary"><tbody>
+      <tr><td>Tổng tiền hàng</td><td>${formatMoney(salesTotal)}</td></tr>
+      ${settledTotal > 0 ? `<tr><td>Đã thanh toán, giảm nợ và bù trừ</td><td>-${formatMoney(settledTotal)}</td></tr>` : ""}
+      </tbody></table>` : ""}
     <div class="grand-debt">Tổng còn nợ: <strong>${formatMoney(total)}</strong></div>
     <div class="words"><b>Bằng chữ:</b> ${escapeHtml(vndToWords(total))}.</div>
     ${qrBlock}
-    <div class="footer-note">In ngày ${now.format("DD/MM/YYYY")} · Phiếu còn nợ được nhóm theo tháng bán.</div>
   </div>
 </body>
 </html>`;

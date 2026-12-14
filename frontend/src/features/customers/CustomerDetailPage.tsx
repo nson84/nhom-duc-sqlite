@@ -1249,6 +1249,16 @@ function DebtPrintModal({
       }
     >
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
+        {html ? (
+          <iframe
+            ref={frameRef}
+            title="Xem trước danh sách nợ"
+            srcDoc={html}
+            style={{ width: "100%", height: "65vh", border: "1px solid var(--color-border)", borderRadius: 8, background: "#e8e8e8" }}
+          />
+        ) : (
+          <Card loading />
+        )}
         <Space wrap style={{ width: "100%" }}>
           <Select
             style={{ minWidth: 280 }}
@@ -1273,16 +1283,6 @@ function DebtPrintModal({
             description="Mở menu avatar → Tài khoản QR nhận tiền để thêm ảnh QR và số tài khoản (có thể thêm nhiều tài khoản)."
           />
         ) : null}
-        {html ? (
-          <iframe
-            ref={frameRef}
-            title="Xem trước danh sách nợ"
-            srcDoc={html}
-            style={{ width: "100%", height: "65vh", border: "1px solid var(--color-border)", borderRadius: 8, background: "#e8e8e8" }}
-          />
-        ) : (
-          <Card loading />
-        )}
         <span style={{ color: "var(--color-text-secondary)", fontSize: 13 }}>
           Bấm “In / Tải PDF” rồi chọn máy in “Lưu thành PDF” hoặc “Microsoft Print to PDF” để tải file PDF.
         </span>

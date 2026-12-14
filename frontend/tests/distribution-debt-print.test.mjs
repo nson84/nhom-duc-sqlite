@@ -49,6 +49,7 @@ test('prints one table per month with net totals, allocated receipts and QR for 
   assert.equal((html.match(/<table class="items">/g) ?? []).length, 2);
   assert.match(html, /Tháng 11\/2026[\s\S]*PP-01[\s\S]*Giảm giá trên phiếu[\s\S]*PP-02[\s\S]*Tổng tiền tháng[\s\S]*3\.000 đ[\s\S]*Tháng 12\/2026/);
   assert.match(html, /Thu tiền phân bổ theo phiếu[\s\S]*PP-01[\s\S]*Hải[\s\S]*PP-02[\s\S]*Thuấn/);
-  assert.match(html, /Tổng còn nợ: <strong>5\.600 đ<\/strong>/);
+  assert.doesNotMatch(html, /class="badge|Còn nợ của các phiếu trong tháng/);
+  assert.match(html, /Tổng kết công nợ[\s\S]*6\.000 đ[\s\S]*-400 đ[\s\S]*Tổng còn nợ: <strong>5\.600 đ<\/strong>[\s\S]*Thông tin chuyển khoản[\s\S]*<\/section>\s*<\/div>\s*<\/body>/);
   assert.equal(qrAmount, 5600);
 });
