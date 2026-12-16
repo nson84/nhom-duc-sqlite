@@ -8,20 +8,23 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') { throw 'UI
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
 $window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new($WindowHandle))
 if (-not $window) { throw 'Native application window is unavailable' }
-# ASCII source also works under Windows PowerShell's legacy source encoding.
-$loginLabel = ([string][char]0x0111) + [char]0x0103 + 'ng nh' + [char]0x1EAD + 'p'
-$password = $false; $login = $false
 $deadline = [DateTime]::UtcNow.AddSeconds(60)
 do {
+    $passwordFields = 0
+    $setupButton = $false
     $elements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
     foreach ($element in $elements) {
         try {
             $current = $element.Current
-            if ($current.IsPassword -and $current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $password = $true }
-            if ($current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $current.Name.ToLowerInvariant().Contains($loginLabel)) { $login = $true }
+            if ($current.IsPassword -and $current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $passwordFields++ }
+            if ($current.ControlType -eq [System.Windows.Automation.ControlType]::Button) {
+                # Keep the script ASCII for Windows PowerShell 5.1.
+                $name = ([string]$current.Name).Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', ''
+                if ($name.StartsWith('Luu mat khau', [StringComparison]::OrdinalIgnoreCase)) { $setupButton = $true }
+            }
         } catch [System.Windows.Automation.ElementNotAvailableException] {}
     }
-    if ($password -and $login) { break }
+    if ($passwordFields -eq 2 -and $setupButton) { break }
     Start-Sleep -Seconds 1
 } while ([DateTime]::UtcNow -lt $deadline)
 $bounds = $window.Current.BoundingRectangle
@@ -37,6 +40,6 @@ try {
     $graphics.CopyFromScreen($left,$top,0,0,[System.Drawing.Size]::new($bitmap.Width,$bitmap.Height))
     $bitmap.Save($ScreenshotPath,[System.Drawing.Imaging.ImageFormat]::Png)
 } finally { $graphics.Dispose(); $bitmap.Dispose() }
-if (-not $password -or -not $login) { throw 'Packaged UI did not expose the password input and Vietnamese login button' }
-Write-Host 'PASS: Windows UI Automation found the real password input and login button; screenshot saved.'
+if ($passwordFields -ne 2 -or -not $setupButton) { throw "Packaged first-run UI did not expose both password inputs and its save button (inputs=$passwordFields, button=$setupButton)" }
+Write-Host 'PASS: Windows UI Automation found the first-run password fields and save button; screenshot saved.'
 exit 0

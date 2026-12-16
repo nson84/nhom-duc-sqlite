@@ -73,13 +73,28 @@ try {
     [DesktopSmokeWindow]::ShowWindow($window,5) | Out-Null
     [DesktopSmokeWindow]::SetForegroundWindow($window) | Out-Null
     Start-Sleep -Seconds 2
-    & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'check-desktop-ui.ps1') -WindowHandle $window.ToInt64() -ScreenshotPath (Join-Path $ResultDirectory 'packaged-login.png')
-    if ($LASTEXITCODE -ne 0) { throw 'Packaged WebView did not render the login screen' }
-    $credentialDir = Join-Path $env:APPDATA 'AluminumManagerSqlite/AluminumManager/credentials'
-    $credentialFile = Get-ChildItem $credentialDir -Filter '*.txt' | Select-Object -First 1
-    $line = Get-Content -LiteralPath $credentialFile.FullName | Where-Object { $_.StartsWith('admin: ') }
-    $login = Invoke-RestMethod 'http://127.0.0.1:18080/api/v1/auth/login' -Method Post -ContentType 'application/json' -Body (@{username='admin';password=$line.Substring(7)} | ConvertTo-Json)
-    if ($login.data.role -ne 'ADMIN' -or -not $login.data.mustChangePassword) { throw 'Packaged first-run login did not enforce the password change' }
+    & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'check-desktop-ui.ps1') -WindowHandle $window.ToInt64() -ScreenshotPath (Join-Path $ResultDirectory 'packaged-first-run.png')
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged WebView did not render the first-run password screen' }
+    $authUrl = 'http://127.0.0.1:18080/api/v1/auth'
+    $initial = Invoke-RestMethod "$authUrl/first-run"
+    if (Compare-Object -ReferenceObject @('admin','phanphoi','xuong') -DifferenceObject @($initial.data.pendingAccounts)) {
+        throw 'Fresh SQLite profile did not require setup for all three accounts'
+    }
+    $password = [guid]::NewGuid().ToString('N')
+    $setup = Invoke-RestMethod "$authUrl/first-run-password" -Method Post -ContentType 'application/json' -Body (@{
+        username='admin'; newPassword=$password; applyToAllPending=$true
+    } | ConvertTo-Json)
+    if ($setup.data.role -ne 'ADMIN' -or $setup.data.mustChangePassword -ne $false -or -not $setup.data.token) {
+        throw 'Packaged first-run setup did not authenticate the admin with the new password'
+    }
+    $configured = Invoke-RestMethod "$authUrl/first-run"
+    if (@($configured.data.pendingAccounts).Count -ne 0) { throw 'Packaged first-run setup left accounts pending' }
+    $login = Invoke-RestMethod "$authUrl/login" -Method Post -ContentType 'application/json' -Body (@{
+        username='admin'; password=$password
+    } | ConvertTo-Json)
+    if ($login.data.role -ne 'ADMIN' -or $login.data.mustChangePassword -ne $false -or -not $login.data.token) {
+        throw 'Packaged login with the configured password failed'
+    }
     Write-Host 'First-run authentication verified; closing the desktop window...'
     [DesktopSmokeWindow]::PostMessage($window,0x0010,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
     if (-not $app.WaitForExit(30000)) { throw 'Packaged app did not close' }
@@ -97,9 +112,9 @@ try {
     for ($i=0; $i -lt 30 -and (Test-Path -LiteralPath $executable); $i++) { Start-Sleep -Seconds 1 }
     if (Test-Path -LiteralPath $executable) { throw 'Uninstall left the application executable behind' }
     @{ installed=$true; backendReady=$true; databaseEngine=$ready.data.databaseEngine; schema=$ready.data.schemaVersion; revision=$ready.data.revision;
-       nativeWindow=$true; loginRendered=$true; firstRunLogin=$true; backendStoppedWithApp=$true; uninstalled=$true } |
+       nativeWindow=$true; firstRunScreenRendered=$true; firstRunSetup=$true; login=$true; backendStoppedWithApp=$true; uninstalled=$true } |
         ConvertTo-Json | Set-Content (Join-Path $ResultDirectory 'summary.json')
-    Write-Host 'PASS: SQLite installer, packaged backend, WebView login, first-run authentication, shutdown and uninstall.'
+    Write-Host 'PASS: SQLite installer, packaged backend, WebView password setup, login, shutdown and uninstall.'
 } finally {
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
     if ($backendProcessId) { Stop-Process -Id $backendProcessId -Force -ErrorAction SilentlyContinue }

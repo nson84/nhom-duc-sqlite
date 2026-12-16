@@ -128,7 +128,7 @@ Admin vào **Sao lưu** để cất khóa phục hồi ở nơi riêng, cấu h�
 
 Kiểm thử frontend: `cd frontend; node --test tests/*.test.mjs`. Kiểm thử script: `pwsh -File scripts/test-windows-build.ps1` và `pwsh -File scripts/test-recovered-backend.ps1`. Script đóng gói dừng khi Maven/npm/Tauri lỗi hoặc thiếu Cargo. GitHub Actions → **Build Windows installer candidate** chạy thủ công, đợi toàn bộ workflow Verify đạt rồi mới tạo artifact NSIS; không tự phát hành.
 
-Sau khi có artifact, chạy **Test installed Windows candidate** với run ID đóng gói để cài/mở/đăng nhập đầu tiên/đóng/gỡ ứng dụng SQLite trên Windows runner tạm. Kết quả có summary JSON và ảnh cửa sổ đăng nhập thực tế. Kịch bản này không chạy trên máy vận hành.
+Sau khi có artifact, chạy **Test installed Windows candidate** với run ID đóng gói. Trên Windows runner tạm, kịch bản cài và mở ứng dụng SQLite, kiểm tra màn hình đặt mật khẩu lần đầu, gọi API thiết lập mật khẩu rồi đăng nhập, đóng ứng dụng và gỡ cài đặt. Kết quả có tệp JSON và ảnh màn hình đặt mật khẩu.
 
 
 ## Nhập lại sổ giấy
