@@ -24,7 +24,6 @@ const categoryNames: Record<string, string> = {
 function saleBlock(book: AnnualBook, sale: AnnualBook["sales"][number]) {
   const distribution = book.shopCode === "DISTRIBUTION";
   const showCategory = book.shopCode !== "MANUFACTURING";
-  const workshopAccount = book.shopCode === "MANUFACTURING" && sale.customerId != null;
   const items = book.saleItems.filter((item) => item.documentId === sale.id);
   const payments = book.payments.filter((payment) => payment.documentId === sale.id);
   const paymentRows = payments.map((payment) => {
@@ -37,18 +36,18 @@ function saleBlock(book: AnnualBook, sale: AnnualBook["sales"][number]) {
   });
   const remaining = Math.max(0, sale.total - sale.paidNow - (sale.discountNow ?? 0));
   const paid = remaining <= 0;
-  return `<div class="invoice ${workshopAccount ? "" : paid ? "invoice-paid" : "invoice-unpaid"}">
-    <div class="invoice-heading"><h4>${esc(sale.code)} · ${esc(date(sale.date))}</h4>${workshopAccount ? "" : `<span class="payment-status ${paid ? "status-paid" : "status-unpaid"}">${paid ? "✓ Đã thanh toán" : sale.paidNow > 0 ? "⚠ Thanh toán một phần" : "⚠ Chưa thanh toán"}</span>`}</div>
+  return `<div class="invoice ${paid ? "invoice-paid" : "invoice-unpaid"}">
+    <div class="invoice-heading"><h4>${esc(sale.code)} · ${esc(date(sale.date))}</h4><span class="payment-status ${paid ? "status-paid" : "status-unpaid"}">${paid ? "✓ Đã thanh toán" : sale.paidNow > 0 ? "⚠ Thanh toán một phần" : "⚠ Chưa thanh toán"}</span></div>
     ${table(["Sản phẩm", ...(showCategory ? ["Loại nhôm"] : []), "Số lượng", "Đơn giá", "Thành tiền"], items.map((item) => [
       esc(item.product), ...(showCategory ? [esc(item.category)] : []), `${qty(item.quantity)} ${esc(item.unit)}`, money(item.unitPrice), money(item.amount),
     ]))}
-    ${!workshopAccount ? `<p><strong>Đã trả: ${money(sale.paidNow)}</strong>${sale.discountNow ? ` · Giảm nợ: ${money(sale.discountNow)}` : ""}</p>` : payments.length ? "<p><strong>Khoản thu gắn trực tiếp với phiếu</strong></p>" : ""}
+    <p><strong>Đã trả: ${money(sale.paidNow)}</strong>${sale.discountNow ? ` · Giảm nợ: ${money(sale.discountNow)}` : ""}</p>
     ${!paymentRows.length ? "" : distribution
       ? table(["Ngày thanh toán", "Số tiền", "Hình thức"], paymentRows, undefined, "invoice-payment-table")
       : `<ul class="invoice-payments">${paymentRows.map(([day, amount, method]) =>
         `<li>${day} · ${amount}${method ? ` ${method}` : ""}</li>`).join("")}</ul>`}
-    ${!workshopAccount ? `<p><strong>Còn nợ: ${money(remaining)}</strong></p>` : ""}
-    ${!workshopAccount && (sale.paidNow !== sale.paidAsOf || sale.discountNow !== sale.discountAsOf) ? `<p class="period-note">Tại ngày chốt ${day(book.periodTo)}: đã trả ${money(sale.paidAsOf)}, còn nợ ${money(Math.max(0, sale.total - sale.paidAsOf - (sale.discountAsOf ?? 0)))}.</p>` : ""}
+    <p><strong>Còn nợ: ${money(remaining)}</strong></p>
+    ${sale.paidNow !== sale.paidAsOf || sale.discountNow !== sale.discountAsOf ? `<p class="period-note">Tại ngày chốt ${day(book.periodTo)}: đã trả ${money(sale.paidAsOf)}, còn nợ ${money(Math.max(0, sale.total - sale.paidAsOf - (sale.discountAsOf ?? 0)))}.</p>` : ""}
   </div>`;
 }
 
@@ -93,7 +92,7 @@ function transactions(book: AnnualBook, kind: "receipts" | "expenses") {
   </section>`;
 }
 
-function workshopSupplierTables(book: AnnualBook, purchases: AnnualBook["purchases"]) {
+function supplierTables(book: AnnualBook, purchases: AnnualBook["purchases"]) {
   const groups = new Map<string, { name: string; purchases: AnnualBook["purchases"] }>();
   const supplierKey = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
   const linkedSuppliers = new Map<string, number>();
@@ -140,7 +139,7 @@ function workshopSupplierTables(book: AnnualBook, purchases: AnnualBook["purchas
     const totals = [
       ["Tiền hàng trong kỳ", money(sum(periodPurchases.map(purchase => purchase.total)))],
       ...(previousPurchases.length ? [["Tiền phiếu trước kỳ", money(sum(previousPurchases.map(purchase => purchase.total)))]] : []),
-      ["Đã trả / giảm / bù trừ", money(paid)],
+      [book.shopCode === "MANUFACTURING" ? "Đã trả / giảm / bù trừ" : "Đã trả / giảm", money(paid)],
       ["Còn nợ nhà cung cấp", money(debt)],
     ];
     return `<h3 class="supplier-heading">${esc(name)}</h3>
@@ -170,14 +169,32 @@ function shopHtml(book: AnnualBook) {
   const workshop = book.shopCode === "MANUFACTURING";
   const workshopBalance = (customer: AnnualBook["customers"][number]) => customer.currentDebt ?? customer.closingDebt;
   const workshopReceipts = (customer: AnnualBook["customers"][number]) => customer.receivedNow ?? customer.receipts;
-  const showWorkshopBalance = (value: number) => value < 0 ? `Trả trước ${money(-value)}` : money(value);
-  const totalBookSales = workshop ? sum(book.customers.map(c => c.sales)) : sum(customerSales.map(sale => sale.total));
-  const totalCollected = workshop ? sum(book.customers.map(workshopReceipts)) : sum(customerSales.map(sale => sale.paidNow));
+  const showBalance = (value: number) => value < 0 ? `Trả trước ${money(-value)}` : money(value);
+  const totalBookSales = sum(book.customers.map(c => c.sales));
   const totalCurrentDebt = workshop
     ? sum(book.customers.map(c => Math.max(0, workshopBalance(c)))) : sum(debtors.map(currentDebt));
   const totalClosingDebt = workshop
     ? sum(book.customers.map(c => Math.max(0, c.closingDebt))) : sum(book.customers.map(c => c.closingDebt));
-  const soldInPeriod = (sale: AnnualBook["sales"][number]) => sale.date.slice(0, 10) >= book.periodFrom;
+  const soldInPeriod = (sale: AnnualBook["sales"][number]) => {
+    const saleDay = sale.date.slice(0, 10);
+    return saleDay >= book.periodFrom && saleDay <= book.periodTo;
+  };
+  const customerByDocument = new Map(customerSales.map(sale => [sale.id, sale.customerId]));
+  const paidByCustomerDay = new Map<number, Map<string, number>>();
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  if (!workshop) {
+    for (const payment of book.payments) {
+      const customerId = customerByDocument.get(payment.documentId);
+      const paidDay = payment.date.slice(0, 10);
+      if (customerId == null || paidDay < book.periodFrom || paidDay > today) continue;
+      const days = paidByCustomerDay.get(customerId) ?? new Map<string, number>();
+      days.set(paidDay, (days.get(paidDay) ?? 0) + Number(payment.amount));
+      paidByCustomerDay.set(customerId, days);
+    }
+  }
+  const receivedByCustomer = (customer: AnnualBook["customers"][number]) => workshop
+    ? workshopReceipts(customer) : sum(Array.from(paidByCustomerDay.get(customer.id)?.values() ?? []));
+  const totalCollected = sum(book.customers.map(receivedByCustomer));
   const externalPurchases = book.purchases.filter((purchase) => !purchase.internal);
   const customerAnchor = (id: number) => `customer-${book.shopCode}-${id}`;
   return `<section class="shop-cover"><h1>${esc(book.shopName)}</h1><h2>Sổ tổng hợp ${esc(book.periodName)}</h2>
@@ -190,27 +207,29 @@ function shopHtml(book: AnnualBook) {
       <div>Giá trị tồn đã chốt <b>${money(book.inventoryValue)}</b></div>
       <div>Còn nợ nhà cung cấp tại ngày chốt <b>${money(sum(externalPurchases.map((p) => Math.max(0, p.total - p.paidAsOf))))}</b></div>
       <div>Lãi đã chốt <b>${money(book.profit)}</b></div></div>
-    <h3>Nội dung</h3><ol><li>Tổng hợp khách mua</li><li>${workshop ? "Tổng kết và các khoản trả của từng khách" : "Mỗi khách một mục chi tiết phiếu bán"}</li>
+    <h3>Nội dung</h3><ol><li>Tổng hợp khách mua</li><li>Tổng kết và các khoản trả của từng khách</li>
       <li>Khách còn nợ đến lúc in</li><li>Sổ thu</li><li>Sổ chi</li><li>Phiếu nhập và nợ nhà cung cấp</li>${workshop ? "<li>Công thợ theo tháng</li>" : "<li>Xuất nhôm nội bộ sang Xưởng</li>"}<li>Tồn kho cuối kỳ</li></ol>
   </section>
   <section class="chapter"><h2>Tổng hợp khách mua · ${esc(book.shopName)}</h2>
-    ${table(["Khách hàng", "Khối lượng đã lấy", "Tiền hàng trong sổ", workshop ? "Đã thu từ đầu kỳ đến lúc in" : "Đã trả đến lúc in", "Còn nợ hiện tại"],
+    ${table(["Khách hàng", "Khối lượng đã lấy", "Tiền hàng trong kỳ", "Đã thu từ đầu kỳ đến lúc in", "Còn nợ hiện tại"],
       book.customers.map((c) => {
-        const sales = customerSales.filter(sale => sale.customerId === c.id && (!workshop || soldInPeriod(sale)));
+        const sales = customerSales.filter(sale => sale.customerId === c.id);
+        const periodSaleIds = new Set(sales.filter(soldInPeriod).map(sale => sale.id));
         return [
-          esc(c.name), `${qty(sum(book.saleItems.filter(item => sales.some(sale => sale.id === item.documentId)).map(item => item.quantityKg)))} kg`,
-          money(workshop ? c.sales : sum(sales.map(sale => sale.total))),
-          money(workshop ? workshopReceipts(c) : sum(sales.map(sale => sale.paidNow))),
-          workshop ? showWorkshopBalance(workshopBalance(c)) : money(sum(sales.map(currentDebt))),
+          esc(c.name), `${qty(sum(book.saleItems.filter(item => periodSaleIds.has(item.documentId)).map(item => item.quantityKg)))} kg`,
+          money(c.sales), money(receivedByCustomer(c)),
+          workshop ? showBalance(workshopBalance(c)) : money(sum(sales.map(currentDebt))),
         ];
       }))}
     <p class="grand">Tổng tiền các phiếu: ${money(totalBookSales)} · Đã thu đến lúc in: ${money(totalCollected)} · Còn nợ hiện tại: ${money(totalCurrentDebt)}</p>
-    <p class="period-note">Nợ tại ngày chốt ${day(book.periodTo)}: ${money(totalClosingDebt)}. ${workshop ? "Số hiện tại theo sổ khách và tính cả phát sinh sau kỳ." : "Số hiện tại có thể khác do khách trả sau kỳ."}</p>
+    <p class="period-note">Nợ tại ngày chốt ${day(book.periodTo)}: ${money(totalClosingDebt)}. ${workshop ? "Số hiện tại theo sổ khách và tính cả phát sinh sau kỳ." : "Đã thu và còn nợ theo các phiếu bán trong sổ, có tính khoản trả sau kỳ."}</p>
   </section>
-  ${workshop ? '<section class="chapter"><h2>Tổng kết từng khách hàng</h2>' : ""}
+  <section class="chapter"><h2>Tổng kết từng khách hàng</h2>
+  ${workshop ? "" : "<p>Tiền hàng và khối lượng theo phiếu lập trong kỳ. Khoản trả theo ngày gồm các khoản thu gắn với phiếu bán trong sổ.</p>"}
   ${book.customers.map((customer) => {
       const sales = book.sales.filter((sale) => sale.customerId === customer.id);
-      const items = book.saleItems.filter(item => sales.some(sale => sale.id === item.documentId && (!workshop || soldInPeriod(sale))));
+      const periodSaleIds = new Set(sales.filter(soldInPeriod).map(sale => sale.id));
+      const items = book.saleItems.filter(item => periodSaleIds.has(item.documentId));
       const kilogramsByCategory = new Map<string, number>();
       for (const item of items) {
         const category = item.category || "Chưa rõ loại";
@@ -223,35 +242,25 @@ function shopHtml(book: AnnualBook) {
           ? Array.from(kilogramsByCategory, ([category, kg]) => `${esc(category)}: ${tonnes.format(kg / 1000)} tấn`)
           : []),
       ].join("<br>");
-      if (workshop) {
-        const payments = customer.payments?.map(payment =>
-          `<div class="customer-payment">${paymentDay(payment.date)} · ${money(payment.amount)}</div>`).join("") || "—";
-        return `<section class="workshop-customer-summary" id="${customerAnchor(customer.id)}">
-          <h4>Tổng kết khách hàng ${esc(customer.name)}</h4>
-          ${table(["Tổng khối lượng nhôm", "Tổng tiền các phiếu", "Đã thu từ đầu kỳ đến lúc in", "Khoản trả theo ngày", "Tổng còn nợ"], [[
-            weightSummary, money(customer.sales), money(workshopReceipts(customer)), payments, showWorkshopBalance(workshopBalance(customer)),
-          ]])}
-          <p class="period-note">Số dư tại ngày chốt ${day(book.periodTo)} · ${showWorkshopBalance(customer.closingDebt)}</p>
-        </section>`;
-      }
-      return `<section class="chapter customer-page" id="${customerAnchor(customer.id)}"><h2>Khách hàng: ${esc(customer.name)}</h2>
-        <p>Điện thoại: ${esc(customer.phone || "—")} · Ghi chú: ${esc(customer.note || "—")}</p>
-        ${sales.length ? sales.map((sale) => saleBlock(book, sale)).join("") : "<p>Không có phiếu bán còn liên quan trong kỳ.</p>"}
+      const distributionPayments = Array.from(paidByCustomerDay.get(customer.id) ?? [], ([date, amount]) => ({ date, amount }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const payments = (workshop ? customer.payments ?? [] : distributionPayments).map(payment =>
+        `<div class="customer-payment">${paymentDay(payment.date)} · ${money(payment.amount)}</div>`).join("") || "—";
+      const remaining = workshop ? workshopBalance(customer) : sum(sales.map(currentDebt));
+      return `<section class="annual-customer-summary" id="${customerAnchor(customer.id)}">
         <h4>Tổng kết khách hàng ${esc(customer.name)}</h4>
-        ${table(["Tổng khối lượng nhôm", "Tổng tiền các phiếu", workshop ? "Đã thu từ đầu kỳ đến lúc in" : "Tổng tiền đã trả", "Tổng còn nợ"], [[
-          weightSummary, money(workshop ? customer.sales : sum(sales.map(sale => sale.total))),
-          money(workshop ? workshopReceipts(customer) : sum(sales.map(sale => sale.paidNow))),
-          workshop ? showWorkshopBalance(workshopBalance(customer)) : money(sum(sales.map(currentDebt))),
+        ${table(["Tổng khối lượng nhôm", "Tổng tiền các phiếu", "Đã thu từ đầu kỳ đến lúc in", "Khoản trả theo ngày", "Tổng còn nợ"], [[
+          weightSummary, money(customer.sales), money(receivedByCustomer(customer)), payments, showBalance(remaining),
         ]])}
-        ${workshop ? `<p class="period-note">Số dư tại ngày chốt ${day(book.periodTo)} · ${showWorkshopBalance(customer.closingDebt)}</p>` : ""}
+        <p class="period-note">Số dư tại ngày chốt ${day(book.periodTo)} · ${showBalance(customer.closingDebt)}</p>
       </section>`;
     }).join("")}
-  ${workshop ? "</section>" : ""}
+  </section>
     ${book.sales.filter((sale) => sale.customerId == null).length ? `<section class="chapter customer-page"><h2>Phiếu bán chưa gắn khách</h2>${book.sales.filter((sale) => sale.customerId == null).map((sale) => saleBlock(book, sale)).join("")}</section>` : ""}
   <section class="chapter"><h2>Khách còn nợ đến lúc in · ${esc(book.shopName)}</h2>
     ${workshop ? table(["Khách", "Điện thoại", "Còn nợ tại ngày chốt", "Còn nợ đến lúc in"],
       book.customers.filter(customer => workshopBalance(customer) > 0).map(customer => [
-        esc(customer.name), esc(customer.phone), showWorkshopBalance(customer.closingDebt), money(workshopBalance(customer)),
+        esc(customer.name), esc(customer.phone), showBalance(customer.closingDebt), money(workshopBalance(customer)),
       ])) : table(["Khách", "Tiền các phiếu còn nợ", "Đã thu trên các phiếu", "Còn nợ"], Array.from(openSalesByCustomer, ([customerId, sales]) => {
       const customer = book.customers.find((c) => c.id === customerId);
       return [esc(customer?.name || sales[0].customerName), money(sum(sales.map(sale => sale.total))),
@@ -266,16 +275,8 @@ function shopHtml(book: AnnualBook) {
   </section>
   ${transactions(book, "receipts")}${transactions(book, "expenses")}
   <section class="chapter"><h2>Phiếu nhập và nợ nhà cung cấp · ${esc(book.shopName)}</h2>
-    <p>${workshop ? `Tổng khối lượng và tiền hàng tính theo phiếu nhập trong kỳ. Công nợ tính đến hết ngày ${day(book.periodTo)}, gồm cả phiếu trước kỳ có liên quan.`
-      : "Gồm phiếu nhập trong kỳ, phiếu cũ còn nợ cuối kỳ và phiếu cũ có trả tiền trong kỳ. Tiền trả thực tế cũng nằm trong Sổ chi."}</p>
-    ${(workshop ? workshopSupplierTables(book, externalPurchases) : externalPurchases.map((purchase) => `<div class="invoice"><h3>${esc(purchase.code)} · ${esc(date(purchase.date))}</h3>
-      <p>Nhà cung cấp: ${esc(purchase.supplier || "—")}${purchase.notes ? ` · Ghi chú: ${esc(purchase.notes)}` : ""}</p>
-      ${table(["Sản phẩm", "Loại nhôm", "Số lượng", "Đơn giá", "Thành tiền"],
-        book.purchaseItems.filter((item) => item.documentId === purchase.id).map((item) => [
-          esc(item.product), esc(item.category), `${qty(item.quantity)} ${esc(item.unit)}`, money(item.unitPrice), money(item.amount),
-        ]))}
-      <p class="total">Tiền phiếu: ${money(purchase.total)} · Đã trả và giảm đến ${day(book.periodTo)}: ${money(purchase.paidAsOf)} · Còn nợ: ${money(Math.max(0, purchase.total - purchase.paidAsOf))}</p>
-    </div>`).join("")) || "<p>Không có phiếu nhập nhà cung cấp liên quan.</p>"}
+    <p>Tổng khối lượng và tiền hàng tính theo phiếu nhập trong kỳ. Công nợ tính đến hết ngày ${day(book.periodTo)}, gồm cả phiếu trước kỳ có liên quan.</p>
+    ${supplierTables(book, externalPurchases) || "<p>Không có phiếu nhập nhà cung cấp liên quan.</p>"}
     <p class="grand">Tổng nợ nhà cung cấp từ phiếu: ${money(sum(externalPurchases.map((p) => Math.max(0, p.total - p.paidAsOf))))}</p>
   </section>
   ${workshop ? `<section class="chapter"><h2>Công thợ theo tháng · ${esc(book.shopName)}</h2>
@@ -340,7 +341,8 @@ export function buildAnnualBookHtml(books: AnnualBook[]) {
     .distribution-book :is(th, td) { text-align: center; vertical-align: middle; }
     .customer-page { break-before: page; } .customer-page > h2 { margin-top: 0; }
     .customer-page > table:last-child { break-inside: avoid; }
-    .workshop-customer-summary h4 { break-after: avoid; }
+    .annual-customer-summary h4 { break-after: avoid; }
+    .annual-customer-summary tbody tr { break-inside: auto; }
     .customer-payment + .customer-payment { margin-top: 1mm; }
     a { color: #183b63; text-decoration: none; }
     .invoice { border: 1pt solid #c8d2dc; border-radius: 2mm; padding: 3mm; margin: 5mm 0; }

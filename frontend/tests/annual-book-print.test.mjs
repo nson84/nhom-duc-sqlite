@@ -47,9 +47,11 @@ function fixture(shopCode) {
 }
 
 for (const shopCode of ['DISTRIBUTION', 'MANUFACTURING']) {
-  test(`${shopCode}: paid and unpaid customers, all invoices, payment dates and safe names are printed`, () => {
+  test(`${shopCode}: customer summaries replace linked invoices and keep totals and safe names`, () => {
     const html = buildAnnualBookHtml([fixture(shopCode)]);
-    for (let i = 1; i <= 40; i++) assert.equal(html.includes(`TEST-${String(i).padStart(3, '0')}`), shopCode === 'DISTRIBUTION');
+    assert.doesNotMatch(html, /TEST-\d{3}/);
+    assert.equal((html.match(/class="annual-customer-summary"/g) ?? []).length, 2);
+    assert.match(html, /Khoản trả theo ngày/);
     assert.ok(html.includes('Nguyễn Hải &lt;script&gt;'));
     assert.ok(!html.includes('<script>'));
     assert.ok(html.includes('4.000.000'));
@@ -57,13 +59,11 @@ for (const shopCode of ['DISTRIBUTION', 'MANUFACTURING']) {
     assert.ok(html.includes('1.000.000'));
     assert.equal(html.includes('Thợ Nguyễn Văn Nam'), shopCode === 'MANUFACTURING');
     if (shopCode === 'DISTRIBUTION') {
-      assert.ok(html.indexOf('TEST-003') < html.indexOf('TEST-001'), 'Print latest invoice dates first, regardless of API ordering');
-      assert.ok(html.includes('Tiền mặt'), 'Use understandable payment method labels');
       const debtTable = /<table class="customer-debt-summary">([\s\S]*?)<\/table>/.exec(html)?.[1];
       assert.ok(debtTable);
       assert.equal((debtTable.match(/<tr>/g) ?? []).length, 3);
       assert.match(debtTable, /<td>Nguyễn Hải &lt;script&gt;<\/td><td>1\.000\.000 đ<\/td><td>500\.000 đ<\/td><td>500\.000 đ<\/td>/);
-      assert.match(html, /class="invoice-payment-table".*?<td>21\/02\/2025<\/td><td>[\d.]+ đ<\/td><td><span class="payment-method">Tiền mặt<\/span>/);
+      assert.match(html, /21\/02\/2025 · 1\.500\.000 đ/);
       assert.match(html, /CHUYEN-NOI-BO-001 · 20\/0?2\/2025 · Nội bộ/);
       assert.ok(!html.includes('Phiếu chưa gắn khách còn nợ đến lúc in <b>1.000.000'));
     }
@@ -81,7 +81,7 @@ test('workshop leaves the internal receipt chapter and its contents out of the a
   assert.doesNotMatch(html, /Nhập nhôm nội bộ từ Phân phối|NOI-BO-001|Tổng nhôm nhập nội bộ trong kỳ/);
 });
 
-test('workshop groups receipts by supplier and keeps prior receipts out of period totals', () => {
+test('both shops group receipts by supplier and keep prior receipts out of period totals', () => {
   const book = fixture('MANUFACTURING');
   book.purchases.push(
     { id: 101, supplier: 'Tên cũ', supplierId: 7, supplierName: 'Nhôm & Nhà', code: 'PN-02', date: '2025-02-27', total: 999500, paidAsOf: 200000 },
@@ -92,20 +92,52 @@ test('workshop groups receipts by supplier and keeps prior receipts out of perio
   book.purchaseItems.push(...[
     [101, 6.125, 600000], [101, 4.000125, 400000], [102, 2, 200000], [103, 4, 400000], [104, 1, 50000],
   ].map(([documentId, quantityKg, amount]) => ({ documentId, quantityKg, product: 'Nhôm <thử>', amount })));
+  for (const shopCode of ['MANUFACTURING', 'DISTRIBUTION']) {
+    const html = buildAnnualBookHtml([{ ...book, shopCode }]);
+    assert.equal((html.match(/class="supplier-purchase-table"/g) ?? []).length, 2);
+    const group = /<h3 class="supplier-heading">Nhôm &amp; Nhà<\/h3>\s*<table[\s\S]*?<\/table>/.exec(html)?.[0];
+    assert.ok(group);
+    assert.ok(group.indexOf('PN-01') < group.indexOf('PN-02'));
+    assert.match(group, /Phiếu trước kỳ có liên quan[\s\S]*PN-CU/);
+    assert.match(group, /Nhôm &lt;thử&gt;/);
+    assert.match(group, /Điều chỉnh tiền phiếu.*-500 đ/);
+    assert.match(group, /12,125125 kg/);
+    assert.match(group, /Tiền hàng trong kỳ<\/span><strong>1\.199\.500 đ/);
+    assert.match(group, shopCode === 'MANUFACTURING'
+      ? /Đã trả \/ giảm \/ bù trừ<\/span><strong>500\.000 đ/
+      : /Đã trả \/ giảm<\/span><strong>500\.000 đ/);
+    assert.match(group, /Còn nợ nhà cung cấp<\/span><strong>1\.099\.500 đ/);
+    assert.doesNotMatch(group, /PN-KHAC|NOI-BO/);
+  }
+});
+
+test('distribution totals linked payments by receipt date and keeps unlinked sales printable', () => {
+  const book = fixture('DISTRIBUTION');
+  book.customers = [{ ...book.customers[0], sales: 100000, closingDebt: 170000 }];
+  book.sales = [
+    { ...book.sales[0], paidAsOf: 0, paidNow: 20000 },
+    { ...book.sales[1], date: '2025-01-05', paidAsOf: 30000, paidNow: 60000 },
+    { ...book.sales[2], customerId: null },
+  ];
+  book.saleItems = book.saleItems.filter(item => item.documentId === 1 || item.documentId === 2);
+  const payment = book.payments[0];
+  book.payments = [
+    { ...payment, documentId: 2, date: '2025-01-30', amount: 30000 },
+    { ...payment, documentId: 2, date: '2025-03-02', amount: 30000 },
+    { ...payment, documentId: 1, date: '2025-03-02', amount: 20000 },
+    { ...payment, documentId: 3 },
+  ];
   const html = buildAnnualBookHtml([book]);
-  assert.equal((html.match(/class="supplier-purchase-table"/g) ?? []).length, 2);
-  const group = /<h3 class="supplier-heading">Nhôm &amp; Nhà<\/h3>\s*<table[\s\S]*?<\/table>/.exec(html)?.[0];
-  assert.ok(group);
-  assert.ok(group.indexOf('PN-01') < group.indexOf('PN-02'));
-  assert.match(group, /Phiếu trước kỳ có liên quan[\s\S]*PN-CU/);
-  assert.match(group, /Nhôm &lt;thử&gt;/);
-  assert.match(group, /Điều chỉnh tiền phiếu.*-500 đ/);
-  assert.match(group, /12,125125 kg/);
-  assert.match(group, /Tiền hàng trong kỳ<\/span><strong>1\.199\.500 đ/);
-  assert.match(group, /Đã trả \/ giảm \/ bù trừ<\/span><strong>500\.000 đ/);
-  assert.match(group, /Còn nợ nhà cung cấp<\/span><strong>1\.099\.500 đ/);
-  assert.doesNotMatch(group, /PN-KHAC|NOI-BO/);
-  assert.doesNotMatch(buildAnnualBookHtml([{ ...book, shopCode: 'DISTRIBUTION' }]), /class="supplier-purchase-table"/);
+  const summary = /<section class="annual-customer-summary"[\s\S]*?<\/section>/.exec(html)?.[0];
+  assert.ok(summary);
+  assert.match(summary, /0,065 tấn/);
+  assert.match(summary, /100\.000 đ<\/td><td>50\.000 đ<\/td>/);
+  assert.match(summary, /02\/03\/2025 · 50\.000 đ/);
+  assert.match(summary, /120\.000 đ<\/td>/);
+  assert.match(summary, /Số dư tại ngày chốt .*170\.000 đ/);
+  assert.doesNotMatch(summary, /30\/01\/2025|TEST-\d{3}/);
+  assert.match(html, /Phiếu bán chưa gắn khách<\/h2>[\s\S]*TEST-003/);
+  assert.match(html, /class="invoice-payment-table".*?<td>21\/02\/2025<\/td><td>100\.000 đ<\/td><td><span class="payment-method">Tiền mặt<\/span>/);
 });
 
 test('annual book prints the recorded receipt receiver and falls back to the legacy note', () => {
