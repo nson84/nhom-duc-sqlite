@@ -1,7 +1,8 @@
 import { api } from "../../services/api-client";
 import { toApiError } from "../../services/error-handler";
 
-export type BuybackLot = { id:number; categoryId:number; code:string; day:string; supplier:string; kg:number; cost:number; opening:number|null; remaining:number|null };
+export type BuybackLot = { id:number; categoryId:number; code:string; day:string; supplier:string|null; kg:number; cost:number; opening:number|null; remaining:number|null;
+  documentId: number; product: string; amount: number };
 export async function listBuybackLots() {
   return (await api.get<Envelope<BuybackLot[]>>("/api/v1/stock-balances/buyback")).data.data;
 }

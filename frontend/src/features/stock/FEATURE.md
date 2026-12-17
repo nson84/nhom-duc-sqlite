@@ -23,6 +23,8 @@ Các thẻ thống kê tồn kho có cùng kích cỡ. Phân phối hiển thị
 
 ### `/nhap-kho` — Nhập kho
 
+Xưởng có mục **Chi tiết nhập lại từ khách** dưới tổng khối lượng. Mỗi khách có một dòng tổng số phiếu, kg và tiền hàng trong khoảng đang xem. Tìm theo tên và mở từng dòng để xem ngày, phiếu nhập, sản phẩm, đơn giá quy về đ/kg và thành tiền đã ghi của mỗi lô.
+
 Trong chi tiết phiếu nhập Phân phối, dòng thanh toán được phân bổ từ lần trả chung hiện ngày thực trả và tổng tiền thực trả của lần đó dưới số tiền phân bổ.
 
 | | |

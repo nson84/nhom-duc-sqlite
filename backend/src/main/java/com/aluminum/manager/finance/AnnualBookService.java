@@ -45,7 +45,7 @@ public class AnnualBookService {
     public record SaleItem(long documentId, String product, String category, BigDecimal quantity,
                            String unit, BigDecimal quantityKg, BigDecimal unitPrice, BigDecimal amount) {}
     public record Purchase(long id, String supplier, String code, LocalDateTime date, BigDecimal total,
-                           BigDecimal paidAsOf, String notes, boolean internal) {}
+                           BigDecimal paidAsOf, String notes, boolean internal, Long supplierId, String supplierName) {}
     public record Transfer(long id, String code, LocalDateTime date, BigDecimal total) {}
     public record Payment(long documentId, LocalDateTime date, BigDecimal amount, String method,
                           String collector, String note) {}
@@ -232,26 +232,34 @@ public class AnnualBookService {
                 rs.getBigDecimal(3), rs.getString(4), rs.getString(5), rs.getString(6)), shopId, end);
 
         List<Purchase> purchases = jdbc.query("""
+                WITH settlements(purchase_id, settled_at, amount) AS (
+                  SELECT f.reference_id, f.transaction_date, decimal_add(f.amount, f.supplier_discount_amount)
+                  FROM financial_transactions f
+                  WHERE f.shop_id = ? AND f.reference_type = 'STOCK_DOCUMENT'
+                    AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED' AND f.transaction_date < ?
+                  UNION ALL
+                  SELECT o.purchase_id, o.effective_date, o.amount FROM customer_supplier_offsets o
+                  JOIN stock_documents p ON p.id = o.purchase_id
+                  WHERE ? AND p.shop_id = ? AND o.void_reason IS NULL AND o.effective_date < date(?)
+                ), balances AS (
+                  SELECT purchase_id, decimal_sum(amount) AS paid_as_of, MAX(settled_at) AS latest_settlement
+                  FROM settlements GROUP BY purchase_id
+                )
                 SELECT d.id, d.counterparty_name, d.document_code, d.document_date, d.total_amount, d.notes, d.is_internal,
-                  COALESCE((SELECT decimal_sum(decimal_add(f.amount, f.supplier_discount_amount)) FROM financial_transactions f
-                    WHERE f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = d.id
-                      AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
-                      AND f.transaction_date < ?), '0') AS paid_as_of
+                  COALESCE(b.paid_as_of, '0'), d.supplier_id, s.name
                 FROM stock_documents d
+                LEFT JOIN balances b ON b.purchase_id = d.id
+                LEFT JOIN suppliers s ON s.id = d.supplier_id AND s.shop_id = d.shop_id
                 WHERE d.shop_id = ? AND d.document_type = 'PURCHASE' AND d.status = 'CONFIRMED'
                   AND d.document_date < ?
-                  AND (d.is_internal = 1 OR d.document_date >= ? OR (d.is_internal = 0 AND decimal_compare(d.total_amount, COALESCE((SELECT decimal_sum(decimal_add(f.amount, f.supplier_discount_amount))
-                    FROM financial_transactions f WHERE f.reference_type = 'STOCK_DOCUMENT'
-                      AND f.reference_id = d.id AND f.category = 'PURCHASE_PAYMENT'
-                      AND f.status = 'CONFIRMED' AND f.transaction_date < ?), '0')) > 0)
-                    OR EXISTS (SELECT 1 FROM financial_transactions f
-                      WHERE f.reference_type = 'STOCK_DOCUMENT' AND f.reference_id = d.id
-                        AND f.category = 'PURCHASE_PAYMENT' AND f.status = 'CONFIRMED'
-                        AND f.transaction_date >= ? AND f.transaction_date < ?))
+                  AND (d.is_internal = 1 OR d.document_date >= ?
+                    OR decimal_compare(d.total_amount, COALESCE(b.paid_as_of, '0')) > 0
+                    OR date(b.latest_settlement) >= date(?))
                 ORDER BY d.counterparty_name, d.document_date, d.id
                 """, (rs, i) -> new Purchase(rs.getLong(1), rs.getString(2), rs.getString(3),
                 SqlDialect.readDateTime(rs, 4), rs.getBigDecimal(5), rs.getBigDecimal(8),
-                rs.getString(6), rs.getBoolean(7)), end, shopId, end, start, end, start, end);
+                rs.getString(6), rs.getBoolean(7), SqlDialect.readNullableLong(rs, "supplier_id"), rs.getString(10)),
+                shopId, end, workshop, shopId, end, shopId, end, start, start);
 
         List<SaleItem> purchaseItems = jdbc.query("""
                 SELECT i.document_id, i.product_name_snapshot, COALESCE(i.category_name_snapshot, ''),

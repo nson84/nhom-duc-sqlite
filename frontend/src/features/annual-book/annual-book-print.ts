@@ -4,6 +4,7 @@ import { expenseLabelFromDescription, formatExpenseNote } from "../finance/expen
 const money = (value: number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value) + " đ";
 const qty = (value: number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(value);
 const tonnes = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
+const kilograms = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
 const date = (value: string) => day(value.slice(0, 10));
 const day = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString("vi-VN");
 const paymentDay = (value: string) => value.slice(0, 10).split("-").reverse().join("/");
@@ -90,6 +91,67 @@ function transactions(book: AnnualBook, kind: "receipts" | "expenses") {
     }).join("") || "<p>Không có giao dịch.</p>"}
     <p class="grand">Tổng ${kind === "receipts" ? "thu" : "chi"}: ${money(sum(entries.map((entry) => entry.amount)))}</p>
   </section>`;
+}
+
+function workshopSupplierTables(book: AnnualBook, purchases: AnnualBook["purchases"]) {
+  const groups = new Map<string, { name: string; purchases: AnnualBook["purchases"] }>();
+  const supplierKey = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
+  const linkedSuppliers = new Map<string, number>();
+  for (const purchase of purchases) {
+    if (purchase.supplierId != null && purchase.supplierName) {
+      linkedSuppliers.set(supplierKey(purchase.supplierName), purchase.supplierId);
+    }
+  }
+  const itemsByPurchase = new Map<number, AnnualBook["purchaseItems"]>();
+  for (const item of book.purchaseItems) {
+    const items = itemsByPurchase.get(item.documentId) ?? [];
+    items.push(item);
+    itemsByPurchase.set(item.documentId, items);
+  }
+  for (const purchase of purchases) {
+    const name = purchase.supplierName?.trim() || purchase.supplier?.trim() || "Chưa ghi nhà cung cấp";
+    const supplierId = purchase.supplierId ?? linkedSuppliers.get(supplierKey(name));
+    const key = supplierId == null ? `name:${supplierKey(name)}` : `id:${supplierId}`;
+    const group = groups.get(key) ?? { name, purchases: [] };
+    if (purchase.supplierName) group.name = purchase.supplierName;
+    group.purchases.push(purchase);
+    groups.set(key, group);
+  }
+  const headers = ["Số phiếu", "Ngày nhập", "Sản phẩm", "Khối lượng (kg)", "Đơn giá (đ/kg)", "Thành tiền"];
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, "vi")).map(({ name, purchases }) => {
+    const sorted = [...purchases].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+    const periodPurchases = sorted.filter(purchase => purchase.date.slice(0, 10) >= book.periodFrom);
+    const previousPurchases = sorted.filter(purchase => purchase.date.slice(0, 10) < book.periodFrom);
+    const rows = (entries: AnnualBook["purchases"]) => entries.map(purchase => {
+      const sign = [esc(purchase.code), esc(paymentDay(purchase.date))];
+      const items = itemsByPurchase.get(purchase.id) ?? [];
+      if (!items.length) return row([...sign, "Chưa có dòng sản phẩm", "—", "—", money(purchase.total)]);
+      const adjustment = Math.round(Number(purchase.total) - sum(items.map(item => item.amount)));
+      return items.map(item => {
+        const price = Number(item.quantityKg) > 0 ? Number(item.amount) / Number(item.quantityKg) : null;
+        return row([...sign, esc(item.product), kilograms.format(item.quantityKg),
+          `${price != null && !Number.isInteger(price) ? "≈ " : ""}${money(price)}`, money(item.amount)]);
+      }).join("")
+        + (adjustment ? row([...sign, "Điều chỉnh tiền phiếu", "—", "—", money(adjustment)]) : "");
+    }).join("");
+    const periodKg = sum(periodPurchases.flatMap(purchase => (itemsByPurchase.get(purchase.id) ?? []).map(item => item.quantityKg)));
+    const paid = sum(sorted.map(purchase => purchase.paidAsOf));
+    const debt = sum(sorted.map(purchase => Math.max(0, purchase.total - purchase.paidAsOf)));
+    const totals = [
+      ["Tiền hàng trong kỳ", money(sum(periodPurchases.map(purchase => purchase.total)))],
+      ...(previousPurchases.length ? [["Tiền phiếu trước kỳ", money(sum(previousPurchases.map(purchase => purchase.total)))]] : []),
+      ["Đã trả / giảm / bù trừ", money(paid)],
+      ["Còn nợ nhà cung cấp", money(debt)],
+    ];
+    return `<h3 class="supplier-heading">${esc(name)}</h3>
+      <table class="supplier-purchase-table"><thead>${row(headers.map(esc), "th")}</thead><tbody>
+        ${rows(periodPurchases)}
+        ${previousPurchases.length ? `<tr><th colspan="6">Phiếu trước kỳ có liên quan</th></tr>${rows(previousPurchases)}` : ""}
+        <tr class="supplier-total"><th scope="row" colspan="3">Tổng kết nhà cung cấp</th>
+          <td><strong>${kilograms.format(periodKg)} kg</strong><br>Trong kỳ</td>
+          <td colspan="2">${totals.map(([label, value]) => `<div class="supplier-amount"><span>${label}</span><strong>${value}</strong></div>`).join("")}</td></tr>
+      </tbody></table>`;
+  }).join("");
 }
 
 function shopHtml(book: AnnualBook) {
@@ -204,15 +266,16 @@ function shopHtml(book: AnnualBook) {
   </section>
   ${transactions(book, "receipts")}${transactions(book, "expenses")}
   <section class="chapter"><h2>Phiếu nhập và nợ nhà cung cấp · ${esc(book.shopName)}</h2>
-    <p>Gồm phiếu nhập trong kỳ, phiếu cũ còn nợ cuối kỳ và phiếu cũ có trả tiền trong kỳ. Tiền trả thực tế cũng nằm trong Sổ chi.</p>
-    ${externalPurchases.map((purchase) => `<div class="invoice"><h3>${esc(purchase.code)} · ${esc(date(purchase.date))}</h3>
+    <p>${workshop ? `Tổng khối lượng và tiền hàng tính theo phiếu nhập trong kỳ. Công nợ tính đến hết ngày ${day(book.periodTo)}, gồm cả phiếu trước kỳ có liên quan.`
+      : "Gồm phiếu nhập trong kỳ, phiếu cũ còn nợ cuối kỳ và phiếu cũ có trả tiền trong kỳ. Tiền trả thực tế cũng nằm trong Sổ chi."}</p>
+    ${(workshop ? workshopSupplierTables(book, externalPurchases) : externalPurchases.map((purchase) => `<div class="invoice"><h3>${esc(purchase.code)} · ${esc(date(purchase.date))}</h3>
       <p>Nhà cung cấp: ${esc(purchase.supplier || "—")}${purchase.notes ? ` · Ghi chú: ${esc(purchase.notes)}` : ""}</p>
       ${table(["Sản phẩm", "Loại nhôm", "Số lượng", "Đơn giá", "Thành tiền"],
         book.purchaseItems.filter((item) => item.documentId === purchase.id).map((item) => [
           esc(item.product), esc(item.category), `${qty(item.quantity)} ${esc(item.unit)}`, money(item.unitPrice), money(item.amount),
         ]))}
-      <p class="total">Tiền phiếu: ${money(purchase.total)} · ${workshop ? "Đã trả đến" : "Đã trả và giảm đến"} ${day(book.periodTo)}: ${money(purchase.paidAsOf)} · Còn nợ: ${money(Math.max(0, purchase.total - purchase.paidAsOf))}</p>
-    </div>`).join("") || "<p>Không có phiếu nhập nhà cung cấp liên quan.</p>"}
+      <p class="total">Tiền phiếu: ${money(purchase.total)} · Đã trả và giảm đến ${day(book.periodTo)}: ${money(purchase.paidAsOf)} · Còn nợ: ${money(Math.max(0, purchase.total - purchase.paidAsOf))}</p>
+    </div>`).join("")) || "<p>Không có phiếu nhập nhà cung cấp liên quan.</p>"}
     <p class="grand">Tổng nợ nhà cung cấp từ phiếu: ${money(sum(externalPurchases.map((p) => Math.max(0, p.total - p.paidAsOf))))}</p>
   </section>
   ${workshop ? `<section class="chapter"><h2>Công thợ theo tháng · ${esc(book.shopName)}</h2>
@@ -291,6 +354,12 @@ export function buildAnnualBookHtml(books: AnnualBook[]) {
     .invoice-payment-table { table-layout: fixed; font-variant-numeric: tabular-nums; }
     .invoice-payment-table :is(th, td):nth-child(2) { white-space: nowrap; }
     .customer-debt-summary :is(th, td):not(:first-child) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .supplier-heading { break-after: avoid; }
+    .supplier-purchase-table :is(th, td) { text-align: center; vertical-align: middle; }
+    .supplier-purchase-table td:nth-child(2), .supplier-purchase-table td:nth-child(n+4) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .supplier-total td { background: #e8eef4; }
+    .supplier-amount { display: flex; justify-content: space-between; gap: 2mm; text-align: left; }
+    .supplier-amount strong { text-align: right; white-space: nowrap; }
     .payment-method { display: inline-block; padding: 0.3mm 1.5mm; border: 0.5pt solid #aab6c1; border-radius: 1mm; font-size: 8pt; }
     .status-paid { color: #166534; background: #dcfce7; }
     .status-unpaid { color: #991b1b; background: #fee2e2; }

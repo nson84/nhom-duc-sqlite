@@ -81,6 +81,33 @@ test('workshop leaves the internal receipt chapter and its contents out of the a
   assert.doesNotMatch(html, /Nhập nhôm nội bộ từ Phân phối|NOI-BO-001|Tổng nhôm nhập nội bộ trong kỳ/);
 });
 
+test('workshop groups receipts by supplier and keeps prior receipts out of period totals', () => {
+  const book = fixture('MANUFACTURING');
+  book.purchases.push(
+    { id: 101, supplier: 'Tên cũ', supplierId: 7, supplierName: 'Nhôm & Nhà', code: 'PN-02', date: '2025-02-27', total: 999500, paidAsOf: 200000 },
+    { id: 102, supplier: 'Nhôm & Nhà', code: 'PN-01', date: '2025-02-19', total: 200000, paidAsOf: 50000 },
+    { id: 103, supplier: 'Tên cũ', supplierId: 7, supplierName: 'Nhôm & Nhà', code: 'PN-CU', date: '2025-01-10', total: 400000, paidAsOf: 250000 },
+    { id: 104, supplier: 'NCC khác', supplierId: 8, supplierName: 'NCC khác', code: 'PN-KHAC', date: '2025-02-22', total: 50000, paidAsOf: 50000 },
+  );
+  book.purchaseItems.push(...[
+    [101, 6.125, 600000], [101, 4.000125, 400000], [102, 2, 200000], [103, 4, 400000], [104, 1, 50000],
+  ].map(([documentId, quantityKg, amount]) => ({ documentId, quantityKg, product: 'Nhôm <thử>', amount })));
+  const html = buildAnnualBookHtml([book]);
+  assert.equal((html.match(/class="supplier-purchase-table"/g) ?? []).length, 2);
+  const group = /<h3 class="supplier-heading">Nhôm &amp; Nhà<\/h3>\s*<table[\s\S]*?<\/table>/.exec(html)?.[0];
+  assert.ok(group);
+  assert.ok(group.indexOf('PN-01') < group.indexOf('PN-02'));
+  assert.match(group, /Phiếu trước kỳ có liên quan[\s\S]*PN-CU/);
+  assert.match(group, /Nhôm &lt;thử&gt;/);
+  assert.match(group, /Điều chỉnh tiền phiếu.*-500 đ/);
+  assert.match(group, /12,125125 kg/);
+  assert.match(group, /Tiền hàng trong kỳ<\/span><strong>1\.199\.500 đ/);
+  assert.match(group, /Đã trả \/ giảm \/ bù trừ<\/span><strong>500\.000 đ/);
+  assert.match(group, /Còn nợ nhà cung cấp<\/span><strong>1\.099\.500 đ/);
+  assert.doesNotMatch(group, /PN-KHAC|NOI-BO/);
+  assert.doesNotMatch(buildAnnualBookHtml([{ ...book, shopCode: 'DISTRIBUTION' }]), /class="supplier-purchase-table"/);
+});
+
 test('annual book prints the recorded receipt receiver and falls back to the legacy note', () => {
   const book = fixture('MANUFACTURING');
   const receipt = { date: '2025-02-21', category: 'SALE_RECEIPT', amount: 30000000, spentBy: null };

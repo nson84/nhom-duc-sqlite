@@ -25,8 +25,8 @@ Sổ chi hiển thị cột **Người trả** theo người chi trên phiếu h
 
 Phân phối không in chương Công thợ. Xưởng in tiền công từng tháng, từng người với các khoản lương cơ bản, tăng ca, thưởng, phụ cấp, khấu trừ, ứng, thực lĩnh và chi tiết ngày thưởng công/lễ. Thưởng lễ đã nhận trực tiếp không cộng lại vào lương; thưởng lễ chưa nhận được cộng vào lương và ghi rõ trạng thái. Dữ liệu tiền ứng cũ chỉ lưu tổng tháng, chưa có ngày ứng nên bản in ghi rõ điều này, không tự tạo ngày giả.
 
-Xưởng in thêm phiếu nhập nội bộ từ Phân phối cùng kg và giá chuyển trong chương riêng; các phiếu này không cộng vào nợ nhà cung cấp.
 Bản in Sổ Xưởng bỏ chương nhập nhôm nội bộ và chỉ liệt kê phiếu nhập ngoài trong mục nhà cung cấp. Phân phối in chương phiếu xuất nội bộ sang Xưởng, có nhãn **Nội bộ**; giá trị chuyển không cộng doanh thu, tiền thu hay công nợ khách.
+Mục phiếu nhập của Sổ Xưởng in một bảng cho từng nhà cung cấp với số phiếu, ngày, sản phẩm, khối lượng kg, đơn giá theo kg và tiền từng dòng. Dòng tổng kết cộng riêng khối lượng và tiền hàng theo phiếu trong kỳ. Phiếu trước kỳ có liên quan nằm trong phần riêng của cùng bảng và được tính vào số còn nợ tại ngày kết thúc kỳ sau khi trừ tiền trả, giảm nợ và bù trừ.
 
 Giá trị tồn và lãi lấy từ bản chốt năm nếu có; báo cáo đánh dấu tạm tính khi chưa chốt. Sổ này là bản in quản trị, không thay thế chứng từ kế toán hoặc báo cáo tài chính theo quy định. Dữ liệu có thể thay đổi khi tạo lại bản in sau khi nhập lùi ngày hoặc sửa lịch sử trước khi chốt.
 

@@ -4,6 +4,8 @@
 
 ## Chức năng hiện có
 
+Danh sách lô nhôm mua lại trả mã định danh phiếu nhập, tên sản phẩm và thành tiền gốc từng dòng cùng đơn giá quy về kg. Màn Nhập kho Xưởng dùng các giá trị này để tổng hợp theo khách trong khoảng đang xem.
+
 Lịch sử biến động lọc theo khoảng ngày được gửi từ màn Tồn kho. Yêu cầu không có khoảng ngày vẫn trả tối đa 500 dòng gần nhất.
 
 Khi xác nhận thanh toán nợ cũ trong tháng đã khóa mà yêu cầu không gửi năm làm việc, xác định kỳ theo ngày thanh toán và kiểm tra phiếu gốc lập trước kỳ đó.

@@ -24,6 +24,7 @@ Báo cáo lãi gộp hóa đơn chỉ dùng giá nhập tham khảo theo ngày b
 
 `AnnualBookService` đọc dữ liệu theo từng sổ/năm cho bản in A4: khách, phiếu bán/nhập và dòng hàng, thanh toán, thu chi, công thợ Xưởng, tồn kho. Endpoint chỉ đọc và chỉ cho role vận hành xem sổ của mình; Admin không được xem. Mỗi phiếu bán trả cả tiền đã thu tại mốc chốt và tiền đã thu đến hiện tại để bản in phân biệt nợ lịch sử với nợ hiện tại. Phiếu nhập nội bộ Xưởng được trả riêng và không tính vào nợ nhà cung cấp. Giá trị tồn và lãi chỉ có khi đã chốt năm; không cộng tiền thu/trả nợ cũ vào lãi lần hai.
 Sổ Xưởng trả phiếu nhập nội bộ trước ngày đầu kỳ để đối chiếu, nhưng tổng chuyển trong kỳ chỉ cộng phiếu có ngày thuộc kỳ. Sổ Phân phối trả phiếu xuất nội bộ trong kỳ và dòng hàng qua `transfersOut`/`transferItems`; những phiếu này không đi vào khách, doanh thu hoặc công nợ.
+Phiếu nhập trong Sổ Xưởng trả mã và tên hồ sơ nhà cung cấp để nhóm khi in. Phần đã thanh toán tại mốc kỳ gồm tiền trả, giảm nợ và bù trừ có hiệu lực đến mốc đó.
 
 Khách có phiếu bán được nhập lùi ngày vẫn xuất hiện trong Sổ cuối năm dù hồ sơ khách được tạo sau ngày kết thúc kỳ; ngày phiếu bán quyết định kỳ của giao dịch, không dùng `customers.created_at` để loại khách đó.
 

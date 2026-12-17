@@ -2,6 +2,7 @@ import { SupplierForm } from "../suppliers/SupplierForm";
 import { listSuppliers, type SupplierSummary } from "../suppliers/suppliers-api";
 import { OpeningInventory } from "./OpeningInventory";
 import { PaymentDateEditor } from "./PaymentDateEditor";
+import { BuybackPurchases } from "./BuybackPurchases";
 import {
   CheckOutlined,
   CloseOutlined,
@@ -199,7 +200,8 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const parkedKey = `${draftKey}:parked`;
   const [rows, setRows] = useState<DocumentSummary[]>([]);
   const [supplierDebt, setSupplierDebt] = useState<number | null>(null);
-  const [buybackKg, setBuybackKg] = useState<number | null>(null);
+  const [buybackPurchases, setBuybackPurchases] = useState<BuybackLot[] | null>(null);
+  const buybackKg = buybackPurchases?.reduce((total, lot) => total + Number(lot.kg), 0);
   const loadSequence = useRef(0);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -243,6 +245,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
     setPurchaseMonth(undefined);
     setRows([]);
     setSupplierDebt(null);
+    setBuybackPurchases(null);
     void getYearPeriod(workingYear.year).then((value) => {
       if (active) setYearPeriod(value);
     }).catch((error) => { if (active) message.error(toApiError(error).message); });
@@ -262,7 +265,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
     if (!viewFrom || !viewTo) {
       setRows([]);
       setSupplierDebt(null);
-      setBuybackKg(null);
+      setBuybackPurchases(null);
       setLoading(false);
       return;
     }
@@ -285,8 +288,7 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
         }) : Promise.resolve(null),
       ]);
       if (sequence !== loadSequence.current) return;
-      setBuybackKg(lots?.filter(lot => lot.day >= viewFrom && lot.day <= viewTo)
-        .reduce((total, lot) => total + Number(lot.kg), 0) ?? null);
+      setBuybackPurchases(lots?.filter(lot => lot.day >= viewFrom && lot.day <= viewTo) ?? null);
       setRows(documents);
       setSupplierDebt(dashboard?.supplierDebt ?? null);
     } catch (error) {
@@ -418,6 +420,8 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
             buybackKg == null ? "—" : buybackKg.toLocaleString("en-US", { maximumFractionDigits: 6 }) + " kg"
           } />}
         </Space>
+        {workshopPurchases && buybackPurchases != null && <BuybackPurchases
+          key={`${viewFrom}:${viewTo}`} lots={buybackPurchases} onView={id => { setSupplierHistory(false); setViewing(id); }} />}
       </Card>}
       {kind === "PURCHASE" && shop === "MANUFACTURING" && <Segmented<"standard" | "customer">
         aria-label="Nguồn nhập kho"

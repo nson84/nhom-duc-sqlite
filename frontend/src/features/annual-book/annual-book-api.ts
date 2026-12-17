@@ -20,7 +20,8 @@ export type AnnualBook = {
   payments: { documentId: number; date: string; amount: Money; method: string;
     collector: string | null; note: string | null }[];
   purchases: { id: number; supplier: string | null; code: string; date: string;
-    total: Money; paidAsOf: Money; notes: string | null; internal: boolean }[];
+    total: Money; paidAsOf: Money; notes: string | null; internal: boolean;
+    supplierId?: number | null; supplierName?: string | null }[];
   purchaseItems: AnnualBook["saleItems"];
   transfersOut: { id: number; code: string; date: string; total: Money }[];
   transferItems: AnnualBook["saleItems"];

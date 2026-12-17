@@ -42,16 +42,22 @@ public class StockController {
 	}
 
 	public record BuybackLot(long id,long categoryId,String code,String day,String supplier,java.math.BigDecimal kg,
-			java.math.BigDecimal cost,java.math.BigDecimal opening,java.math.BigDecimal remaining) {}
+			java.math.BigDecimal cost,java.math.BigDecimal opening,java.math.BigDecimal remaining,
+			long documentId, String product, java.math.BigDecimal amount) {}
 	public record OpeningKg(java.math.BigDecimal kg) {}
 
 	@GetMapping("/stock-balances/buyback")
 	public ApiResponse<List<BuybackLot>> buybackLots() {
 		shops.requireManufacturing();
-		return ApiResponse.ok(jdbc.query("SELECT * FROM buyback_lots WHERE shop_id=? ORDER BY day,id",
+		return ApiResponse.ok(jdbc.query("""
+				SELECT l.*, i.document_id, i.product_name_snapshot, i.line_total
+				FROM buyback_lots l JOIN stock_document_items i ON i.id = l.id
+				WHERE l.shop_id=? ORDER BY l.day,l.id
+				""",
 				(rs,n)->new BuybackLot(rs.getLong("id"),rs.getLong("category_id"),rs.getString("document_code"),rs.getString("day"),
 				rs.getString("counterparty_name"),rs.getBigDecimal("quantity_base"),rs.getBigDecimal("cost"),
-				rs.getBigDecimal("buyback_opening_kg"),rs.getBigDecimal("remaining")),shops.currentId()),null);
+				rs.getBigDecimal("buyback_opening_kg"),rs.getBigDecimal("remaining"),rs.getLong("document_id"),
+				rs.getString("product_name_snapshot"),rs.getBigDecimal("line_total")),shops.currentId()),null);
 	}
 
 	@PostMapping("/stock-balances/buyback/{id}/opening")

@@ -1191,6 +1191,11 @@ class StockLifecycleSqliteTest {
 		var buybacks = service.list("PURCHASE", "all", null, null, null, "customer");
 		assertEquals(2, buybacks.size());
 		assertTrue(buybacks.stream().allMatch(StockDtos.DocumentSummary::buyback));
+		var purchaseLot = new StockController(service, jdbc, shops).buybackLots().data().stream()
+				.filter(row -> row.id() == lot).findFirst().orElseThrow();
+		assertTrue(buybacks.stream().anyMatch(row -> row.id() == purchaseLot.documentId()));
+		assertEquals(0, new BigDecimal("55000").compareTo(purchaseLot.cost()));
+		assertEquals(0, new BigDecimal("330000").compareTo(purchaseLot.amount()));
 		assertEquals(0,new BigDecimal("6").compareTo(decimalQuery("SELECT remaining FROM buyback_lots WHERE id=?",lot)));
 		var confirmed = transaction(() -> service.confirm(sale.id()));
 		assertEquals(0,new BigDecimal("63400").compareTo(confirmed.items().get(0).factoryReferenceCostPerKg()));
@@ -1225,6 +1230,28 @@ class StockLifecycleSqliteTest {
 				"kg",null,null,null,null,null,null,null,purchase,lot,used==null?null:new BigDecimal(used),null);
 		return new StockDtos.DocumentRequest(type,documentDate,"Test customer",customer,"Hải","Thuấn",null,BigDecimal.ZERO,
 				"CASH",null,UUID.randomUUID().toString(),List.of(item),false);
+	}
+
+	@Test
+	void workshopAnnualBookGroupsSuppliersAndAppliesOffsetsAtCutoff() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		var purchase = confirm("PURCHASE", "2", "60000");
+		long supplierId = jdbc.queryForObject("""
+				INSERT INTO suppliers(shop_id,name,name_key) VALUES(?,'Nhôm Nhà','nhom nha') RETURNING id
+				""", Long.class, shops.currentId());
+		jdbc.update("UPDATE stock_documents SET supplier_id=? WHERE id=?", supplierId, purchase.id());
+		jdbc.update("""
+				INSERT INTO customer_supplier_offsets(request_id,customer_id,purchase_id,effective_date,settlement_from,settlement_to,amount)
+				VALUES ('annual-offset', ?, ?, '2025-02-18', '2025-02-18', '2025-02-18', 10000)
+				""", customer, purchase.id());
+		var accounts = new com.aluminum.manager.customer.CustomerService(jdbc, mock(AuditService.class), shops);
+		var annual = new com.aluminum.manager.finance.AnnualBookService(jdbc, shops, periods, accounts);
+		var summary = annual.book(2025, ShopContext.MANUFACTURING).purchases().get(0);
+		assertEquals(supplierId, summary.supplierId());
+		assertEquals("Nhôm Nhà", summary.supplierName());
+		assertEquals(0, new BigDecimal("10000").compareTo(summary.paidAsOf()));
+		jdbc.update("UPDATE customer_supplier_offsets SET void_reason='Test' WHERE request_id='annual-offset'");
+		assertEquals(0, annual.book(2025, ShopContext.MANUFACTURING).purchases().get(0).paidAsOf().signum());
 	}
 
 	@Test

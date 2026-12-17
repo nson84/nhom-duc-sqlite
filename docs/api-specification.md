@@ -234,6 +234,7 @@ Mỗi dòng phiếu kho hỗ trợ lineNote tối đa 500 ký tự. Phiếu bán
 GET và POST /api/v1/customers/{id}/service-charges xem và ghi phí dịch vụ. POST nhận requestId, date, amount và description.
 
 Xưởng dùng GET /api/v1/stock-balances/buyback để đọc lô và POST /api/v1/stock-balances/buyback/{id}/opening với {kg} để ghi số thực còn một lần cho lô lịch sử. Dòng nhập có buyback. Dòng bán có buybackLotId, buybackKg và materialKg tùy chọn.
+Mỗi lô trả thêm `documentId`, `product` và `amount` là thành tiền gốc của dòng mua lại. `cost` là đơn giá quy về đ/kg.
 
 GET /api/v1/stock-documents với type=PURCHASE hỗ trợ purchaseSource=customer hoặc purchaseSource=standard. Kết quả danh sách có cờ buyback. Chi tiết có offsetAmount là số tiền bù trừ còn hiệu lực.
 
@@ -242,5 +243,6 @@ GET /api/v1/customers/{id}/debt-statement nhận from và to. API trả số dư
 `GET /api/v1/customers/debt-export-customers` trả mã, tên và điện thoại của mọi khách thuộc sổ hiện tại. Nút xuất ZIP dùng số dư của từng bảng kê để lọc khách còn nợ và tạo PDF trong trình duyệt.
 
 Khách Xưởng trong GET /api/v1/reports/annual-book có receivedNow và currentDebt lấy từ sổ khách, cùng receipts và closingDebt tại ngày chốt kỳ.
+Phiếu nhập trong `purchases` trả thêm `supplierId` và `supplierName` để nhóm theo hồ sơ nhà cung cấp. Với Xưởng, `paidAsOf` gồm tiền đã trả, giảm nợ và bù trừ còn hiệu lực tại mốc kết thúc kỳ.
 Các khoản trong `receipts` của Sổ cuối năm trả thêm `receiptReceiver` để in người thu.
 Các khoản chi trả nhà cung cấp trong `expenses` trả `receiptPayer` khi có lưu tên người trả.
