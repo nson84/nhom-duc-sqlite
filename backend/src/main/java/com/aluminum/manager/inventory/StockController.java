@@ -143,6 +143,11 @@ public class StockController {
 		return ApiResponse.ok(service.createMonthlySales(request.documents()), "Đã lưu các phiếu bán trong tháng");
 	}
 
+	@PostMapping("/stock-documents/sales/workshop-draft-batch")
+	public ApiResponse<List<DocumentDto>> createWorkshopSaleDrafts(@Valid @RequestBody MonthlyDocumentsRequest request) {
+		return ApiResponse.ok(service.createWorkshopSaleDrafts(request.documents()), "Đã tạo các phiếu bán nháp");
+	}
+
 	@PostMapping("/stock-documents/monthly-purchases")
 	public ApiResponse<List<DocumentDto>> createMonthlyPurchases(@Valid @RequestBody MonthlyDocumentsRequest request) {
 		return ApiResponse.ok(service.createMonthlyPurchases(request.documents()), "Đã lưu các phiếu nhập trong tháng");

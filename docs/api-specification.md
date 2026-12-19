@@ -238,6 +238,8 @@ Mỗi lô trả thêm `documentId`, `product` và `amount` là thành tiền g�
 
 GET /api/v1/stock-documents với type=PURCHASE hỗ trợ purchaseSource=customer hoặc purchaseSource=standard. Kết quả danh sách có cờ buyback. Chi tiết có offsetAmount là số tiền bù trừ còn hiệu lực.
 
+POST /api/v1/stock-documents/sales/workshop-draft-batch nhận `{documents: DocumentRequest[]}` gồm tối đa 500 phiếu bán Xưởng. Phiếu phải có khách đã gắn, cùng ngày giao và dùng giá chung đ/kg trong từng phiếu. Mỗi khóa chống ghi trùng bắt đầu bằng `workshop-sale:`. Kết quả trả các phiếu đã lưu trong cùng giao dịch. Dùng `sales/confirm-batch` để xác nhận các mã định danh phiếu nháp đã chọn.
+
 GET /api/v1/customers/{id}/debt-statement nhận from và to. API trả số dư, chi tiết sản phẩm và các khoản thu/điều chỉnh cho bản in trong cùng giao dịch đọc. Với Phân phối, trả phiếu bán ngoài đã xác nhận, kể cả đã thanh toán, và lần thực thu theo ngày nhận, gồm cả ứng trước. Số dư đầu kỳ cộng bán hàng và trừ thực thu, giảm nợ trước ngày bắt đầu.
 
 `GET /api/v1/customers/debt-export-customers` trả mã, tên và điện thoại của mọi khách thuộc sổ hiện tại. Nút xuất ZIP dùng số dư của từng bảng kê để lọc khách còn nợ và tạo PDF trong trình duyệt.

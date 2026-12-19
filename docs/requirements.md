@@ -18,6 +18,8 @@ Thu chi và Báo cáo cho phép xem toàn bộ khoảng ngày của kỳ đang m
 
 Bán hàng của Xưởng và Phân phối có thể xem từng tháng hoặc cả kỳ đã chọn. Bộ lọc danh sách độc lập với tháng làm việc dùng khi lập phiếu.
 
+Bán hàng Xưởng hỗ trợ nhập nhiều phiếu cho nhiều khách với một ngày giao chung. Mỗi phiếu có đơn giá, dòng hàng và tổng thanh toán riêng. Hệ thống tạo các phiếu nháp độc lập trong cùng một lần lưu. Xác nhận thành công chuyển bộ lọc danh sách về Tất cả.
+
 Bảng đối chiếu nợ Phân phối in phiếu bán ngoài đã xác nhận và từng lần trả trong cả kỳ. Mỗi tháng dùng ngày lập phiếu cho tiền hàng và ngày thực nhận cho tiền trả. Số còn nợ hoặc tiền trả dư chuyển tiếp sang tháng sau. Dòng giảm giá trên phiếu chỉ in từ 10.000 đ trở lên. Tổng tiền hàng và số dư vẫn tính sau mọi khoản giảm giá.
 
 Bảng kê nợ Xưởng cũng chuyển số dư qua từng tháng trong khoảng in. Phí dịch vụ, giảm nợ và bù trừ được trình bày theo ngày phát sinh. Ngưỡng in dòng giảm giá trên phiếu là 10.000 đ, cùng quy tắc với Phân phối.

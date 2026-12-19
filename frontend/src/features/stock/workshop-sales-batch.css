@@ -1,0 +1,100 @@
+.workshop-sales-batch .ant-modal-body {
+  max-height: min(68vh, 720px);
+  overflow-y: auto;
+}
+
+.workshop-sales-batch-meta,
+.workshop-sales-batch-line {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.workshop-sales-batch-line {
+  grid-template-columns: minmax(140px, 2fr) minmax(105px, 1fr) minmax(105px, 1fr) minmax(125px, 1fr) auto;
+}
+
+.workshop-sales-batch .ant-form-item {
+  margin-bottom: var(--control-height, 32px);
+}
+
+.workshop-sales-batch .ant-input-number {
+  width: 100%;
+}
+
+.workshop-sales-batch-voucher {
+  margin-bottom: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.workshop-sales-batch-voucher > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 11px 11px 0 0;
+  background: var(--color-surface-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.workshop-sales-batch-voucher > summary::-webkit-details-marker {
+  display: none;
+}
+
+.workshop-sales-batch-voucher > summary::before {
+  content: "▸";
+}
+
+.workshop-sales-batch-voucher[open] > summary::before {
+  content: "▾";
+}
+
+.workshop-sales-batch-body {
+  padding: 14px;
+}
+
+.workshop-sales-batch-line input[readonly] {
+  background: var(--color-surface-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.workshop-sales-batch .workshop-sales-batch-delete.ant-btn {
+  align-self: start;
+  margin-top: 30px;
+  color: #b4232d;
+  border-color: #b4232d;
+  background: #fff;
+}
+
+.workshop-sales-batch-actions,
+.workshop-sales-batch-grand {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.workshop-sales-batch-grand {
+  margin: 16px 0 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+@media (max-width: 660px) {
+  .workshop-sales-batch-line {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+
+  .workshop-sales-batch-line > .ant-form-item:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .workshop-sales-batch-line > .ant-form-item:nth-child(4) {
+    grid-column: 1 / 3;
+  }
+}

@@ -3,6 +3,7 @@ import { listSuppliers, type SupplierSummary } from "../suppliers/suppliers-api"
 import { OpeningInventory } from "./OpeningInventory";
 import { PaymentDateEditor } from "./PaymentDateEditor";
 import { BuybackPurchases } from "./BuybackPurchases";
+import { WorkshopSalesBatchModal } from "./WorkshopSalesBatchModal";
 import {
   CheckOutlined,
   CloseOutlined,
@@ -207,16 +208,22 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
   const [query, setQuery] = useState("");
   const [listFilter, setListFilter] = useState<DocumentListFilter>("all");
   const [selectedDraftIds, setSelectedDraftIds] = useState<number[]>([]);
+  const nextDraftSelection = useRef<number[] | null>(null);
   const [confirmingDrafts, setConfirmingDrafts] = useState(false);
+  const [workshopBatchOpen, setWorkshopBatchOpen] = useState(false);
   const isConfirmableDraft = (row: DocumentSummary) => row.status === "DRAFT" && !row.internal &&
     row.documentDate.slice(0, 7) === workingYear.month;
   const confirmableDrafts = rows.filter(isConfirmableDraft);
   const workshopPurchases = kind === "PURCHASE" && shop === "MANUFACTURING";
+  const workshopSales = kind === "SALE" && shop === "MANUFACTURING";
   const canConfirmDrafts = canWrite && monthStatus === "OPEN" && !workingPeriod?.closed &&
     (listFilter === "draft" || (workshopPurchases && listFilter === "all" && confirmableDrafts.length > 0));
   const selectedDrafts = confirmableDrafts.filter(row => selectedDraftIds.includes(row.id));
   const draftLabel = kind === "PURCHASE" ? "phiếu nhập" : "phiếu bán";
-  useEffect(() => { setSelectedDraftIds([]); }, [shop, kind, query, listFilter, purchaseSource, workingPeriod, selectedListMonth]);
+  useEffect(() => {
+    setSelectedDraftIds(nextDraftSelection.current ?? []);
+    nextDraftSelection.current = null;
+  }, [shop, kind, query, listFilter, purchaseSource, workingPeriod, selectedListMonth]);
   const [editing, setEditing] = useState<StockDocument | "new" | "buyback" | null>(null);
   const salePeriodKey = `${draftKey}:${workingYear.year}:${workingPeriod?.periodFrom}`;
   const [lastCreatedSale, setLastCreatedSale] = useState<{ periodKey: string; date: string }>();
@@ -366,9 +373,10 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
           {kind === "PURCHASE" && shop === "DISTRIBUTION" && <Button onClick={() => navigate("/san-pham")}>Sản phẩm</Button>}
           {canWrite && kind === "PURCHASE" && shop === "MANUFACTURING" && <Button disabled={!workingPeriod?.started || workingPeriod.closed || monthStatus !== "OPEN"} onClick={() => setEditing("buyback")}>Nhập nhôm từ khách</Button>}
           {canWrite && workingPeriod?.started && !workingPeriod.closed && monthStatus === "OPEN" ? (
-          <AppActionButton tone="create" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
-            {text.newLabel}
-          </AppActionButton>
+          <>
+            <AppActionButton tone="create" icon={<PlusOutlined />} onClick={() => setEditing("new")}>{text.newLabel}</AppActionButton>
+            {workshopSales && <Button icon={<PlusOutlined />} onClick={() => setWorkshopBatchOpen(true)}>Nhập nhiều phiếu</Button>}
+          </>
         ) : null}</Space>
       }
     >
@@ -454,7 +462,8 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
                   const confirmed = await confirmBatch(selectedDrafts.map(row => row.id));
                   setSelectedDraftIds([]);
                   message.success(`Đã xác nhận ${confirmed} ${draftLabel}.`);
-                  await load();
+                  if (workshopSales && listFilter === "draft") setListFilter("all");
+                  else await load();
                 } catch (error) {
                   message.error(toApiError(error).message);
                   await load();
@@ -562,6 +571,32 @@ export function DocumentsPage({ kind }: { kind: Kind }) {
           </Space>
         </Card>
       )}
+      {workshopSales && workshopBatchOpen && workingPeriod?.started && <WorkshopSalesBatchModal
+        key={salePeriodKey}
+        draftKey={`${salePeriodKey}:workshop-batch`}
+        from={workingPeriod.periodFrom}
+        to={workingPeriod.periodTo}
+        initialDay={dayjs().format("YYYY-MM-DD") < workingPeriod.periodFrom ? workingPeriod.periodFrom
+          : dayjs().format("YYYY-MM-DD") > workingPeriod.periodTo ? workingPeriod.periodTo : dayjs().format("YYYY-MM-DD")}
+        onClose={() => setWorkshopBatchOpen(false)}
+        onSaved={documents => {
+          const ids = documents.filter(document => document.status === "DRAFT").map(document => document.id);
+          setWorkshopBatchOpen(false);
+          setViewing(null);
+          if (ids.length) message.success(`Đã tạo ${ids.length} phiếu bán nháp.`);
+          else message.success("Các phiếu trong đợt đã được xác nhận.");
+          const filter = ids.length ? "draft" : "all";
+          if (listFilter === filter && !query && selectedListMonth === workingYear.month) {
+            setSelectedDraftIds(ids);
+            void load();
+          } else {
+            nextDraftSelection.current = ids;
+            setSaleMonth(workingYear.month);
+            setListFilter(filter);
+            setQuery("");
+          }
+        }}
+      />}
       {editing ? (
         <EditorModal
           kind={kind}

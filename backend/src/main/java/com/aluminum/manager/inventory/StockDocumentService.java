@@ -427,6 +427,55 @@ public class StockDocumentService {
 	}
 
 	@Transactional
+	public List<DocumentDto> createWorkshopSaleDrafts(List<DocumentRequest> requests) {
+		shops.requireManufacturing();
+		LocalDate day = requests.get(0).documentDate().toLocalDate();
+		var keys = new java.util.HashSet<String>();
+		for (int index = 0; index < requests.size(); index++) {
+			var request = requests.get(index);
+			var firstLine = request.items().get(0);
+			var price = firstLine == null ? BigDecimal.ZERO : firstLine.unitPrice();
+			if (!"SALE".equals(request.documentType()) || Boolean.TRUE.equals(request.internal())
+					|| request.customerId() == null || !day.equals(request.documentDate().toLocalDate())
+					|| request.idempotencyKey() == null || !request.idempotencyKey().startsWith("workshop-sale:")
+					|| !keys.add(request.idempotencyKey()) || price.signum() <= 0
+					|| request.items().stream().anyMatch(item -> item == null || !"KG".equals(item.pricingBasis())
+							|| !"kg".equals(item.billingUnit()) || item.unitPrice().compareTo(price) != 0)) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+						"Phiếu " + (index + 1) + ": kiểm tra khách hàng, ngày giao chung và đơn giá theo kg.", null);
+			}
+		}
+		return requests.stream().map(this::saveWorkshopSaleDraft).toList();
+	}
+
+	private DocumentDto saveWorkshopSaleDraft(DocumentRequest request) {
+		List<Long> previous = jdbc.queryForList("SELECT id FROM stock_documents WHERE idempotency_key = ?",
+				Long.class, request.idempotencyKey());
+		if (previous.isEmpty()) return createDraft(request);
+		var saved = get(previous.get(0));
+		if (!"SALE".equals(saved.documentType()) || "CANCELLED".equals(saved.status())
+				|| !java.util.Objects.equals(saved.customerId(), request.customerId())
+				|| !saved.documentDate().equals(request.documentDate())
+				|| !java.util.Objects.equals(saved.issuedBy(), blank(request.issuedBy()))
+				|| !java.util.Objects.equals(saved.receivedBy(), blank(request.receivedBy()))
+				|| saved.discountAmount().compareTo(java.util.Objects.requireNonNullElse(request.discountAmount(), BigDecimal.ZERO)) != 0
+				|| saved.items().size() != request.items().size()) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phiếu đã lưu trước đó. Hãy kiểm tra danh sách phiếu bán.", null);
+		}
+		for (int i = 0; i < saved.items().size(); i++) {
+			var line = saved.items().get(i);
+			var input = request.items().get(i);
+			if (!line.productId().equals(input.productId()) || !line.categoryId().equals(input.categoryId())
+					|| !line.unitId().equals(input.unitId()) || line.quantityDocument().compareTo(input.quantityDocument()) != 0
+					|| line.unitPrice().compareTo(input.unitPrice()) != 0
+					|| line.lineDiscount().compareTo(java.util.Objects.requireNonNullElse(input.lineDiscount(), BigDecimal.ZERO)) != 0) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Dòng hàng khác phiếu đã lưu. Hãy kiểm tra danh sách phiếu bán.", null);
+			}
+		}
+		return saved;
+	}
+
+	@Transactional
 	public List<DocumentDto> createMonthlyPurchases(List<DocumentRequest> requests) {
 		var month = java.time.YearMonth.from(requests.get(0).documentDate());
 		requests.forEach(StockDocumentService::rejectInternalTransfer);

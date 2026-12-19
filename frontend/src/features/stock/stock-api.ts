@@ -250,6 +250,10 @@ export async function saveMonthlySales(documents: DocumentInput[]) {
   return (await api.post<Envelope<StockDocument[]>>("/api/v1/stock-documents/monthly-sales", { documents })).data.data;
 }
 
+export async function saveWorkshopSaleDrafts(documents: DocumentInput[]) {
+  return (await api.post<Envelope<StockDocument[]>>("/api/v1/stock-documents/sales/workshop-draft-batch", { documents })).data.data;
+}
+
 export async function saveDocument(id: number | undefined, input: DocumentInput, confirm = false) {
   const response = id
     ? await api.put<Envelope<StockDocument>>(`/api/v1/stock-documents/${id}`, input, { params: { confirm } })

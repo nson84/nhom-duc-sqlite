@@ -840,6 +840,42 @@ class StockLifecycleSqliteTest {
 	}
 
 	@Test
+	void workshopMultiCustomerSalesSaveAndConfirmIndependentVouchers() {
+		useFixtureShop(ShopContext.MANUFACTURING);
+		long secondCustomer = jdbc.queryForObject("""
+				INSERT INTO customers(shop_id, name) VALUES (?, 'Second test customer') RETURNING id
+				""", Long.class, shops.currentId());
+		long kg = jdbc.queryForObject("SELECT id FROM product_units WHERE product_id=? AND unit_name='kg'", Long.class, product);
+		var a = workshopBatchRequest(customer, day.toLocalDate().atStartOfDay(), kg, "43.5", "93000", "500", "a");
+		var b = workshopBatchRequest(secondCustomer, day.toLocalDate().atStartOfDay(), kg, "18", "92000", "0", "b");
+		var invalidCustomer = workshopBatchRequest(999999, b.documentDate(), kg, "18", "92000", "0", "invalid");
+		assertThrows(BusinessException.class, () -> transaction(() -> service.createWorkshopSaleDrafts(List.of(a, invalidCustomer))));
+		assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM stock_documents", Integer.class));
+		var differentDate = workshopBatchRequest(secondCustomer, b.documentDate().plusDays(1), kg, "18", "92000", "0", "b");
+		assertThrows(BusinessException.class, () -> transaction(() -> service.createWorkshopSaleDrafts(List.of(a, differentDate))));
+		var saved = transaction(() -> service.createWorkshopSaleDrafts(List.of(a, b)));
+		assertEquals(List.of(customer, secondCustomer), saved.stream().map(StockDtos.DocumentDto::customerId).toList());
+		assertTrue(saved.stream().allMatch(doc -> "DRAFT".equals(doc.status()) && a.documentDate().equals(doc.documentDate())));
+		assertEquals(0, new BigDecimal("4045000").compareTo(saved.get(0).totalAmount()));
+		assertEquals(0, new BigDecimal("1656000").compareTo(saved.get(1).totalAmount()));
+		assertNotEquals(saved.get(0).documentCode(), saved.get(1).documentCode());
+		var ids = saved.stream().map(StockDtos.DocumentDto::id).toList();
+		assertEquals(ids, transaction(() -> service.createWorkshopSaleDrafts(List.of(a, b))).stream().map(StockDtos.DocumentDto::id).toList());
+		var edited = workshopBatchRequest(secondCustomer, b.documentDate(), kg, "19", "92000", "0", "b");
+		assertThrows(BusinessException.class, () -> transaction(() -> service.createWorkshopSaleDrafts(List.of(a, edited))));
+		assertEquals(2, transaction(() -> service.confirmSales(ids)));
+		assertTrue(ids.stream().allMatch(id -> "CONFIRMED".equals(service.get(id).status())));
+	}
+
+	private StockDtos.DocumentRequest workshopBatchRequest(long customerId, LocalDateTime date, long kgUnitId,
+			String quantity, String price, String discount, String key) {
+		var item = new StockDtos.ItemRequest(product, category, kgUnitId, new BigDecimal(quantity),
+				new BigDecimal(price), BigDecimal.ZERO, "kg", null, null, null, null, null, "KG");
+		return new StockDtos.DocumentRequest("SALE", date, null, customerId, "Hải", "Khách", null,
+				new BigDecimal(discount), null, null, "workshop-sale:" + key, List.of(item), false);
+	}
+
+	@Test
 	void workshopRejectsInternalPurchaseBatches() {
 		createFactoryMirror();
 		confirm("PURCHASE", "1", "70000000");
