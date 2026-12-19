@@ -146,8 +146,10 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
     cancelButtonProps={{ disabled: saving }} closable={!saving} keyboard={!saving} maskClosable={false}>
     <Form layout="vertical" disabled={saving}>
       <div className="workshop-sales-batch-meta workshop-sales-batch-header">
-        <Form.Item label="Ngày giao chung" htmlFor="workshop-batch-day" required>
+        <Form.Item label="Ngày giao chung" htmlFor="workshop-batch-day" required
+          extra={`${dayjs(from).format("DD/MM")} – ${dayjs(to).format("DD/MM/YYYY")}`}>
           <DatePicker id="workshop-batch-day" value={draft.day ? dayjs(draft.day) : null} format="DD/MM/YYYY"
+            defaultPickerValue={dayjs(initialDay)}
             disabledDate={date => { const value = date.format("YYYY-MM-DD"); return value < from || value > to; }}
             onChange={date => setDraft(current => ({ ...current, day: date?.format("YYYY-MM-DD") ?? "" }))}
             style={{ width: "100%" }} />
