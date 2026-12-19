@@ -145,7 +145,7 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
     confirmLoading={saving} okButtonProps={{ disabled: loading || categoryId == null }}
     cancelButtonProps={{ disabled: saving }} closable={!saving} keyboard={!saving} maskClosable={false}>
     <Form layout="vertical" disabled={saving}>
-      <div className="workshop-sales-batch-meta">
+      <div className="workshop-sales-batch-meta workshop-sales-batch-header">
         <Form.Item label="Ngày giao chung" htmlFor="workshop-batch-day" required>
           <DatePicker id="workshop-batch-day" value={draft.day ? dayjs(draft.day) : null} format="DD/MM/YYYY"
             disabledDate={date => { const value = date.format("YYYY-MM-DD"); return value < from || value > to; }}
@@ -199,7 +199,8 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
             <div className="workshop-sales-batch-actions">
               <Button icon={<PlusOutlined />} onClick={() => updateVoucher(voucher.key, current => ({ ...current, lines: [...current.lines, newLine()] }))}>Thêm dòng hàng</Button>
               {total.discount > 0 && <span>Giảm làm tròn tổng phiếu {formatMoney(total.discount)}</span>}
-              {draft.vouchers.length > 1 && <Button onClick={() => setVouchers(vouchers => vouchers.filter(row => row.key !== voucher.key))}>Xóa phiếu</Button>}
+              {draft.vouchers.length > 1 && <Button danger className="workshop-sales-batch-delete-voucher"
+                onClick={() => setVouchers(vouchers => vouchers.filter(row => row.key !== voucher.key))}>Xóa phiếu</Button>}
             </div>
           </div>
         </details>;
