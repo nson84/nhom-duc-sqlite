@@ -262,13 +262,11 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
               <Form.Item label="Thành tiền" htmlFor={`line-total-${line.key}`}>
                 <Input id={`line-total-${line.key}`} readOnly value={formatMoney(lineTotal(line.kg, voucher.price))} />
               </Form.Item>
-              <Space className="workshop-sales-batch-line-actions">
-                <Button icon={<CopyOutlined />} aria-label="Sao chép dòng" title="Sao chép dòng"
-                  onClick={() => copyLine(voucher.key, line)} />
-                <Button className="workshop-sales-batch-delete" danger icon={<DeleteOutlined />} aria-label="Xóa dòng hàng"
-                  disabled={saving || voucher.lines.length <= 1}
-                  onClick={() => updateVoucher(voucher.key, current => ({ ...current, lines: current.lines.filter(row => row.key !== line.key) }))} />
-              </Space>
+              <Button className="workshop-sales-batch-copy" icon={<CopyOutlined />} aria-label="Sao chép dòng" title="Sao chép dòng"
+                onClick={() => copyLine(voucher.key, line)} />
+              <Button className="workshop-sales-batch-delete" danger icon={<DeleteOutlined />} aria-label="Xóa dòng hàng"
+                disabled={saving || voucher.lines.length <= 1}
+                onClick={() => updateVoucher(voucher.key, current => ({ ...current, lines: current.lines.filter(row => row.key !== line.key) }))} />
             </div>)}
             <div className="workshop-sales-batch-actions">
               <Button icon={<PlusOutlined />} onClick={() => updateVoucher(voucher.key, current => ({ ...current, lines: [...current.lines, newLine()] }))}>Thêm dòng hàng</Button>
