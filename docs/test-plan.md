@@ -315,7 +315,7 @@ Tại tháng giao hai kỳ, đối chiếu danh sách nhập/bán và hao hụt 
 
 - `CloudBackupServiceTest` kiểm tra marker V2 qua luồng giải mã: dữ liệu Unicode, khoảng trắng cuối hợp lệ, marker thiếu, dữ liệu thừa sau marker và archive bị sửa authentication tag. Không thay thế kiểm thử dung lượng staging.
 
-Bài kiểm thử bộ cài Windows xác nhận backend desktop tự khởi động và tắt theo ứng dụng trên cổng loopback 18080. Test frontend xác nhận bản web mặc định gọi cổng 8080.
+Kiểm tra chạy web trước và sau khi mở desktop. Xác nhận `/api/v1/system/ready` trên cổng 15001 và 18080 cùng tên SQLite, phiên bản và trạng thái. Khi đóng app, web phải mất kết nối và chỉ hoạt động lại với backend desktop. Thử sai tên DB để kiểm tra launcher từ chối. Kiểm thử riêng dùng cặp cổng 15000 và 18081.
 
 Công nợ nhà cung cấp: xác nhận phiếu có cước, lưu hồ sơ từ phiếu, trả tiền hàng hai lần và đối chiếu số còn nợ. Kiểm tra gợi ý tên đã lưu, gắn phiếu cũ và phạm vi từng cửa hàng.
 

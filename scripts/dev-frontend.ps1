@@ -1,3 +1,2 @@
-$ErrorActionPreference = "Stop"
-Set-Location (Join-Path $PSScriptRoot "..\frontend")
-npm run dev
+& (Join-Path $PSScriptRoot 'dev-web.ps1')
+exit $LASTEXITCODE

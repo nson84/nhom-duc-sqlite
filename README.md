@@ -13,26 +13,25 @@
 
 ## Cơ sở dữ liệu SQLite & nâng cấp
 
-- **Bản desktop đóng gói (Tauri)**: lưu tệp SQLite duy nhất tại `%APPDATA%\AluminumManagerSqlite\AluminumManager\aluminum_app_sqlite.sqlite` (nhận diện ứng dụng `com.aluminum.manager`). Đường dẫn này được giữ cố định giữa các lần nâng cấp để bảo toàn toàn bộ dữ liệu và tài khoản hiện có.
+- **Dữ liệu của desktop và web trên máy** nằm trong `%APPDATA%\AluminumManagerSqlite\AluminumManager`. Desktop mở `aluminum_app_sqlite.sqlite` hoặc hồ sơ đã chọn trong `active-recovery.json`. Web kết nối tới backend của desktop.
 - **Khởi động lần đầu**: backend tự tạo thư mục dữ liệu, tệp SQLite và chạy Flyway migration (`backend/src/main/resources/db/sqlite/V48..V51`) tự động.
 - **Khi phát triển local**: mặc định lưu tại `${user.home}\.aluminum-manager\aluminum_app_sqlite.sqlite`. Có thể copy `scripts\dev-env.local.example.ps1` thành `scripts\dev-env.local.ps1` (đã có trong `.gitignore`) để ghi đè `ALUMINUM_SQLITE_PATH`, `ALUMINUM_IMAGE_DIR` hoặc `ALUMINUM_API_PORT`.
 
 ## Chạy backend và giao diện
 
-Hai cửa sổ PowerShell:
+Trong PowerShell, chạy lệnh sau để dùng chung dữ liệu với ứng dụng đã cài.
 
 ```powershell
-.\scripts\dev-backend.ps1
-.\scripts\dev-frontend.ps1
+.\scripts\dev-web.ps1
 ```
 
-Mở `http://127.0.0.1:5173`.
+Mở `http://127.0.0.1:15001`. Launcher mở Aluminum Manager nếu cần và kiểm tra hồ sơ SQLite trước khi chạy web. Giữ app mở khi nhập liệu trên web. Sau khi mở lại app hoặc chuyển hồ sơ phục hồi, tải lại trang web và đăng nhập lại nếu cần. Lệnh `scripts/dev-frontend.ps1` cũng dùng luồng này.
 
 Khi sửa Java, Spring Boot DevTools tự khởi động lại backend sau khi class được biên dịch. Giữ cửa sổ backend đang chạy, rồi ở cửa sổ PowerShell khác chạy `cd backend; .\mvnw.cmd -q -DskipTests compile`. Không cần đóng/mở lại backend hay chạy toàn bộ test. Lần đầu thêm DevTools cần khởi động backend lại một lần; từ đó thay đổi mã Java chỉ cần biên dịch. Giao diện Vite tự cập nhật khi lưu file frontend.
 
 Ảnh sản phẩm lưu trong thư mục `image` ở gốc dự án khi chạy bằng `dev-backend.ps1` (trên bản đóng gói desktop lưu tại `%APPDATA%\AluminumManagerSqlite\AluminumManager\image`). Sao lưu thư mục này cùng cơ sở dữ liệu (hoặc dùng bản `.ndbak` đã gộp ảnh) để giữ ảnh khi chuyển máy. Có thể đặt `ALUMINUM_IMAGE_DIR` để dùng thư mục khác.
 
-Backend chạy riêng cho web dev mặc định lắng nghe `127.0.0.1:8080`. Flyway tự chạy migration lúc khởi động. Khi chạy bằng script dev, tài khoản mới `admin`, `phanphoi`, `xuong` dùng mật khẩu thử nghiệm `123456` và đăng nhập được ngay. Bản đóng gói tạo mật khẩu ngẫu nhiên riêng cho từng tài khoản mới; đọc tệp `first-run-credentials-*.txt` trong `%APPDATA%\AluminumManagerSqlite\AluminumManager\credentials`, đăng nhập, đổi mật khẩu rồi xóa tệp. Nếu đã có tài khoản, backend giữ nguyên mật khẩu và trạng thái. Backup `.ndbak` giữ hash của ba tài khoản trong archive mã hóa để phục hồi vẫn dùng mật khẩu cũ; backup lịch sử cũ hơn vẫn cần mật khẩu lần đầu. Form không tự điền mật khẩu khởi tạo. Các biến cấu hình chính khai báo trong `application.yml`:
+Khi chạy riêng `scripts/dev-backend.ps1` để kiểm thử, backend mặc định lắng nghe `127.0.0.1:8080`. Flyway tự chạy migration lúc khởi động. Khi chạy bằng script dev, tài khoản mới `admin`, `phanphoi`, `xuong` dùng mật khẩu thử nghiệm `123456` và đăng nhập được ngay. Bản đóng gói tạo mật khẩu ngẫu nhiên riêng cho từng tài khoản mới; đọc tệp `first-run-credentials-*.txt` trong `%APPDATA%\AluminumManagerSqlite\AluminumManager\credentials`, đăng nhập, đổi mật khẩu rồi xóa tệp. Nếu đã có tài khoản, backend giữ nguyên mật khẩu và trạng thái. Backup `.ndbak` giữ hash của ba tài khoản trong archive mã hóa để phục hồi vẫn dùng mật khẩu cũ; backup lịch sử cũ hơn vẫn cần mật khẩu lần đầu. Form không tự điền mật khẩu khởi tạo. Các biến cấu hình chính khai báo trong `application.yml`:
 
 - `ALUMINUM_SQLITE_PATH` (đường dẫn tệp SQLite)
 - `ALUMINUM_JWT_SECRET` (ít nhất 32 byte) hoặc `ALUMINUM_JWT_SECRET_FILE`
@@ -85,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke-purchase-price
 
 App có thêm trang giới thiệu công khai, **không cần đăng nhập**:
 
-- Trong app (chạy local): `http://127.0.0.1:5173/gioi-thieu`
+- Trong app (chạy local): `http://127.0.0.1:15001/gioi-thieu`
 - Khách vào trang này, đọc giới thiệu, điền form **Họ tên + Số điện thoại** (email và nội dung không bắt buộc).
 - Thông tin đổ về màn hình **Khách để lại thông tin** trong app để gọi lại. Đánh dấu *Đã gọi* sau khi liên hệ để không gọi trùng.
 
@@ -136,6 +135,6 @@ Sau khi có artifact, chạy **Test installed Windows candidate** với run ID �
 Mở tháng cần nhập, lập phiếu và chọn Ghi từ sổ. Dùng ngày gốc cho phiếu và thanh toán. Thu chi cho nhập tổng tháng khi giấy không lưu từng ngày. Báo cáo → Lãi gộp hóa đơn / tháng xem lãi sau chi phí tạm tính. Xem quy tắc và giới hạn trong [yêu cầu](docs/requirements.md).
 
 
-Bản desktop và backend web dev chạy mặc định trên hai cổng riêng. Khi cần bàn giao backend dev, cấu hình backend đó dùng cổng 18080. [Quy trình chuyển dữ liệu](docs/recovery-runbook.md).
+Desktop và web dùng chung backend tại `127.0.0.1:18080`, gồm ảnh, lịch sao lưu, khóa phục hồi và cấu hình R2. [Quy trình chuyển dữ liệu](docs/recovery-runbook.md).
 
-Chạy web bằng `./scripts/dev-web.ps1 -DatabasePath <đường-dẫn-SQLite>`. Web dùng cổng 15000 hoặc 15001 và backend dùng cổng 18080 hoặc 18081. Khi khởi động lại, launcher dùng hồ sơ `backend/target/windows-web-r2-profile` để giữ cấu hình R2 và khóa phục hồi của bản web. Giữ lại thư mục này khi dọn bản build và chạy bằng cùng tài khoản Windows. Dùng `-ProfilePath` để chọn hồ sơ riêng khi kiểm thử.
+Để kiểm thử riêng, dùng `./scripts/dev-web.ps1 -DatabasePath <bản-sao-thử-nghiệm> -ProfilePath <thư-mục-thử-nghiệm>`. Chế độ này chạy web ở cổng 15000 và backend ở 18081. Chỉ dùng bản sao thử nghiệm. Khi bỏ qua `-ProfilePath` trong chế độ này, launcher dùng `backend/target/windows-web-r2-profile`.
