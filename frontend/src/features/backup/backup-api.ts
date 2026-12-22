@@ -41,7 +41,7 @@ export type CloudSettings = {
 
 export type CloudInput = Omit<CloudSettings, "configured"> & { secretAccessKey?: string };
 
-export type CloudStatus = { configured: boolean; pending: number; latestKey: string | null; lastError: string | null; retentionLimit?: number };
+export type CloudStatus = { configured: boolean; pending: number; latestKey: string | null; lastError: string | null; retentionLimit?: number; dailyRetention?: boolean };
 export type CloudObject = { key: string; size: number; uploadedAt: string };
 export type PreparedBackup = { databaseName: string; sqlStatements: number; imagesVerified: number; imageDirectory: string; profilePath: string };
 

@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -39,7 +40,7 @@ public class CloudBackupService {
 	private static final String SYNC_ERROR = "Có bản sao chưa đồng bộ; chưa dọn các bản cũ trên R2";
 	private static final String PRUNE_ERROR = "Chưa dọn được bản cũ trên R2; kiểm tra quyền xóa và trạng thái các bản cần giữ";
 	public record CloudObject(String key, long size, Instant uploadedAt) {}
-	public record CloudStatus(boolean configured, int pending, String latestKey, String lastError, int retentionLimit) {}
+	public record CloudStatus(boolean configured, int pending, String latestKey, String lastError, int retentionLimit, boolean dailyRetention) {}
 	private record LocalBackup(Path path, String checksum) {
 		String key() { return "backups/" + path.getFileName(); }
 	}
@@ -62,16 +63,16 @@ public class CloudBackupService {
 	public CloudStatus status() {
 		List<LocalBackup> local = localBackups();
 		if (!cloud.settings().configured())
-			return new CloudStatus(false, uploadCandidates(local, List.of()).size(), null, null, CLOUD_BACKUP_LIMIT);
+			return new CloudStatus(false, uploadCandidates(local, List.of()).size(), null, null, CLOUD_BACKUP_LIMIT, true);
 		try {
 			List<CloudObject> objects = list();
 			var keys = objects.stream().map(CloudObject::key).collect(Collectors.toSet());
 			long pending = uploadCandidates(local, objects).stream().filter(b -> !keys.contains(b.key())).count();
-			return new CloudStatus(true, (int) pending,
-					objects.isEmpty() ? null : objects.get(0).key(), lastError, CLOUD_BACKUP_LIMIT);
+			String latest = keys.stream().filter(CloudBackupService::isManaged).min(NEWEST_FIRST).orElse(null);
+			return new CloudStatus(true, (int) pending, latest, lastError, CLOUD_BACKUP_LIMIT, true);
 		} catch (Exception e) {
 			return new CloudStatus(true, uploadCandidates(local, List.of()).size(), null,
-					"Không truy cập được R2; sẽ thử lại khi có kết nối", CLOUD_BACKUP_LIMIT);
+					"Không truy cập được R2; sẽ thử lại khi có kết nối", CLOUD_BACKUP_LIMIT, true);
 		}
 	}
 
@@ -114,7 +115,8 @@ public class CloudBackupService {
 		List<CloudObject> existing = list(client, bucket);
 		int uploaded = 0;
 		boolean failed = false;
-		for (LocalBackup backup : uploadCandidates(localBackups(), existing)) {
+		var candidates = uploadCandidates(localBackups(), existing);
+		for (LocalBackup backup : candidates) {
 			try {
 				if (upload(client, bucket, backup)) uploaded++;
 			} catch (Exception e) {
@@ -122,9 +124,9 @@ public class CloudBackupService {
 			}
 		}
 		lastError = failed ? SYNC_ERROR : null;
-		if (!failed && existing.stream().filter(object -> isManaged(object.key())).count() + uploaded > CLOUD_BACKUP_LIMIT) {
+		if (!failed) {
 			try {
-				pruneCloud(client, settings);
+				pruneCloud(client, settings, uploaded == 0 ? existing : list(client, bucket), candidates);
 			} catch (RuntimeException e) {
 				lastError = PRUNE_ERROR;
 			}
@@ -157,17 +159,30 @@ public class CloudBackupService {
 		for (LocalBackup backup : local) {
 			if (isManaged(backup.key()) && Files.isRegularFile(backup.path())) byKey.putIfAbsent(backup.key(), backup);
 		}
-		return Stream.concat(byKey.keySet().stream(), remote.stream().map(CloudObject::key).filter(CloudBackupService::isManaged))
-				.distinct().sorted(NEWEST_FIRST).limit(CLOUD_BACKUP_LIMIT).map(byKey::get)
-				.filter(Objects::nonNull).toList();
+		return dailyKeys(Stream.concat(byKey.keySet().stream(), remote.stream().map(CloudObject::key)))
+				.stream().map(byKey::get).filter(Objects::nonNull).toList();
 	}
 
-	private void pruneCloud(S3Client client, R2CloudService.Settings settings) {
+	// BackupService names archives using the shop clock. Upload time can be days later after an outage.
+	private static List<String> dailyKeys(Stream<String> keys) {
+		var newestByDay = new LinkedHashMap<String, String>();
+		for (String key : keys.filter(CloudBackupService::isManaged).sorted(NEWEST_FIRST).toList()) {
+			newestByDay.putIfAbsent(backupTimestamp(key).substring(0, 8), key);
+			if (newestByDay.size() == CLOUD_BACKUP_LIMIT) break;
+		}
+		return List.copyOf(newestByDay.values());
+	}
+
+	private void pruneCloud(S3Client client, R2CloudService.Settings settings, List<CloudObject> objects,
+			List<LocalBackup> candidates) {
 		String bucket = settings.bucket();
-		List<CloudObject> managed = list(client, bucket).stream().filter(object -> isManaged(object.key()))
-				.sorted(Comparator.comparing(CloudObject::key, NEWEST_FIRST)).toList();
-		if (managed.size() <= CLOUD_BACKUP_LIMIT) return;
-		for (CloudObject keep : managed.subList(0, CLOUD_BACKUP_LIMIT)) {
+		var managed = objects.stream().filter(object -> isManaged(object.key())).toList();
+		var retained = Set.copyOf(dailyKeys(managed.stream().map(CloudObject::key)));
+		if (managed.size() == retained.size()) return;
+		if (candidates.stream().anyMatch(backup -> !retained.contains(backup.key())))
+			throw new IllegalStateException("Danh sách R2 đã thay đổi trong lúc đồng bộ");
+		for (CloudObject keep : managed) {
+			if (!retained.contains(keep.key())) continue;
 			var head = headOrNull(client, bucket, keep.key());
 			if (head == null || keep.size() <= 0 || head.contentLength() != keep.size()
 					|| !head.metadata().getOrDefault("sha256", "").matches("(?i)[0-9a-f]{64}")
@@ -175,7 +190,8 @@ public class CloudBackupService {
 				throw new IllegalStateException("Chưa xác minh được các bản cần giữ trên R2");
 		}
 		if (!settings.equals(cloud.settings())) throw new IllegalStateException("Cấu hình R2 đã thay đổi");
-		for (CloudObject old : managed.subList(CLOUD_BACKUP_LIMIT, managed.size())) {
+		for (CloudObject old : managed) {
+			if (retained.contains(old.key())) continue;
 			// Delete the manifest first so a failed archive deletion can be retried with the same listing.
 			client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(old.key() + MANIFEST_SUFFIX).build());
 			client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(old.key()).build());

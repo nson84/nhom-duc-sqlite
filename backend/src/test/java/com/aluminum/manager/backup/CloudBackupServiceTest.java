@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -16,6 +18,8 @@ import java.util.Set;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -143,7 +147,9 @@ class CloudBackupServiceTest {
 		verify(s3, times(2)).putObject(any(PutObjectRequest.class), any(software.amazon.awssdk.core.sync.RequestBody.class));
 	}
 
-	@Test void keepsNewest50ByCreationTimeAndSkipsCleanupUntilUploadsAndKeptPairsAreVerified() throws Exception {
+	@ParameterizedTest
+	@ValueSource(ints = {1, 51})
+	void keepsOneVerifiedPairPerDayForUpTo50Days(int previousDays) throws Exception {
 		byte[] key = new byte[32];
 		EncryptedBackupCodec codec = new EncryptedBackupCodec();
 		RecoveryKeyService recovery = mock(RecoveryKeyService.class);
@@ -151,6 +157,7 @@ class CloudBackupServiceTest {
 		Path latest = directory.resolve("aluminum-manual-20261214-120100-000.ndbak");
 		codec.encrypt("-- ALUMINUM_MANAGER_BACKUP_V2\n-- ALUMINUM_MANAGER_BACKUP_END\n".getBytes(), key, latest);
 		Path oldest = Files.copy(latest, directory.resolve("aluminum-startup-20261214-115900-000.ndbak"));
+		Path offline = Files.copy(latest, directory.resolve("aluminum-manual-20261214-120030-000.ndbak"));
 		long size = Files.size(latest);
 		String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(latest)));
 		JdbcTemplate jdbc = mock(JdbcTemplate.class);
@@ -162,16 +169,22 @@ class CloudBackupServiceTest {
 			when(oldestRow.getString(1)).thenReturn(oldest.toString());
 			when(newestRow.getString(2)).thenReturn(checksum);
 			when(oldestRow.getString(2)).thenReturn(checksum);
-			return List.of(mapper.mapRow(newestRow, 0), mapper.mapRow(oldestRow, 1));
+			var offlineRow = mock(java.sql.ResultSet.class);
+			when(offlineRow.getString(1)).thenReturn(offline.toString());
+			when(offlineRow.getString(2)).thenReturn(checksum);
+			return List.of(mapper.mapRow(offlineRow, 0), mapper.mapRow(newestRow, 1), mapper.mapRow(oldestRow, 2));
 		});
 		S3Client s3 = mock(S3Client.class);
 		Set<String> stored = new HashSet<>();
 		String oldFirst = "backups/" + oldest.getFileName();
 		String oldSecond = "backups/aluminum-scheduled-20261214-120000-000.ndbak";
-		String missingManifest = "backups/aluminum-scheduled-20261214-120050-000.ndbak.manifest.json";
-		stored.addAll(List.of(oldFirst, oldFirst + ".manifest.json", "backups/handcrafted.ndbak", "backups/keep.txt"));
-		for (int i = 0; i <= 50; i++) {
-			String archive = "backups/aluminum-scheduled-20261214-1200%02d-000.ndbak".formatted(i);
+		String missingManifest = "backups/aluminum-scheduled-20261213-235959-999.ndbak.manifest.json";
+		stored.addAll(List.of(oldFirst, oldFirst + ".manifest.json", oldSecond, oldSecond + ".manifest.json",
+				"backups/handcrafted.ndbak", "backups/keep.txt"));
+		LocalDate today = LocalDate.of(2026, 12, 14);
+		for (int i = 1; i <= previousDays; i++) {
+			String day = today.minusDays(i).format(DateTimeFormatter.BASIC_ISO_DATE);
+			String archive = "backups/aluminum-scheduled-" + day + "-235959-999.ndbak";
 			stored.add(archive);
 			if (!(archive + ".manifest.json").equals(missingManifest)) stored.add(archive + ".manifest.json");
 		}
@@ -195,7 +208,10 @@ class CloudBackupServiceTest {
 			@Override <T> T withClient(Function<S3Client, T> action) { return action.apply(s3); }
 		};
 		CloudBackupService service = new CloudBackupService(jdbc, cloud, codec, recovery);
+		assertTrue(service.status().dailyRetention());
+		assertEquals(1, service.status().pending());
 		assertEquals(0, service.syncPending());
+		assertTrue(stored.contains(oldSecond));
 		verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
 		assertEquals(1, service.syncPending());
 		verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
@@ -207,12 +223,34 @@ class CloudBackupServiceTest {
 		assertFalse(stored.contains(oldFirst + ".manifest.json"));
 		assertFalse(stored.contains(oldSecond));
 		assertFalse(stored.contains(oldSecond + ".manifest.json"));
-		assertFalse(stored.contains("backups/aluminum-scheduled-20261214-120001-000.ndbak"));
+		assertTrue(stored.contains("backups/aluminum-scheduled-20261213-235959-999.ndbak"));
+		if (previousDays > 49) {
+			assertTrue(stored.contains("backups/aluminum-scheduled-20261026-235959-999.ndbak"));
+			assertFalse(stored.contains("backups/aluminum-scheduled-20261025-235959-999.ndbak"));
+			assertFalse(stored.contains("backups/aluminum-scheduled-20261025-235959-999.ndbak.manifest.json"));
+		}
 		assertTrue(stored.contains("backups/" + latest.getFileName()));
 		assertTrue(stored.contains("backups/handcrafted.ndbak"));
 		assertTrue(stored.contains("backups/keep.txt"));
-		assertEquals(50, stored.stream().filter(name -> name.endsWith(".ndbak") && !name.endsWith("handcrafted.ndbak")).count());
+		assertEquals(Math.min(50, previousDays + 1), stored.stream().filter(name -> name.endsWith(".ndbak") && !name.endsWith("handcrafted.ndbak")).count());
 		assertTrue(Files.isRegularFile(oldest));
+		assertTrue(Files.isRegularFile(offline));
+		assertFalse(stored.contains("backups/" + offline.getFileName()));
+		assertEquals(0, service.status().pending());
+		assertEquals(0, service.syncPending());
+		verify(s3, times(3)).putObject(any(PutObjectRequest.class), any(software.amazon.awssdk.core.sync.RequestBody.class));
+
+		// A later shutdown from another session must win over any older files still on this machine.
+		String shutdown = "backups/aluminum-shutdown-20261214-235959-999.ndbak";
+		stored.add(shutdown);
+		assertEquals(0, service.syncPending());
+		assertNotNull(service.status().lastError());
+		assertTrue(stored.contains("backups/" + latest.getFileName()));
+		stored.add(shutdown + ".manifest.json");
+		assertEquals(0, service.syncPending());
+		assertFalse(stored.contains("backups/" + latest.getFileName()));
+		assertFalse(stored.contains("backups/" + latest.getFileName() + ".manifest.json"));
+		assertEquals(shutdown, service.status().latestKey());
 		assertEquals(0, service.status().pending());
 		assertEquals(0, service.syncPending());
 		verify(s3, times(3)).putObject(any(PutObjectRequest.class), any(software.amazon.awssdk.core.sync.RequestBody.class));

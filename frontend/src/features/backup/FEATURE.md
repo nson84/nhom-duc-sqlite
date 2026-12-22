@@ -24,7 +24,7 @@ Tài liệu màn hình trong thư mục này; đọc trước khi sửa và cậ
 - Sao lưu ngay; danh sách bản sao lưu. API khôi phục trực tiếp trả 503; dùng luồng dựng SQLite riêng và chuyển qua desktop sau khi đối chiếu.
 - Cấu hình tần suất 1/2/4/8/24 giờ và thư mục. Sau lần sao lưu thành công, ứng dụng giữ 50 bản mới nhất trên máy trong thư mục đang cấu hình. Bản đã dọn có nhãn riêng trong nhật ký.
 - Cấu hình bucket/endpoint/khóa R2, kiểm tra kết nối, đồng bộ ngay, xem/tải/kiểm tra bản trên R2. Secret Access Key không được hiển thị lại.
-- Màn sao lưu ghi riêng giới hạn 50 bản trên R2. Nếu việc kiểm tra hoặc dọn bản cũ gặp lỗi, trạng thái đồng bộ hiển thị thông báo từ backend.
+- Màn sao lưu hiển thị giờ tải lên, chính sách một bản mới nhất mỗi ngày trên R2 và giới hạn 50 ngày có sao lưu. Khi máy chủ chưa hỗ trợ, màn hình báo cần cập nhật. Thông báo phân biệt tạo bản trên máy, đã tải lên R2, chưa có bản mới và lỗi đồng bộ.
 - Xuất khóa phục hồi để cất ngoài máy, nhập khóa trên máy mới; kiểm tra local/cloud và dựng database khôi phục thử. Database làm việc không bị thay thế; nút restore trực tiếp vẫn khóa.
 - Khi dựng SQLite thử, không cần tài khoản database server. Khóa giải mã đã dùng được giữ trong bộ nhớ giao diện tới khi chuyển DB; Tauri lưu khóa phục hồi trong Windows Credential Manager. Hồ sơ JSON không chứa khóa.
 

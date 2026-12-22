@@ -82,6 +82,7 @@ export function BackupsPage() {
       setCloud(c);
       setCloudStatus(cs);
       setCloudObjects(cs.configured ? await listCloudObjects().catch(() => []) : []);
+      return cs;
     } catch (error) {
       message.error(toApiError(error).message);
     } finally {
@@ -138,7 +139,7 @@ export function BackupsPage() {
               setBackingUp(true);
               try {
                 await createManualBackup();
-                message.success("Đã tạo bản sao lưu dữ liệu thành công");
+                message.success("Đã tạo bản sao lưu trên máy");
                 await load();
               } catch (error) {
                 message.error(toApiError(error).message);
@@ -301,7 +302,15 @@ export function BackupsPage() {
       </Descriptions> : null}
       {cloud?.configured ? <Button loading={syncingCloud} style={{ marginBottom: 16 }} onClick={async () => {
         setSyncingCloud(true);
-        try { const count = await syncCloud(); message.success(`Đã tải ${count} bản sao lưu lên R2`); await load(); }
+        try {
+          const count = await syncCloud();
+          const result = await load();
+          if (!result) return;
+          if (result.lastError) message.warning(result.lastError);
+          else if (result.pending) message.warning(`Còn ${result.pending} bản chờ đồng bộ lên R2.`);
+          else if (count > 0) message.success(`Đã tải ${count} bản sao lưu lên R2`);
+          else message.info("Không có bản mới cần tải lên R2.");
+        }
         catch (error) {
           if (isAxiosError(error) && ["ECONNABORTED", "ETIMEDOUT"].includes(error.code ?? "")) {
             message.warning("Đã hết thời gian chờ. Đồng bộ có thể vẫn đang chạy. Xem lại số bản chờ trước khi thử lại.");
@@ -314,12 +323,14 @@ export function BackupsPage() {
       }}>Đồng bộ R2 ngay</Button> : null}
 
       {cloud?.configured && cloudStatus?.retentionLimit && <Typography.Paragraph type="secondary">
-        R2 giữ {cloudStatus.retentionLimit} bản sao lưu mới nhất. Bản cũ được dọn sau khi xác minh các bản cần giữ.
+        {cloudStatus.dailyRetention
+          ? `R2 giữ bản mới nhất của mỗi ngày theo giờ Việt Nam, tối đa ${cloudStatus.retentionLimit} ngày có sao lưu. Bản cũ chỉ được dọn sau khi kiểm tra bản mới.`
+          : `R2 giữ ${cloudStatus.retentionLimit} bản sao lưu mới nhất. Cần cập nhật ứng dụng desktop để giữ một bản mỗi ngày.`}
       </Typography.Paragraph>}
       {cloudObjects.length ? <PagedTable<CloudObject> rowKey="key" dataSource={cloudObjects}
         columns={[
           { title: "Bản trên R2", dataIndex: "key" },
-          { title: "Tải lên", dataIndex: "uploadedAt", render: (v: string) => dayjs(v).format("DD/MM/YYYY") },
+          { title: "Tải lên", dataIndex: "uploadedAt", render: (v: string) => dayjs(v).format("DD/MM/YYYY HH:mm:ss") },
           { title: "Kích thước", dataIndex: "size", render: (v: number) => formatBytes(v) },
           { title: "Thao tác", render: (_, item) => <Space wrap>
             <Button loading={downloadingKey === item.key} disabled={downloadingKey !== null || checkingBackup || switchingDatabase} onClick={async () => {
