@@ -192,6 +192,19 @@ export const qtyInputNumberProps = {
   parser: parseQtyInput,
   inputMode: "decimal" as const,
 };
+
+const weightFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
+
+export function formatWeightInput(
+  value: number | string | null | undefined,
+  info?: { userTyping: boolean; input: string },
+): string {
+  // Giữ nguyên phần đang gõ, kể cả dấu chấm cuối trong "4.".
+  if (info?.userTyping) return info.input;
+  if (value == null || value === "") return "";
+  return weightFormat.format(Number(value));
+}
+
 export function parsePurchaseWeightInput(value: string | undefined): number {
   const input = (value ?? "").replace(/\s/g, "");
   // Applying an edit to a grouped integer can temporarily make its last group longer.

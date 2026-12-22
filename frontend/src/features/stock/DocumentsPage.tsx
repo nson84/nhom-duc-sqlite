@@ -41,6 +41,7 @@ import { optionalNameRules, requiredNameRules } from "../../utils/name-rules";
 import {
   documentFieldValidateTrigger,
   formatQtyInput,
+  formatWeightInput,
   parseQtyInput,
   parsePurchaseWeightInput,
   positiveDecimalRules,
@@ -1919,9 +1920,7 @@ function EditorModal({
                           validateFirst rules={positiveDecimalRules}>
                           <InputNumber<number>
                             {...qtyInputNumberProps}
-                            formatter={(value, info) => info.userTyping
-                              ? info.input
-                              : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
+                            formatter={formatWeightInput}
                             parser={value => workshopPurchaseDraft && !value?.trim() ? NaN : parsePurchaseWeightInput(value)}
                             onFocus={(event) => event.currentTarget.select()}
                             placeholder="Khối lượng"
@@ -2174,9 +2173,7 @@ function EditorModal({
                   >
                     <InputNumber<number>
                       {...qtyInputNumberProps}
-                      formatter={(value, info) => info.userTyping
-                        ? info.input
-                        : value == null || String(value) === "" ? "" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 })}
+                      formatter={formatWeightInput}
                       parser={value => kind === "SALE" && !value?.trim() ? NaN : parsePurchaseWeightInput(value)}
                       style={{ width: "100%" }}
                       onBlur={() => onQuantityBlur(field.name)}

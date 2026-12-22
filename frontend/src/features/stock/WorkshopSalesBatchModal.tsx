@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney, halfThousandRoundingDiscount } from "../../utils/money";
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from "../../utils/session-draft";
-import { formatQtyInput, parsePurchaseWeightInput, qtyInputNumberProps, vndInputNumberProps } from "../../utils/vnd-input";
+import { formatWeightInput, parsePurchaseWeightInput, qtyInputNumberProps, vndInputNumberProps } from "../../utils/vnd-input";
 import { listCustomers, type Customer } from "../customers/customers-api";
 import { listCategories, listProducts, type Product } from "../products/products-api";
 import { kgUnit } from "../products/product-stock-unit";
@@ -164,7 +164,7 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
         const total = totals[index];
         return <details className="workshop-sales-batch-voucher" key={voucher.key} open>
           <summary><strong>{customer?.name ?? `Phiếu ${index + 1}`}</strong>
-            <span>{formatQtyInput(total.kg)} kg</span><strong>{formatMoney(total.payable)}</strong>
+            <span>{formatWeightInput(total.kg)} kg</span><strong>{formatMoney(total.payable)}</strong>
           </summary>
           <div className="workshop-sales-batch-body">
             <div className="workshop-sales-batch-meta">
@@ -185,7 +185,8 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
               </Form.Item>
               <Form.Item label="Khối lượng (kg)" htmlFor={`weight-${line.key}`} required>
                 <InputNumber<number> {...qtyInputNumberProps} id={`weight-${line.key}`} value={line.kg}
-                  min={undefined} parser={value => value?.trim() ? parsePurchaseWeightInput(value) : NaN}
+                  min={undefined} formatter={formatWeightInput}
+                  parser={value => value?.trim() ? parsePurchaseWeightInput(value) : NaN}
                   onChange={kg => updateLine(voucher.key, line.key, { kg })} />
               </Form.Item>
               <Form.Item label="Đơn giá (đ/kg)" htmlFor={`line-price-${line.key}`}>
@@ -210,7 +211,7 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
       <Button icon={<PlusOutlined />} disabled={saving || draft.vouchers.length >= maximumVouchers}
         onClick={addVoucher}>Thêm phiếu khách khác</Button>
       <div className="workshop-sales-batch-grand">
-        <Space size="middle" wrap><strong>{draft.vouchers.length} phiếu</strong><span>{formatQtyInput(weight)} kg</span></Space>
+        <Space size="middle" wrap><strong>{draft.vouchers.length} phiếu</strong><span>{formatWeightInput(weight)} kg</span></Space>
         <strong>Tổng thanh toán {formatMoney(net)}</strong>
       </div>
     </Form>

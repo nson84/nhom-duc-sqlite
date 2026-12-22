@@ -326,3 +326,5 @@ SqliteBusinessLifecycleTest đối chiếu 96,646,000 đ tiền hàng với 96,5
 StockLifecycleSqliteTest kiểm tra lô mua lại, giá tham chiếu thường, xuất 6 kg lô cùng 4 kg nguồn thường, tranh chấp hai phiếu, đảo phiếu và đối chiếu tồn lô lịch sử.
 
 Ca thu nợ nhiều hóa đơn kiểm tra sửa thông tin đồng loạt, từ chối đổi tổng tiền của lần thu đã phân bổ và giữ số tiền phân bổ khi sửa.
+
+Bán hàng Xưởng → Nhập nhiều phiếu bán. Nhập 49 kg và 4.5 kg trên hai phiếu, kiểm tra tổng 53.5 kg. Đổi 4.5 thành 1234.5, rời ô và kiểm tra ô cùng tổng phiếu hiển thị 1,234.5 kg, tổng đợt 1,283.5 kg và dữ liệu gửi đi là 1234.5. Kiểm thử định dạng trong `frontend/tests/weight-input.test.mjs`.
