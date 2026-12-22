@@ -328,3 +328,5 @@ StockLifecycleSqliteTest kiểm tra lô mua lại, giá tham chiếu thường, 
 Ca thu nợ nhiều hóa đơn kiểm tra sửa thông tin đồng loạt, từ chối đổi tổng tiền của lần thu đã phân bổ và giữ số tiền phân bổ khi sửa.
 
 Bán hàng Xưởng → Nhập nhiều phiếu bán. Nhập 49 kg và 4.5 kg trên hai phiếu, kiểm tra tổng 53.5 kg. Đổi 4.5 thành 1234.5, rời ô và kiểm tra ô cùng tổng phiếu hiển thị 1,234.5 kg, tổng đợt 1,283.5 kg và dữ liệu gửi đi là 1234.5. Kiểm thử định dạng trong `frontend/tests/weight-input.test.mjs`.
+
+Nhập nhiều phiếu Xưởng trên màn hình rộng và hẹp. Gõ tên mới, chuyển sang ô kg, sao chép dòng và sửa riêng khối lượng bản sao. Kiểm tra vị trí, tổng tiền, giữ tên khi mở lại nháp và khi hủy thêm sản phẩm. Dùng cùng tên trên hai phiếu và thêm một tên khác. Kiểm tra hộp thoại chỉ liệt kê hai tên, sau khi lưu gắn đúng mã cho từng dòng. Chỉ gửi cả đợt khi bấm Tạo phiếu lần nữa.

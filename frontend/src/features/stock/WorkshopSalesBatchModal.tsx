@@ -1,24 +1,26 @@
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import { Alert, Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space } from "antd";
+import { CopyOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import { Alert, AutoComplete, Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space } from "antd";
 import dayjs from "dayjs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toApiError } from "../../services/error-handler";
 import { formatMoney, halfThousandRoundingDiscount } from "../../utils/money";
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from "../../utils/session-draft";
 import { formatWeightInput, parsePurchaseWeightInput, qtyInputNumberProps, vndInputNumberProps } from "../../utils/vnd-input";
 import { listCustomers, type Customer } from "../customers/customers-api";
 import { listCategories, listProducts, type Product } from "../products/products-api";
+import { ProductModal } from "../products/ProductsPage";
 import { kgUnit } from "../products/product-stock-unit";
 import { ensureCommonAluminum, saveWorkshopSaleDrafts, type DocumentInput, type StockDocument } from "./stock-api";
 import "./workshop-sales-batch.css";
 
-type Line = { key: string; productId?: number; kg: number | null };
+type Line = { key: string; productId?: number; productName?: string; kg: number | null };
 type Voucher = { key: string; customerId?: number; price: number | null; lines: Line[] };
 type BatchDraft = { day: string; issuedBy: string; vouchers: Voucher[] };
 
 const maximumVouchers = 500;
 const newLine = (): Line => ({ key: crypto.randomUUID(), kg: null });
 const newVoucher = (): Voucher => ({ key: crypto.randomUUID(), price: null, lines: [newLine()] });
+const normalizeName = (name: string) => name.trim().normalize("NFC").toLocaleLowerCase();
 const fold = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
 const searchOption = (value: string, option?: { label: string }) => fold(option?.label ?? "").includes(fold(value.trim()));
 function lineTotal(kg: number | null, price: number | null) {
@@ -48,6 +50,7 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
     ?? { day: initialDay, issuedBy: "Hải", vouchers: [newVoucher()] });
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [newProductNames, setNewProductNames] = useState<string[]>([]);
   const [categoryId, setCategoryId] = useState<number>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -88,7 +91,38 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
   }
 
   const customerOptions = customers.map(customer => ({ value: customer.id, label: customer.phone ? `${customer.name} · ${customer.phone}` : customer.name }));
-  const productOptions = products.map(product => ({ value: product.id, label: product.name }));
+  const { productOptions, productsById, productsByName } = useMemo(() => ({
+    productOptions: products.map(product => ({ value: product.name, label: product.name })),
+    productsById: new Map(products.map(product => [product.id, product])),
+    productsByName: new Map(products.map(product => [normalizeName(product.name), product])),
+  }), [products]);
+  const newProductName = newProductNames[0];
+
+  function copyLine(voucherKey: string, line: Line) {
+    const copy = { ...line, key: crypto.randomUUID() };
+    updateVoucher(voucherKey, voucher => ({
+      ...voucher,
+      lines: voucher.lines.flatMap(row => row.key === line.key ? [row, copy] : [row]),
+    }));
+  }
+
+  function attachProduct(product: Product) {
+    if (!product.active || kgUnit(product)?.unitName !== "kg") {
+      setNewProductNames([]);
+      setError("Sản phẩm vừa tạo phải đang bán và có đơn vị kg để dùng trên phiếu.");
+      return;
+    }
+    const names = [normalizeName(newProductName), normalizeName(product.name)];
+    setProducts(current => [...current, product]);
+    setVouchers(vouchers => vouchers.map(voucher => ({
+      ...voucher,
+      lines: voucher.lines.map(line => !line.productId && names.includes(normalizeName(line.productName ?? ""))
+        ? { ...line, productId: product.id, productName: product.name }
+        : line),
+    })));
+    setNewProductNames(current => current.filter(name => !names.includes(normalizeName(name))));
+  }
+
   const totals = draft.vouchers.map(voucherTotals);
   const net = totals.reduce((total, item) => total + item.payable, 0);
   const weight = Number(totals.reduce((total, item) => total + item.kg, 0).toFixed(6));
@@ -100,6 +134,7 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
       setError("Chọn ngày giao chung trong khoảng làm việc đang mở.");
       return;
     }
+    const missing = new Map<string, string>();
     const documents: DocumentInput[] = [];
     for (const [index, voucher] of draft.vouchers.entries()) {
       const customer = customers.find(row => row.id === voucher.customerId);
@@ -110,11 +145,20 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
       }
       const items: DocumentInput["items"] = [];
       for (const [lineIndex, line] of voucher.lines.entries()) {
-        const product = products.find(row => row.id === line.productId);
+        const name = line.productName?.trim() ?? "";
+        const product = line.productId ? productsById.get(line.productId) : productsByName.get(normalizeName(name));
         const unit = product && kgUnit(product);
         const quantity = Number(Number(line.kg ?? 0).toFixed(6));
-        if (!product || !unit || !(quantity > 0) || quantity >= 1e12) {
-          setError(`Phiếu ${index + 1}, dòng ${lineIndex + 1}: chọn sản phẩm và nhập khối lượng hợp lệ.`);
+        if (!(quantity > 0 && quantity < 1e12)) {
+          setError(`Phiếu ${index + 1}, dòng ${lineIndex + 1}: nhập khối lượng hợp lệ.`);
+          return;
+        }
+        if (!line.productId && name && !product) {
+          missing.set(normalizeName(name), name);
+          continue;
+        }
+        if (!product || !unit) {
+          setError(`Phiếu ${index + 1}, dòng ${lineIndex + 1}: chọn hoặc nhập tên sản phẩm.`);
           return;
         }
         items.push({ productId: product.id, categoryId, unitId: unit.id, quantityDocument: quantity,
@@ -124,6 +168,20 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
         counterpartyName: customer.name, issuedBy: draft.issuedBy,
         receivedBy: customer.name.trim().length <= 50 ? customer.name.trim() : undefined,
         discountAmount: totals[index].discount, idempotencyKey: `workshop-sale:${voucher.key}`, items });
+    }
+
+    if (missing.size) {
+      const names = [...missing.values()];
+      Modal.confirm({
+        title: "Thêm sản phẩm chưa có trong danh mục?",
+        content: <ul style={{ maxHeight: 220, overflow: "auto", paddingInlineStart: 20 }}>
+          {names.map(name => <li key={name}>{name}</li>)}
+        </ul>,
+        okText: "Thêm sản phẩm",
+        cancelText: "Quay lại",
+        onOk: () => setNewProductNames(names),
+      });
+      return;
     }
 
     submitting.current = true;
@@ -138,6 +196,11 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
       submitting.current = false;
       setSaving(false);
     }
+  }
+
+  if (newProductName) {
+    return <ProductModal key={newProductName} product={null} products={products} initialName={newProductName}
+      onClose={() => setNewProductNames([])} onSaved={attachProduct} />;
   }
 
   return <Modal open title="Nhập nhiều phiếu bán" width={1100} className="workshop-sales-batch"
@@ -180,8 +243,12 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
             </div>
             {voucher.lines.map(line => <div className="workshop-sales-batch-line" key={line.key}>
               <Form.Item label="Sản phẩm" htmlFor={`product-${line.key}`} required>
-                <Select id={`product-${line.key}`} showSearch filterOption={searchOption} placeholder="Chọn sản phẩm"
-                  value={line.productId} options={productOptions} onChange={productId => updateLine(voucher.key, line.key, { productId })} />
+                <AutoComplete id={`product-${line.key}`} filterOption={searchOption} placeholder="Chọn hoặc nhập tên sản phẩm"
+                  value={line.productName ?? (line.productId ? productsById.get(line.productId)?.name : undefined) ?? ""}
+                  options={productOptions} listHeight={128}
+                  onChange={(name: string) => updateLine(voucher.key, line.key, {
+                    productName: name, productId: productsByName.get(normalizeName(name))?.id,
+                  })} />
               </Form.Item>
               <Form.Item label="Khối lượng (kg)" htmlFor={`weight-${line.key}`} required>
                 <InputNumber<number> {...qtyInputNumberProps} id={`weight-${line.key}`} value={line.kg}
@@ -195,9 +262,13 @@ export function WorkshopSalesBatchModal({ draftKey, from, to, initialDay, onClos
               <Form.Item label="Thành tiền" htmlFor={`line-total-${line.key}`}>
                 <Input id={`line-total-${line.key}`} readOnly value={formatMoney(lineTotal(line.kg, voucher.price))} />
               </Form.Item>
-              <Button className="workshop-sales-batch-delete" danger icon={<DeleteOutlined />} aria-label="Xóa dòng hàng"
-                disabled={saving || voucher.lines.length <= 1}
-                onClick={() => updateVoucher(voucher.key, current => ({ ...current, lines: current.lines.filter(row => row.key !== line.key) }))} />
+              <Space className="workshop-sales-batch-line-actions">
+                <Button icon={<CopyOutlined />} aria-label="Sao chép dòng" title="Sao chép dòng"
+                  onClick={() => copyLine(voucher.key, line)} />
+                <Button className="workshop-sales-batch-delete" danger icon={<DeleteOutlined />} aria-label="Xóa dòng hàng"
+                  disabled={saving || voucher.lines.length <= 1}
+                  onClick={() => updateVoucher(voucher.key, current => ({ ...current, lines: current.lines.filter(row => row.key !== line.key) }))} />
+              </Space>
             </div>)}
             <div className="workshop-sales-batch-actions">
               <Button icon={<PlusOutlined />} onClick={() => updateVoucher(voucher.key, current => ({ ...current, lines: [...current.lines, newLine()] }))}>Thêm dòng hàng</Button>
